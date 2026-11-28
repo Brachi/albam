@@ -239,6 +239,7 @@ def _new_angle_preview(root_object, armature, record, pose_bone, anim_id,
     preview.hide_select = True
     preview.hide_render = True
     preview["_albam_chn_angle_preview"] = True
+    preview["albam_chn_bone_name"] = pose_bone.name
     for collection in root_object.users_collection:
         collection.objects.link(preview)
 
@@ -486,6 +487,32 @@ def rebuild_chn_previews(root_object):
     view_layer = getattr(bpy.context, "view_layer", None)
     active_object = view_layer.objects.active if view_layer is not None else None
     update_chn_strand_highlight(root_object, active_object)
+    update_chn_angle_visibility(root_object, active_object)
+
+
+def update_chn_angle_visibility(root_object, active_object):
+    """In Pose Mode, show angle arcs only for the active pose bone."""
+    file_props = get_chn_file_properties(root_object)
+    armature = file_props.armature
+    pose_mode = (
+        armature is not None and armature == active_object and
+        armature.type == "ARMATURE" and armature.mode == "POSE"
+    )
+    active_bone = armature.data.bones.active if pose_mode else None
+    active_bone_name = active_bone.name if active_bone is not None else None
+
+    for child in root_object.children:
+        if not child.get("_albam_chn_angle_preview", False):
+            continue
+        bone_name = child.get("albam_chn_bone_name")
+        if bone_name is None:
+            # Older .blend files may contain previews created before the bone
+            # name was stored directly on each angle object.
+            bone_name = next((constraint.subtarget for constraint in child.constraints
+                              if constraint.type == "COPY_LOCATION"), None)
+        hidden = pose_mode and bone_name != active_bone_name
+        if child.hide_viewport != hidden:
+            child.hide_viewport = hidden
 
 
 def update_chn_strand_highlight(root_object, active_object):

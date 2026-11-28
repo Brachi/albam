@@ -24,7 +24,11 @@ from .properties import (
     get_chn_file_properties,
     get_chn_joint_preview_properties,
 )
-from .chn_preview import rebuild_chn_previews, update_chn_strand_highlight
+from .chn_preview import (
+    rebuild_chn_previews,
+    update_chn_angle_visibility,
+    update_chn_strand_highlight,
+)
 
 
 _ACTIVE_PREVIEW_HIGHLIGHT_ROOT = None
@@ -42,6 +46,9 @@ def preview_highlight_handler(scene, depsgraph):
         context = bpy.context
         view_layer = getattr(context, "view_layer", None)
     active_object = view_layer.objects.active if view_layer is not None else None
+    for root_object in tuple(bpy.data.objects):
+        if root_object.type == "EMPTY" and root_object.get("_albam_chn_root", False):
+            update_chn_angle_visibility(root_object, active_object)
     active_root = _preview_root_for(active_object)
     try:
         root_changed = active_root != _ACTIVE_PREVIEW_HIGHLIGHT_ROOT
