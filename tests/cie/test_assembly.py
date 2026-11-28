@@ -11,6 +11,8 @@ from types import SimpleNamespace
 import bpy
 import pytest
 
+from tests.skip_policy import skip_missing
+
 from albam.engines.cie import assembly, chararc
 from tests.cie.lfs_paths import resolve_archive_hashes
 from tests.cie.test_chararc import _build_udas, _tpl, PACK_ID
@@ -136,7 +138,7 @@ def test_a_whole_character_export_packages_only_the_edited_part(
     from albam.engines.cie.chararc_ui import export_whole_character
     archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
     if chararc.bio4_relative(archive_path)[0] is None:
-        pytest.skip("this dataset's archive is not inside a BIO4 folder")
+        skip_missing("this dataset's archive is not inside a BIO4 folder")
     root = _mount(local_app_id, archive_path)
     try:
         col, _ = assembly.import_character(bpy.context, root)

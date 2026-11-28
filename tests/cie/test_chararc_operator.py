@@ -11,6 +11,8 @@ import os
 import bpy
 import pytest
 
+from tests.skip_policy import skip_missing
+
 from tests.cie.lfs_paths import resolve_archive_hashes
 from tests.cie.test_bin_serialization import _is_mesh_bin
 from tests.cie.test_pack_operator import _clean_scene, _exported_root_names  # noqa: F401
@@ -64,7 +66,7 @@ def test_an_edited_model_becomes_a_package_holding_only_the_edit(
     archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
     bio4, rel = chararc.bio4_relative(archive_path)
     if bio4 is None:
-        pytest.skip("this dataset's archive is not inside a BIO4 folder")
+        skip_missing("this dataset's archive is not inside a BIO4 folder")
 
     vfile = _import_and_export(local_app_id, archive_path, edit=True)
     assert bpy.ops.albam.export_character_arc.poll()
@@ -98,7 +100,7 @@ def test_an_unedited_model_packages_at_most_its_own_entry(
     archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
     bio4, rel = chararc.bio4_relative(archive_path)
     if bio4 is None:
-        pytest.skip("this dataset's archive is not inside a BIO4 folder")
+        skip_missing("this dataset's archive is not inside a BIO4 folder")
     vfile = _import_and_export(local_app_id, archive_path, edit=False)
     out = tmp_path / "Unedited.arc"
     result = bpy.ops.albam.export_character_arc(filepath=str(out))

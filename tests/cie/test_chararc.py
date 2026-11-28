@@ -9,6 +9,8 @@ import struct
 
 import pytest
 
+from tests.skip_policy import skip_missing
+
 from albam.engines.cie import chararc
 from albam.engines.cie.archive import _build_dat_block
 from albam.engines.cie.tpl_io import TplSlot, build_tpl, read_tpl
@@ -95,12 +97,12 @@ def test_validation_flags_what_cannot_be_applied():
     arc.bind("udas:Em/pl00.udas", "replace", b"x")                   # no index
     arc.bind("udas:Em/pl00.udas#200", "append", b"x")                # append without ext
     arc.bind("file:../outside.bin", "replace", b"x")                 # escapes BIO4
-    arc.bind("evd:Evd/r100s03.evd#001", "replace", b"x")             # unknown, required
+    arc.bind("dat:SS/eng/ss_term.dat#001", "replace", b"x")          # unknown, required
     arc.bind("fix:Title/x.fix#000", "replace", b"x", required=False)  # unknown, optional
     errors, warnings = chararc.validate_arc(arc)
     text = " ".join(errors)
     assert "needs an #index" in text and "extension" in text and "escapes" in text
-    assert "'evd'" in text
+    assert "'dat'" in text
     assert any("'fix'" in w and "skipped" in w for w in warnings)
 
 
@@ -194,9 +196,9 @@ def test_rebuilding_leon_unchanged_is_identical(pytestconfig):
     """Byte-identical rebuild of the real pl00.udas, through chararc."""
     dirs = dict(e.split("::", 1) for e in (pytestconfig.getoption("game_dir") or []))
     if "re4uhd" not in dirs:
-        pytest.skip("No --game-dir supplied for re4uhd")
+        skip_missing("No --game-dir supplied for re4uhd")
     game = chararc.GameFiles(os.path.join(dirs["re4uhd"], "BIO4"))
     if not game.exists("Em/pl00.udas"):
-        pytest.skip("Em/pl00.udas not found in this install")
+        skip_missing("Em/pl00.udas not found in this install")
     payload = game.payload("Em/pl00.udas")
     assert chararc.rebuild_udas(payload, chararc.udas_entries(payload)) == payload

@@ -46,8 +46,10 @@ COMPRESSION_NONE = 0
 COMPRESSION_ZLIB = 1
 
 OPS = {"replace", "append"}
-KNOWN_KINDS = {"udas", "pack", "file"}
-TARGET_RE = re.compile(r"^(?P<kind>[a-z0-9_]+):(?P<path>[^#]+?)(?:#(?P<index>\d+))?$")
+KNOWN_KINDS = {"udas", "pack", "file", "evd"}
+# udas/pack entries are addressed by number, evd entries by their own name
+# ("evd:Evd/r100s03.evd#event/model/ev0000/ev0001.bin").
+TARGET_RE = re.compile(r"^(?P<kind>[a-z0-9_]+):(?P<path>[^#]+?)(?:#(?P<index>.+))?$")
 TPL_MAGICS = (0x78563412, 0x12345678)
 
 assert HEADER_SIZE == 64 and INDEX_ENTRY_SIZE == 64
@@ -61,6 +63,10 @@ def sha256_hex(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def sha1_hex(data):
+    return hashlib.sha1(data).hexdigest()
+
+
 # --------------------------------------------------------------------- model
 @dataclass
 class Binding:
@@ -72,11 +78,15 @@ class Binding:
     base_sha256: str = ""             # sha256 of the original container payload
     ext: str = ""                     # entry extension, for udas appends
     label: str = ""
+    # sha1 of the original entry / texture this binding replaces: checked at
+    # bake time instead of base_sha256 where hashing every whole container up
+    # front would be too slow (139 cutscene archives).
+    original_sha1: str = ""
 
     def to_json(self):
         out = {"target": self.target, "op": self.op, "blob": self.blob,
                "contexts": list(self.contexts), "required": self.required}
-        for key in ("base_sha256", "ext", "label"):
+        for key in ("base_sha256", "ext", "label", "original_sha1"):
             if getattr(self, key):
                 out[key] = getattr(self, key)
         return out
@@ -86,7 +96,7 @@ class Binding:
         return cls(target=data["target"], op=data["op"], blob=data.get("blob", ""),
                    contexts=list(data.get("contexts", [])), required=bool(data.get("required", True)),
                    base_sha256=data.get("base_sha256", ""), ext=data.get("ext", ""),
-                   label=data.get("label", ""))
+                   label=data.get("label", ""), original_sha1=data.get("original_sha1", ""))
 
 
 @dataclass
@@ -121,12 +131,18 @@ def parse_target(target):
     match = TARGET_RE.match(target or "")
     if not match:
         raise ArcError(f"malformed target {target!r}")
-    index = match.group("index")
-    return match.group("kind"), match.group("path"), int(index) if index is not None else None
+    kind, index = match.group("kind"), match.group("index")
+    if index is not None and kind != "evd":
+        if not index.isdigit():
+            raise ArcError(f"malformed target {target!r}: a {kind} entry is addressed by number")
+        index = int(index)
+    return kind, match.group("path"), index
 
 
 def make_target(kind, path, index=None):
-    return f"{kind}:{path}" + (f"#{index:03d}" if index is not None else "")
+    if index is None:
+        return f"{kind}:{path}"
+    return f"{kind}:{path}#{index}" if isinstance(index, str) else f"{kind}:{path}#{index:03d}"
 
 
 # ------------------------------------------------------------- write / read
@@ -247,8 +263,10 @@ def validate_arc(arc, known_kinds=KNOWN_KINDS):
             errors.append(f"{b.target}: unknown op {b.op!r}")
         if b.blob not in arc.blobs:
             errors.append(f"{b.target}: blob {b.blob[:12]} is missing from the package")
-        if kind in ("udas", "pack") and index is None:
+        if kind in ("udas", "pack", "evd") and index is None:
             errors.append(f"{b.target}: a {kind} target needs an #index")
+        if kind == "evd" and b.op != "replace":
+            errors.append(f"{b.target}: evd entries can only be replaced")
         if kind == "file" and (index is not None or b.op != "replace"):
             errors.append(f"{b.target}: a file target is replaced whole, with no #index")
         if kind == "udas" and b.op == "append" and not b.ext:
@@ -291,6 +309,8 @@ def catalog_lookup(archive_rel, catalog=None):
     for char_id, char in catalog.get("characters", {}).items():
         for target in char.get("targets", []):
             if target.get("model", "").lower() == wanted:
+                return char_id, target
+            if any(c.get("file", "").lower() == wanted for c in target.get("cutscenes", [])):
                 return char_id, target
     return None, None
 
@@ -448,6 +468,68 @@ class PackAdapter:
         return _rebuild_pack(payload, repl)
 
 
+EVD_ENTRY_ALIGNMENT = 32
+EVD_TABLE_ENTRY_SIZE = 64
+EVD_NAME_SIZE = 48
+
+
+def evd_entries(payload):
+    """[(table index, name, offset, span, size field)] in offset order - an
+    entry runs to the next entry's offset (see fs.LfsFS._split_evd)."""
+    from .structs.evd import Evd
+    evd = Evd.from_bytes(payload)
+    evd._read()
+    table = list(evd.file_entries)
+    order = sorted(range(len(table)), key=lambda i: table[i].offset)
+    out = []
+    for rank, i in enumerate(order):
+        nxt = table[order[rank + 1]].offset if rank + 1 < len(order) else len(payload)
+        e = table[i]
+        out.append((i, e.name_file.replace("\\", "/").lstrip("/"), e.offset, nxt - e.offset, e.size))
+    return evd.header.offst_bin_tbl, out
+
+
+def rebuild_evd(payload, replacements):
+    """An .evd with entries replaced ({entry name: bytes}).
+
+    Everything before the first entry's data (header, event packets, file
+    table) is kept; entries are written back in their offset order, unchanged
+    ones byte for byte (padding included) and replaced ones padded to
+    EVD_ENTRY_ALIGNMENT, and every table offset is updated. An entry's `size`
+    word equals its span for .fcv/.lit/.eff/.mdt but not for .bin/.tpl, where
+    it is a leftover the PC game does not read the entry by (a .tpl's is far
+    larger than the file) - so it is rewritten only where it measured the
+    entry's length, and kept otherwise.
+    """
+    table_offset, entries = evd_entries(payload)
+    names = {name for _i, name, _o, _s, _z in entries}
+    unknown = sorted(set(replacements) - names)
+    if unknown:
+        raise ArcError(f"{unknown} are not entries of this .evd")
+    data_start = entries[0][2] if entries else len(payload)
+    out = bytearray(payload[:data_start])
+    for table_index, name, offset, span, size in entries:
+        new_offset = len(out)
+        if name in replacements:
+            data = replacements[name]
+            new_size = len(data) if size == span else size
+            out += data
+            out += b"\x00" * (-len(out) % EVD_ENTRY_ALIGNMENT)
+        else:
+            new_size = size
+            out += payload[offset:offset + span]
+        entry_at = table_offset + table_index * EVD_TABLE_ENTRY_SIZE
+        struct.pack_into("<II", out, entry_at + EVD_NAME_SIZE, new_offset, new_size)
+    return bytes(out)
+
+
+class EvdAdapter:
+    kind = "evd"
+
+    def apply(self, payload, ops):
+        return rebuild_evd(payload, {name: data for name, _op, data, _ext in ops})
+
+
 class FileAdapter:
     kind = "file"
 
@@ -456,7 +538,7 @@ class FileAdapter:
         return data
 
 
-ADAPTERS = {a.kind: a for a in (UdasAdapter(), PackAdapter(), FileAdapter())}
+ADAPTERS = {a.kind: a for a in (UdasAdapter(), PackAdapter(), EvdAdapter(), FileAdapter())}
 
 
 # ------------------------------------------------------------- build
@@ -528,6 +610,7 @@ def bake(arcs, game, check_base=True):
     earlier ones' appends, and their .tpl blobs are rewritten to match.
     """
     report = BakeReport()
+    entry_cache = {}
     per_file = {}   # (kind, rel) -> {index_or_None: (op, data, ext, arc_name)}
     append_shift = {}   # pack_id -> number of textures already appended
 
@@ -560,6 +643,11 @@ def bake(arcs, game, check_base=True):
             if check_base and b.base_sha256 and sha256_hex(original) != b.base_sha256:
                 raise ArcError(f"{name}: {rel} in this install is not the file the package was "
                                f"made for (different game version, or already modified)")
+            if check_base and b.original_sha1 and b.op == "replace":
+                current = _original_entry(kind, rel, original, index, entry_cache)
+                if current is None or sha1_hex(current) != b.original_sha1:
+                    raise ArcError(f"{name}: {b.target} in this install is not what the package "
+                                   f"was made to replace (different game version, or modified)")
             data = arc.blobs[b.blob]
             if kind == "pack" and b.op == "append":
                 pack_id, _ = pack_info(original)
@@ -633,6 +721,89 @@ def write_fmm_mod(outputs, game, meta, out_dir, screenshot_path=None, compress=T
     with open(os.path.join(out_dir, "modinfo.ini"), "w", encoding="utf-8", newline="\r\n") as f:
         f.write(fmm_modinfo(meta, screenshot))
     return written
+
+
+def _original_entry(kind, rel, payload, index, cache):
+    """The original bytes of one entry of a container, or None."""
+    if rel not in cache:
+        if kind == "evd":
+            _t, ents = evd_entries(payload)
+            cache[rel] = {n: payload[o:o + s] for _i, n, o, s, _z in ents}
+        elif kind == "pack":
+            from .structs.pack import Pack
+            p = Pack.from_bytes(payload)
+            p._read()
+            cache[rel] = {i: bytes(e.data.raw_data) for i, e in enumerate(p.file_entries)}
+        elif kind == "udas":
+            cache[rel] = {i: d for i, (_e, d) in enumerate(udas_entries(payload))}
+        else:
+            cache[rel] = {None: payload}
+    return cache[rel].get(index)
+
+
+def build_cutscene_from_exports(meta, target, source_rel, exported, game, contexts=()):
+    """A CharacterArc applying an edit of a character's cutscene parts to
+    every cutscene that carries them.
+
+    `target` is the catalog's cutscene target: its `cutscenes` list which
+    .evd holds which parts, `entry_sha1` the one version of each part, and
+    `texture_index` every (pack, index) holding each texture image, keyed by
+    the image's sha1. `exported` is [(name, bytes)] as albam exports parts
+    imported from `source_rel`: evd entries by their own path, textures as
+    "<pack id>_NNN.<ext>". Edited parts are bound in every cutscene; an
+    edited texture in every place holding the same original image (HD) and
+    at the same index of each pack's SD copy. Growing a cutscene .tpl (new
+    texture slots) is refused: every scene's .tpl and pack would have to
+    grow, which this version does not do.
+    """
+    arc = CharacterArc(meta=dict(meta))
+    contexts = list(contexts) or list(target.get("contexts", []))
+    src_payload = game.payload(source_rel)
+    _t, src_entries = evd_entries(src_payload)
+    src_by_name = {n: src_payload[o:o + s] for _i, n, o, s, _z in src_entries}
+    known = target.get("entry_sha1", {})
+    texture_index = target.get("texture_index", {})
+    cutscenes = target.get("cutscenes", [])
+
+    for name, data in exported:
+        norm = name.replace("\\", "/").lstrip("/")
+        if norm.lower().endswith(".tpl"):
+            raise ArcError(
+                f"{norm}: adding new textures to cutscene parts is not supported yet - repaint "
+                f"the textures the parts already use instead")
+        if norm in src_by_name:
+            original = src_by_name[norm]
+            if original == data:
+                continue
+            digest = sha1_hex(original)
+            if known.get(norm) not in (None, digest):
+                raise ArcError(f"{norm} in {source_rel} is not the version the catalog knows - "
+                               f"is the install modified?")
+            targets = [c["file"] for c in cutscenes if norm in c.get("entries", [])] or [source_rel]
+            for rel in targets:
+                arc.bind(make_target("evd", rel, norm), "replace", data, contexts=contexts,
+                         original_sha1=digest, label=norm)
+            continue
+        match = re.fullmatch(r"([0-9a-f]{8})_(\d+)\.(dds|tga)", os.path.basename(norm).lower())
+        if not match:
+            raise ArcError(f"{name}: neither a part of {source_rel} nor a pack texture")
+        pack_id, index = int(match.group(1), 16), int(match.group(2))
+        hd = [r for r in game.pack_files(pack_id) if r.startswith("ImagePackHD")]
+        if not hd:
+            raise ArcError(f"{name}: texture pack {match.group(1)} is not in the game folder")
+        original = _original_entry("pack", hd[0], game.payload(hd[0]), index, {})
+        if original is None:
+            raise ArcError(f"{name}: pack {match.group(1)} has no texture {index}")
+        if original == data:
+            continue
+        digest = sha1_hex(original)
+        places = texture_index.get(digest) or [[f"{pack_id:08x}", index]]
+        for pack_hex, place_index in places:
+            for rel in game.pack_files(int(pack_hex, 16)):
+                arc.bind(make_target("pack", rel, place_index), "replace", data, contexts=contexts,
+                         original_sha1=digest if rel.startswith("ImagePackHD") else "",
+                         label=os.path.basename(norm))
+    return arc
 
 
 def _is_tpl(data):

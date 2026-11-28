@@ -167,25 +167,33 @@ def import_character(context, root):
     from .chararc import bio4_relative, catalog_lookup, load_catalog
 
     vfs = context.scene.albam.vfs
+    _bio4, rel = bio4_relative(root.absolute_path or "")
+    char_id, target = catalog_lookup(rel or "")
+    # A cutscene archive holds many models; only the character's own parts,
+    # as the catalog lists them, are imported - grouped by their known role.
+    parts = (target or {}).get("parts") if (rel or "").lower().endswith(".evd") else None
+
     entries = []
     for vf in vfs.file_list:
         if vf.tree_node.root_id != root.name or vf.is_root:
             continue
         if not vf.display_name.lower().endswith(".bin"):
             continue
+        if parts is not None and vf.relative_path.replace("\\", "/").lstrip("/") not in parts:
+            continue
         data = vf.get_bytes()
         if is_mesh_bin(data):
             entries.append((vf, bin_bone_ids(data)))
     if not entries:
-        raise ValueError(f"{root.display_name} holds no mesh .bin to import")
+        raise ValueError(f"{root.display_name} holds no mesh .bin of a known character to import")
 
     stem = root.display_name.split(".")[0]
-    _bio4, rel = bio4_relative(root.absolute_path or "")
-    char_id, target = catalog_lookup(rel or "")
     title = stem
     if char_id:
         display = load_catalog()["characters"][char_id]["display"]
         costume = (target or {}).get("id", "").split(".")[-1]
+        if parts is not None:
+            costume = "cutscene parts"
         title = f"{stem} - {display}" + (f" ({costume})" if costume else "")
 
     assembly = bpy.data.collections.new(title)
@@ -207,6 +215,9 @@ def import_character(context, root):
     by_group = {key: [] for key, _ in GROUPS}
     skeleton = None
     for vfile, group, _ids, alternate in plan_parts(entries):
+        if parts is not None:
+            group = parts[vfile.relative_path.replace("\\", "/").lstrip("/")].get("group", group)
+            alternate = False
         before = set(bpy.data.objects)
         vfs.file_list_selected_index = vfs.file_list.find(vfile.name)
         asset = import_function(vfile, context)
@@ -278,7 +289,8 @@ class ALBAM_OT_ImportCharacter(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         root = _selected_root(context)
-        return bool(root and root.app_id == APP_ID and root.display_name.lower().split(".")[1:2] == ["udas"])
+        kind = root.display_name.lower().split(".")[1:2] if root else []
+        return bool(root and root.app_id == APP_ID and kind in (["udas"], ["evd"]))
 
     def execute(self, context):
         try:

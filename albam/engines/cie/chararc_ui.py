@@ -76,9 +76,13 @@ def export_whole_character(assembly):
         skipped = []
         for asset in assets:
             unedited = is_unedited(asset)
+            own = asset.albam_asset.relative_path.replace("\\", "/").lstrip("/").lower()
             for vfile in export_function(asset):
-                name = os.path.basename(vfile.relative_path or vfile.display_name)
-                if unedited and name.lower() == os.path.basename(asset.albam_asset.relative_path).lower():
+                # Entries keep their path inside the archive: a .udas entry's
+                # is just "pl00_005.bin", a cutscene part's is
+                # "event/model/ev0000/ev0001.bin".
+                name = (vfile.relative_path or vfile.display_name).replace("\\", "/").lstrip("/")
+                if unedited and name.lower() == own:
                     skipped.append(name)
                     continue
                 files[name] = vfile.get_bytes() if hasattr(vfile, "get_bytes") else vfile.data_bytes
@@ -171,8 +175,16 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
         if assembly is not None:
             exported, skipped = export_whole_character(assembly)
         else:
-            exported = [(item.display_name, item.get_bytes()) for item in _selected_export_files(context)]
-        arc = chararc.build_from_exports(meta, rel, exported, game, contexts=contexts)
+            exported = [(item.relative_path or item.display_name, item.get_bytes())
+                        for item in _selected_export_files(context)]
+        if rel.lower().endswith(".evd"):
+            if not target or not target.get("cutscenes"):
+                raise chararc.ArcError(f"{rel} is not a cutscene of a character the catalog knows")
+            meta["source_archive"] = rel
+            arc = chararc.build_cutscene_from_exports(meta, target, rel, exported, game)
+        else:
+            exported = [(os.path.basename(n), d) for n, d in exported]
+            arc = chararc.build_from_exports(meta, rel, exported, game, contexts=contexts)
         if not arc.bindings:
             raise chararc.ArcError("nothing differs from the install: there is nothing to package")
         errors, _warnings = chararc.validate_arc(arc)
@@ -189,8 +201,36 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
         if self.make_fmm:
             fmm_dir = os.path.join(os.path.dirname(path), f"{meta['name']} (Fluffy Mod Manager)",
                                    meta["name"])
-            baked = chararc.bake([chararc.read_arc(data)], game)
             screenshot = bpy.path.abspath(self.screenshot) if self.screenshot else None
-            chararc.write_fmm_mod(baked.outputs, game, meta, fmm_dir, screenshot_path=screenshot)
-            message += f"; Fluffy mod: {fmm_dir}"
+            files = {chararc.parse_target(b.target)[1] for b in arc.bindings}
+            if len(files) <= BACKGROUND_THRESHOLD:
+                baked = chararc.bake([chararc.read_arc(data)], game)
+                chararc.write_fmm_mod(baked.outputs, game, meta, fmm_dir, screenshot_path=screenshot)
+                message += f"; Fluffy mod: {fmm_dir}"
+            else:
+                log = start_background_fmm(path, bio4, fmm_dir, screenshot)
+                message += (f"; building the Fluffy mod ({len(files)} game files) in the "
+                            f"background - progress in {log}")
         return message
+
+
+# Baking means decompressing every game file a package touches; a cutscene
+# package touches ~140 .evd archives and their packs, minutes of work, so it
+# runs in a separate process and Blender stays usable.
+BACKGROUND_THRESHOLD = 12
+
+
+def start_background_fmm(arc_path, bio4, fmm_dir, screenshot=None):
+    """Run chararc_cli.py (bpy-free) in a child Python that sees the same
+    modules this Blender does; returns the progress log path."""
+    import subprocess
+    import sys
+    log = os.path.splitext(arc_path)[0] + ".fmm-build.log"
+    script = os.path.join(os.path.dirname(__file__), "chararc_cli.py")
+    args = [sys.executable, script, "fmm", arc_path, bio4, fmm_dir, log]
+    if screenshot:
+        args.append(screenshot)
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    subprocess.Popen(args, env=env, creationflags=flags, close_fds=True)
+    return log
