@@ -1,0 +1,174 @@
+"""Replacing a character's model with an external one (albam.engines.cie.replace).
+
+The weight/material tests build small meshes in Blender; the part tests
+import a real character through --game-dir (hashed dataset).
+"""
+import json
+import os
+
+import bpy
+import pytest
+
+from albam.engines.cie import assembly, replace
+from tests.cie.lfs_paths import resolve_archive_hashes
+from tests.cie.test_pack_operator import _clean_scene  # noqa: F401
+
+DATASETS_DIR = os.path.join(os.path.dirname(__file__), "datasets")
+with open(os.path.join(DATASETS_DIR, "bin_serialization_hashes.json")) as f:
+    DATASET = json.load(f)
+
+
+def pytest_generate_tests(metafunc):
+    if "local_app_id" in metafunc.fixturenames and "local_archive_path_hash" in metafunc.fixturenames:
+        metafunc.parametrize(("local_app_id", "local_archive_path_hash"),
+                             [(d["app_id"], d["archive_path_hash"]) for d in DATASET],
+                             ids=[f"{d['app_id']}-{d['archive_path_hash']}" for d in DATASET],
+                             scope="session")
+
+
+def _grid(name, n=6, z=0.0):
+    """An n x n quad grid in XY at height z, linked to the scene."""
+    verts = [(x / (n - 1), y / (n - 1), z) for y in range(n) for x in range(n)]
+    faces = [(y * n + x, y * n + x + 1, (y + 1) * n + x + 1, (y + 1) * n + x)
+             for y in range(n - 1) for x in range(n - 1)]
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts, [], faces)
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+@pytest.fixture
+def made():
+    objs = []
+    yield objs
+    for o in objs:
+        if o.name in bpy.data.objects:
+            bpy.data.objects.remove(o)
+
+
+# ----------------------------------------------------------- weights
+def test_weights_come_from_the_nearest_original_surface(made):
+    src = _grid("albam-test-src")
+    made.append(src)
+    left, right = src.vertex_groups.new(name="3"), src.vertex_groups.new(name="7")
+    for v in src.data.vertices:
+        (left if v.co.x < 0.5 else right).add([v.index], 1.0, "REPLACE")
+    dst = _grid("albam-test-dst", n=4, z=0.01)
+    made.append(dst)
+    dst.vertex_groups.new(name="Spine").add([0], 1.0, "REPLACE")       # foreign name, dropped
+    assert replace.transfer_weights(dst, [src]) == len(dst.data.vertices)
+    names = {g.index: g.name for g in dst.vertex_groups}
+    assert set(names.values()) <= {"3", "7"}
+    corner = {names[g.group]: g.weight for g in dst.data.vertices[0].groups}
+    assert corner == {"3": pytest.approx(1.0)}
+    for v in dst.data.vertices:
+        assert len(v.groups) <= replace.MAX_INFLUENCES
+        assert sum(g.weight for g in v.groups) == pytest.approx(1.0, abs=1e-4)
+
+
+def test_fitting_weights_keeps_three_bones_and_255_combinations(made):
+    obj = _grid("albam-test-fit", n=30)
+    made.append(obj)
+    import random
+    rng = random.Random(4)
+    groups = [obj.vertex_groups.new(name=str(i)) for i in range(5)]
+    for v in obj.data.vertices:          # smooth, 5-bone weights: hundreds of combinations
+        for g in groups:
+            g.add([v.index], rng.uniform(0.05, 1.0), "REPLACE")
+    assert replace.count_weight_maps([obj]) > 255
+    step, maps, influences = replace.fit_weights([obj])
+    assert maps <= 255 and influences <= 3
+    assert replace.count_weight_maps([obj], step=1) == maps
+    for v in obj.data.vertices:
+        assert len(v.groups) <= 3
+        assert sum(g.weight for g in v.groups) == pytest.approx(1.0, abs=1e-6)
+
+
+# ----------------------------------------------------------- materials
+def test_a_principled_material_is_found_and_rewired(made):
+    obj = _grid("albam-test-mat")
+    made.append(obj)
+    img = bpy.data.images.new("albam-test-base.png", 4, 4)
+    nrm = bpy.data.images.new("albam-test-normal.png", 4, 4)
+    mat = bpy.data.materials.new("albam-test-fbx")
+    mat.use_nodes = True
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    t1 = mat.node_tree.nodes.new("ShaderNodeTexImage"); t1.image = img
+    t2 = mat.node_tree.nodes.new("ShaderNodeTexImage"); t2.image = nrm
+    nm = mat.node_tree.nodes.new("ShaderNodeNormalMap")
+    mat.node_tree.links.new(t1.outputs["Color"], bsdf.inputs["Base Color"])
+    mat.node_tree.links.new(t2.outputs["Color"], nm.inputs["Color"])
+    mat.node_tree.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+    found = replace.material_images(mat)
+    assert found["Diffuse BM"] == img and found["Normal NM"] == nrm
+    assert found["Alpha BM"] is None
+    bpy.data.materials.remove(mat)
+    bpy.data.images.remove(img)
+    bpy.data.images.remove(nrm)
+
+
+# ----------------------------------------------------------- real character
+def _import(local_app_id, archive_path):
+    vfs = bpy.context.scene.albam.vfs
+    bpy.context.scene.albam.apps.app_selected = local_app_id
+    root = vfs.add_real_file(local_app_id, archive_path)
+    vfs.file_list_selected_index = vfs.file_list.find(root.name)
+    col, _ = assembly.import_character(bpy.context, root)
+    return col
+
+
+def _cleanup():
+    for col in list(bpy.data.collections):
+        if col.get(assembly.ASSEMBLY_PROPERTY) or col.get(assembly.GROUP_PROPERTY):
+            bpy.data.collections.remove(col)
+
+
+def test_replacing_the_main_part_keeps_its_whole_bone_table(
+        game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
+    """The regression the game crashed on: a replaced main part exported only
+    the bones its new mesh was weighted to (36 of 119)."""
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    from albam.registry import blender_registry
+    archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
+    try:
+        col = _import(local_app_id, archive_path)
+        main = max(assembly.assembly_assets(col),
+                   key=lambda a: len(assembly.asset_meshes(a)[0].get("cie.bone_ids") or []))
+        original = assembly.asset_meshes(main)[0]
+        original_ids = sorted(set(original["cie.bone_ids"]))
+        new = _grid("albam-test-newpart", n=8)
+        new.matrix_world = original.matrix_world.copy()
+        new.location = original.location
+        props = new.data.albam_custom_properties.get_custom_properties_for_appid("re4uhd")
+        assert props.num_tpl == 0 and "cie.bone_ids" not in new.keys()
+        report = replace.replace_part([new], main)
+        assert report["weight_maps"] <= 255
+        assert sorted(set(new["cie.bone_ids"])) == original_ids
+        vfiles = blender_registry.export_registry[("re4uhd", "bin")](main)
+        parsed = Re4UhdBin.from_bytes(vfiles[0].data_bytes)
+        parsed._read()
+        assert sorted({b.bone_id for b in parsed.bones}) == original_ids
+    finally:
+        _cleanup()
+
+
+def test_a_hidden_part_exports_as_one_invisible_triangle(
+        game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    from albam.registry import blender_registry
+    archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
+    try:
+        col = _import(local_app_id, archive_path)
+        part = min(assembly.assembly_assets(col),
+                   key=lambda a: len(assembly.asset_meshes(a)[0].data.vertices))
+        replace.hide_part(part)
+        assert not assembly.is_unedited(part)
+        vfiles = blender_registry.export_registry[("re4uhd", "bin")](part)
+        parsed = Re4UhdBin.from_bytes(vfiles[0].data_bytes)
+        parsed._read()
+        assert len(parsed.vertex_positions) == 3
+        positions = {(v.x, v.y, v.z) for v in parsed.vertex_positions}
+        assert len(positions) == 1
+    finally:
+        _cleanup()

@@ -1,0 +1,439 @@
+"""Replacing an RE4 UHD character's model with one of your own (FBX, XPS...).
+
+The game reads bones by number ("0", "4", "26" - the vertex group names an
+imported part carries), at most three per vertex, and no shipped model uses
+more than 255 distinct weight combinations per part. A model from elsewhere
+has its own bone names, four or more influences and smooth weights, and its
+materials are Principled BSDF rather than the RE4UHD shader the exporter
+reads textures from. This module bridges all of that:
+
+- transfer_weights: weights from the original character, by surface
+  proximity (the new model only has to be placed and scaled like it);
+- fit_weights: at most 3 bones per vertex and at most 255 combinations,
+  coarsening the weight steps only as much as needed;
+- convert_materials: Principled materials turned into RE4UHD ones that
+  inherit an original material's settings, with the images rewired;
+- hide_part: a part you are not replacing collapsed to nothing (the format
+  has no empty part);
+- replace_part: all of the above in one go.
+"""
+import bpy
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from mathutils.geometry import barycentric_transform
+
+from ...registry import blender_registry
+from ...blender_ui.error_handling import handle_operator_exception
+from .assembly import GROUP_PROPERTY, asset_meshes, assembly_assets, assembly_of
+
+APP_ID = "re4uhd"
+MAX_INFLUENCES = 3
+MAX_WEIGHT_MAPS = 255
+MAX_CORNERS = 0xFFFF
+HIDDEN_PROPERTY = "cie.hidden"
+RE4_SHADER_PREFIX = "RE4UHD shader"
+# The RE4UHD shader inputs the exporter reads each texture slot from (see
+# mesh._TEXTURE_SLOT_INPUTS), and what feeds them in a Principled material.
+SLOT_INPUTS = ("Diffuse BM", "Normal NM", "Alpha BM", "Special Specular MM")
+QUANTIZE_STEPS = (1, 2, 4, 5, 10, 20, 25, 34, 50, 100)
+
+
+# --------------------------------------------------------------- weights
+def _world_mesh(obj):
+    """(vertices in world space, triangles as vertex index triples)."""
+    me = obj.data
+    me.calc_loop_triangles()
+    mw = obj.matrix_world
+    verts = [mw @ v.co for v in me.vertices]
+    tris = [tuple(t.vertices) for t in me.loop_triangles]
+    return verts, tris
+
+
+def transfer_weights(target, sources, max_influences=MAX_INFLUENCES):
+    """Give `target` the bone weights of the nearest surface of `sources`
+    (original character meshes, in their rest pose). Its own vertex groups
+    are replaced. Returns how many vertices were weighted."""
+    verts, tris, weights = [], [], []
+    for src in sources:
+        sv, st = _world_mesh(src)
+        names = {g.index: g.name for g in src.vertex_groups}
+        base = len(verts)
+        verts.extend(sv)
+        tris.extend(tuple(base + i for i in t) for t in st)
+        for v in src.data.vertices:
+            weights.append({names[g.group]: g.weight for g in v.groups
+                            if g.weight > 0 and names.get(g.group, "").isdigit()})
+    if not tris:
+        raise ValueError("the source meshes have no faces to take weights from")
+    tree = BVHTree.FromPolygons(verts, tris)
+    unit = (Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1)))
+
+    for group in list(target.vertex_groups):
+        target.vertex_groups.remove(group)
+    groups = {}
+    mw = target.matrix_world
+    done = 0
+    for v in target.data.vertices:
+        co = mw @ v.co
+        location, _normal, index, _dist = tree.find_nearest(co)
+        if index is None:
+            continue
+        a, b, c = tris[index]
+        bary = barycentric_transform(location, verts[a], verts[b], verts[c], *unit)
+        coeffs = [max(0.0, bary.x), max(0.0, bary.y), max(0.0, bary.z)]
+        total = sum(coeffs) or 1.0
+        blended = {}
+        for vi, k in zip((a, b, c), coeffs):
+            for bone, w in weights[vi].items():
+                blended[bone] = blended.get(bone, 0.0) + w * k / total
+        top = sorted(blended.items(), key=lambda kv: -kv[1])[:max_influences]
+        norm = sum(w for _b, w in top) or 1.0
+        for bone, w in top:
+            if bone not in groups:
+                groups[bone] = target.vertex_groups.new(name=bone)
+            groups[bone].add([v.index], w / norm, "REPLACE")
+        done += 1
+    return done
+
+
+def _vertex_influences(obj):
+    """Per vertex [(weight, bone name)] for groups named by a bone id."""
+    names = {g.index: g.name for g in obj.vertex_groups}
+    out = []
+    for v in obj.data.vertices:
+        out.append(sorted(((g.weight, names[g.group]) for g in v.groups
+                           if g.weight > 0 and names.get(g.group, "").isdigit()), reverse=True))
+    return out
+
+
+def _quantize(influences, step, max_influences):
+    top = influences[:max_influences]
+    total = sum(w for w, _b in top)
+    if not total:
+        return ()
+    q = [(round(w / total * 100 / step) * step, b) for w, b in top]
+    q = [(p, b) for p, b in q if p > 0] or [(100, top[0][1])]
+    diff = 100 - sum(p for p, _b in q)
+    q[0] = (q[0][0] + diff, q[0][1])
+    # The exporter orders a vertex's bones by weight, ties by bone id, both
+    # descending (mesh._weight_key) - and a weight map's identity in the file
+    # includes that order, so the count here must use it too.
+    return tuple((b, p) for p, b in sorted(q, key=lambda pb: (-pb[0], -int(pb[1]))))
+
+
+def count_weight_maps(objs, step=1, max_influences=MAX_INFLUENCES):
+    keys = set()
+    for obj in objs:
+        for infl in _vertex_influences(obj):
+            keys.add(_quantize(infl, step, max_influences))
+    return len(keys)
+
+
+def fit_weights(objs, max_maps=MAX_WEIGHT_MAPS, max_influences=MAX_INFLUENCES):
+    """Rewrite the weights of `objs` (the meshes of one part) to at most
+    `max_influences` bones per vertex and at most `max_maps` distinct
+    combinations, using the finest weight step that fits. Returns
+    (step in percent, combinations, influences per vertex)."""
+    per_obj = [(obj, _vertex_influences(obj)) for obj in objs]
+    for influences_cap in range(max_influences, 0, -1):
+        for step in QUANTIZE_STEPS:
+            keys = {_quantize(infl, step, influences_cap) for _o, infls in per_obj for infl in infls}
+            if len(keys) <= max_maps:
+                for obj, infls in per_obj:
+                    groups = {g.name: g for g in obj.vertex_groups}
+                    for v, infl in zip(obj.data.vertices, infls):
+                        quantized = _quantize(infl, step, influences_cap)
+                        for g in list(v.groups):
+                            obj.vertex_groups[g.group].remove([v.index])
+                        for bone, percent in quantized:
+                            groups[bone].add([v.index], percent / 100.0, "REPLACE")
+                return step, len(keys), influences_cap
+    raise ValueError("could not fit the weights in the game's budget")
+
+
+# --------------------------------------------------------------- materials
+def is_re4_material(mat):
+    return bool(mat and mat.node_tree and any(
+        n.type == "GROUP" and n.node_tree and n.node_tree.name.startswith(RE4_SHADER_PREFIX)
+        for n in mat.node_tree.nodes))
+
+
+def _linked_image(socket, depth=0):
+    """The image feeding a socket, through Normal Map / color nodes."""
+    if socket is None or depth > 4:
+        return None
+    for link in socket.links:
+        node = link.from_node
+        if getattr(node, "image", None) is not None:
+            return node.image
+        for name in ("Color", "Image", "Base Color"):
+            if name in node.inputs:
+                found = _linked_image(node.inputs[name], depth + 1)
+                if found:
+                    return found
+    return None
+
+
+def material_images(mat):
+    """{RE4 slot input: image} found in a non-RE4 material."""
+    found = dict.fromkeys(SLOT_INPUTS)
+    if not (mat and mat.node_tree):
+        return found
+    bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    if bsdf is not None:
+        found["Diffuse BM"] = _linked_image(bsdf.inputs.get("Base Color"))
+        found["Normal NM"] = _linked_image(bsdf.inputs.get("Normal"))
+        alpha = bsdf.inputs.get("Alpha")
+        if alpha is not None and alpha.links:
+            found["Alpha BM"] = _linked_image(alpha)
+        for name in ("Specular IOR Level", "Specular", "Specular Tint"):
+            if name in bsdf.inputs and bsdf.inputs[name].links:
+                found["Special Specular MM"] = _linked_image(bsdf.inputs[name])
+                break
+    if found["Diffuse BM"] is None:
+        images = [n.image for n in mat.node_tree.nodes if getattr(n, "image", None) is not None]
+        if images:
+            found["Diffuse BM"] = images[0]
+    return found
+
+
+def _shader_group(mat):
+    return next(n for n in mat.node_tree.nodes if n.type == "GROUP" and n.node_tree
+                and n.node_tree.name.startswith(RE4_SHADER_PREFIX))
+
+
+def rewire(mat, images):
+    """Bind `images` ({slot input: image or None}) to an RE4 material's
+    shader group; a slot given None is emptied."""
+    group = _shader_group(mat)
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    for i, input_name in enumerate(SLOT_INPUTS):
+        if input_name not in group.inputs:
+            continue
+        socket = group.inputs[input_name]
+        image = images.get(input_name)
+        tex_node = next((lk.from_node for lk in socket.links if hasattr(lk.from_node, "image")), None)
+        if image is None:
+            for lk in list(socket.links):
+                links.remove(lk)
+            continue
+        if tex_node is None:
+            tex_node = nodes.new("ShaderNodeTexImage")
+            tex_node.location = (group.location.x - 400, group.location.y - 260 * i)
+            links.new(tex_node.outputs["Color"], socket)
+        tex_node.image = image
+        if input_name != "Diffuse BM":
+            try:
+                image.colorspace_settings.name = "Non-Color"
+            except TypeError:
+                pass
+
+
+def convert_materials(obj, template):
+    """Turn every non-RE4 material of `obj` into a copy of `template` (an
+    imported RE4 material, which carries the shader settings and texture
+    slot kinds) with the object's own images wired in. Returns how many."""
+    converted = 0
+    for slot in obj.material_slots:
+        mat = slot.material
+        if is_re4_material(mat):
+            continue
+        images = material_images(mat)
+        new = template.copy()
+        new.name = f"{mat.name if mat else obj.name} (RE4)"
+        rewire(new, images)
+        slot.material = new
+        converted += 1
+    if not obj.material_slots:
+        obj.data.materials.append(template)
+    return converted
+
+
+# --------------------------------------------------------------- parts
+def _copy_mesh_properties(src_mesh, dst_mesh):
+    src = src_mesh.albam_custom_properties.get_custom_properties_for_appid(APP_ID)
+    dst = dst_mesh.albam_custom_properties.get_custom_properties_for_appid(APP_ID)
+    for name in getattr(type(src), "__annotations__", {}):
+        try:
+            setattr(dst, name, getattr(src, name))
+        except (AttributeError, TypeError):
+            pass
+
+
+def hide_part(asset):
+    """Collapse a part to a single zero-area triangle pinned to one bone:
+    nothing is drawn, and the entry stays where the game expects it."""
+    meshes = asset_meshes(asset)
+    if not meshes:
+        raise ValueError(f"{asset.name} has no mesh")
+    keep, extra = meshes[0], meshes[1:]
+    bone = next((g.name for g in keep.vertex_groups if g.name.isdigit()), "0")
+    old = keep.data
+    new = bpy.data.meshes.new(old.name + ".hidden")
+    new.from_pydata([(0.0, 0.0, 0.0)] * 3, [], [(0, 1, 2)])
+    new.uv_layers.new(name="uv")
+    if old.materials:
+        new.materials.append(old.materials[0])
+    _copy_mesh_properties(old, new)
+    keep.data = new
+    for g in list(keep.vertex_groups):
+        keep.vertex_groups.remove(g)
+    keep.vertex_groups.new(name=bone).add([0, 1, 2], 1.0, "REPLACE")
+    for obj in extra:
+        bpy.data.objects.remove(obj)
+    keep.hide_set(True)
+    asset[HIDDEN_PROPERTY] = True
+    return keep
+
+
+def corner_estimate(objs):
+    """An upper bound of the face corners the exporter will write."""
+    return sum(len(o.data.loops) for o in objs)
+
+
+def replace_part(new_objs, part_asset, sources=None, transfer=True, convert=True, fit=True):
+    """Make `new_objs` the model of `part_asset`: weights transferred from the
+    original character, materials converted, the part's original meshes
+    removed, weights fitted to the game's budget. Returns a report dict."""
+    from .assembly import attach_mesh_to_part
+    originals = asset_meshes(part_asset)
+    if not originals:
+        raise ValueError(f"{part_asset.name} has no mesh to replace")
+    template = next((s.material for s in originals[0].material_slots if s.material), None)
+    if sources is None:
+        assembly = assembly_of(part_asset)
+        sources = [m for a in (assembly_assets(assembly) if assembly else [part_asset])
+                   if not a.get(HIDDEN_PROPERTY) for m in asset_meshes(a) if m not in new_objs]
+    report = {"part": part_asset.name, "weighted": 0, "materials": 0}
+    for obj in new_objs:
+        if transfer:
+            report["weighted"] += transfer_weights(obj, sources)
+        if convert and template is not None:
+            report["materials"] += convert_materials(obj, template)
+    anchor = originals[0]
+    for obj in new_objs:
+        attach_mesh_to_part(obj, anchor)
+    for obj in originals:
+        bpy.data.objects.remove(obj)
+    part_meshes = asset_meshes(part_asset)
+    if fit:
+        report["step"], report["weight_maps"], report["influences"] = fit_weights(part_meshes)
+    report["corners"] = corner_estimate(part_meshes)
+    report["over_corner_limit"] = report["corners"] > MAX_CORNERS
+    return report
+
+
+# --------------------------------------------------------------- operators
+def _part_of(obj):
+    asset = obj.parent if obj and obj.parent and obj.parent.get(GROUP_PROPERTY) else None
+    return asset
+
+
+@blender_registry.register_blender_type
+class ALBAM_OT_ReplacePart(bpy.types.Operator):
+    """Replace the active character part with the selected mesh(es): weights
+    are taken from the original character, materials become RE4 materials,
+    and the weights are fitted to the game's limits"""
+    bl_idname = "albam.replace_part"
+    bl_label = "Replace part with selection"
+    bl_options = {"REGISTER", "UNDO"}
+
+    transfer: bpy.props.BoolProperty(name="Transfer weights from the original", default=True)  # noqa: F821
+    convert: bpy.props.BoolProperty(name="Convert materials to RE4", default=True)  # noqa: F821
+    fit: bpy.props.BoolProperty(name="Fit weights to the game's limits", default=True)  # noqa: F821
+
+    @classmethod
+    def poll(cls, context):
+        part = context.active_object
+        others = [o for o in context.selected_objects if o is not part and o.type == "MESH"]
+        return bool(part and _part_of(part) and others)
+
+    def execute(self, context):
+        part = context.active_object
+        new_objs = [o for o in context.selected_objects if o is not part and o.type == "MESH"]
+        try:
+            report = replace_part(new_objs, _part_of(part), transfer=self.transfer,
+                                  convert=self.convert, fit=self.fit)
+        except Exception:
+            handle_operator_exception(self, "Replace part failed")
+            return {"CANCELLED"}
+        msg = (f"{report['part']}: {report.get('weighted', 0)} vertices weighted, "
+               f"{report.get('materials', 0)} materials converted")
+        if "weight_maps" in report:
+            msg += (f", {report['weight_maps']} weight combinations "
+                    f"(step {report['step']}%, {report['influences']} bones/vertex)")
+        if report["over_corner_limit"]:
+            self.report({"WARNING"}, msg + f"; ~{report['corners']} corners is over the "
+                        f"{MAX_CORNERS} a part holds - split the mesh across more parts")
+        else:
+            self.report({"INFO"}, msg)
+        return {"FINISHED"}
+
+
+@blender_registry.register_blender_type
+class ALBAM_OT_HidePart(bpy.types.Operator):
+    """Hide the selected character parts in game (each is collapsed to an
+    invisible triangle - the format has no empty part)"""
+    bl_idname = "albam.hide_part"
+    bl_label = "Hide part in game"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return any(_part_of(o) for o in context.selected_objects)
+
+    def execute(self, context):
+        parts = {_part_of(o) for o in context.selected_objects if _part_of(o)}
+        try:
+            for asset in parts:
+                hide_part(asset)
+        except Exception:
+            handle_operator_exception(self, "Hide part failed")
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"Hidden: {', '.join(sorted(a.name for a in parts))}")
+        return {"FINISHED"}
+
+
+@blender_registry.register_blender_type
+class ALBAM_OT_FitWeights(bpy.types.Operator):
+    """Fit the active part's weights to the game's limits: at most 3 bones
+    per vertex and at most 255 distinct weight combinations"""
+    bl_idname = "albam.fit_weights"
+    bl_label = "Fit weights to RE4 limits"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return bool(context.active_object and _part_of(context.active_object))
+
+    def execute(self, context):
+        asset = _part_of(context.active_object)
+        try:
+            step, maps, infl = fit_weights(asset_meshes(asset))
+        except Exception:
+            handle_operator_exception(self, "Fit weights failed")
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"{asset.name}: {maps} combinations, step {step}%, {infl} bones/vertex")
+        return {"FINISHED"}
+
+
+def autoset_re4(context):
+    """The RE4 UHD behaviour of "Autoset texture params": convert the selected
+    meshes' materials to RE4 materials (template: the first RE4 material of
+    the part they belong to, else any imported RE4 material)."""
+    objs = {o for o in context.selected_objects if o.type == "MESH"}
+    if not objs:
+        objs = {c for o in context.selected_objects for c in o.children_recursive if c.type == "MESH"}
+    fallback = next((m for m in bpy.data.materials if is_re4_material(m)), None)
+    count = 0
+    for obj in objs:
+        part = _part_of(obj)
+        template = None
+        if part:
+            template = next((s.material for m in asset_meshes(part) for s in m.material_slots
+                             if is_re4_material(s.material)), None)
+        template = template or fallback
+        if template is None:
+            raise ValueError("import an RE4 UHD character first: its materials are the template")
+        count += convert_materials(obj, template)
+    return len(objs), count

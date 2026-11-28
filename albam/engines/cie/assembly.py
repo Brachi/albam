@@ -346,6 +346,32 @@ class ALBAM_OT_EditCharacterGroup(bpy.types.Operator):
         return {"FINISHED"}
 
 
+def copy_part_properties(src_obj, dst_obj):
+    """Give `dst_obj` what the exporter reads off a part's mesh: the
+    object-level bone table record ("cie.bone_ids", parents, offsets, bone
+    pairs, symmetry - BONE_*_PROPERTY in mesh.py) and the mesh-level header
+    values (vertex scale, .tpl, slot count...).
+
+    Without the bone table record the exporter writes only the bones a mesh
+    is weighted to; for a character's main part that dropped 83 of its 119
+    bones - the face and helper bones nothing on the body is weighted to -
+    and the game crashed on a skeleton missing bones it animates. A mesh
+    from elsewhere also carries none of the header values.
+    """
+    for key in list(src_obj.keys()):
+        if key.startswith("cie.") and key not in dst_obj.keys():
+            value = src_obj[key]
+            dst_obj[key] = list(value) if hasattr(value, "__len__") and not isinstance(value, str) else value
+    src = src_obj.data.albam_custom_properties.get_custom_properties_for_appid(APP_ID)
+    dst = dst_obj.data.albam_custom_properties.get_custom_properties_for_appid(APP_ID)
+    if dst_obj.data is not src_obj.data:
+        for name in getattr(type(src), "__annotations__", {}):
+            try:
+                setattr(dst, name, getattr(src, name))
+            except (AttributeError, TypeError):
+                pass
+
+
 def attach_mesh_to_part(new_obj, part_mesh):
     """Make a mesh the user made part of an imported character part: parented
     to the part's asset, deformed by the shared armature, rigidly weighted to
@@ -355,6 +381,7 @@ def attach_mesh_to_part(new_obj, part_mesh):
     asset = part_mesh.parent
     if asset is None or not asset.get(GROUP_PROPERTY):
         raise ValueError(f"{part_mesh.name} is not a part of an imported character")
+    copy_part_properties(part_mesh, new_obj)
     arm_mod = next((m for m in part_mesh.modifiers if m.type == "ARMATURE"), None)
     world = new_obj.matrix_world.copy()
     new_obj.parent = asset
@@ -436,5 +463,11 @@ class ALBAM_PT_RE4Character(bpy.types.Panel):
             op = row.operator("albam.edit_character_group", text=label)
             op.group = key
         layout.operator("albam.attach_mesh_to_part", icon="LINKED")
+        layout.label(text="Replace the model:")
+        col = layout.column(align=True)
+        col.operator("albam.replace_part", icon="FILE_REFRESH")
+        col.operator("albam.hide_part", icon="HIDE_ON")
+        col.operator("albam.fit_weights", icon="MOD_VERTEX_WEIGHT")
+        col.operator("albam.autoset_tex_params", text="Autoset texture params (RE4)", icon="MATERIAL")
         layout.separator()
         layout.operator("albam.export_character_arc", icon="OUTLINER_OB_ARMATURE")
