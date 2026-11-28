@@ -11,6 +11,7 @@ from gpu_extras.batch import batch_for_shader
 
 
 from ..registry import blender_registry
+from ..lib.blender import group_socket_names_of
 from ..lib.dds import DDSHeader
 from ..lib.blender import is_blimage_dds
 from ..engines.mtfw.bone import get_anim_retarget, get_mirror, guess_mirrors, set_mirror
@@ -1670,9 +1671,8 @@ def blender_texture_to_texture_code(blender_texture_image_node):
     '''
     texture_code = None
     color_out = blender_texture_image_node.outputs['Color']
-    try:
-        socket_name = color_out.links[0].to_socket.name
-    except IndexError:
+    socket_names = group_socket_names_of(color_out)
+    if not socket_names:
         print("The texture node {} has no connections".format(blender_texture_image_node))
         return None
 
@@ -1686,7 +1686,8 @@ def blender_texture_to_texture_code(blender_texture_image_node):
         'Detail DNM': 7
     }
 
-    texture_code = tex_codes_mapper.get(socket_name)
+    texture_code = next((tex_codes_mapper[name] for name in socket_names
+                         if name in tex_codes_mapper), None)
     if texture_code is None:
         return None
 
@@ -1730,8 +1731,8 @@ def _image_slot_suffixes():
         for node in mat.node_tree.nodes:
             if node.type != "TEX_IMAGE" or not node.image:
                 continue
-            for link in node.outputs["Color"].links:
-                suffixes.setdefault(node.image, set()).add(texture_slot_suffix(link.to_socket.name))
+            for socket_name in group_socket_names_of(node.outputs["Color"]):
+                suffixes.setdefault(node.image, set()).add(texture_slot_suffix(socket_name))
     return suffixes
 
 

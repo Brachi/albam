@@ -255,6 +255,40 @@ VERTEX_FORMATS_BRIDGE = (
     0xb0983013,
 )
 
+# Apps whose vertex normals, tangents and occlusion are IEF_S8N - signed 8-bit
+# normalized - instead of the unsigned U8N the older games use. DMC4SE's own
+# shader package says so for every one of its input layouts, e.g. IASkinTB4wt:
+#
+#     Normal    IEF_S8N x3 @ 8      Occlusion IEF_S8N x1 @ 11
+#     Tangent   IEF_S8N x4 @ 12
+#
+# Reading those bytes as unsigned ((v / 255) * 2 - 1) gives a value of the wrong
+# sign and half the magnitude; decoded as signed they line up with the mesh's own
+# geometry at 0.99 instead of -0.33. Export has to encode them back the same way.
+VERTEX_NORMALS_SIGNED_APPS = {"dmc4se"}
+
+# Angle above which an edge is hard when a mesh has no usable stored normals.
+GEOMETRY_SHADING_ANGLE = 60.0
+
+# Of those, the layouts whose normal is one packed word (IEF_SCMP3N) instead of
+# three signed bytes (IEF_S8N). Hashes of DMC4SE's own input layouts, read from
+# AppShaderPackage.mfx: the bridge and NonSkinB families.
+VERTEX_NORMALS_PACKED_HASHES = {
+    0xb0983,  # IASkinBridge1wt
+    0xdb7da,  # IASkinBridge2wt
+    0xcb68,   # IASkinBridge4wt
+    0xa320c,  # IASkinBridge8wt
+    0x5d5ad,  # IASkinBridge4wt4M
+    0xa7d7d,  # IANonSkinB
+    0x207d6,  # IANonSkinBC
+    0xd1a47,  # IANonSkinBL
+    0x8a618,  # IANonSkinBL_LA
+    0xc66fa,  # IANonSkinBA
+    0x2082f,  # IANonSkinBLA
+    0xa14e0,  # IANonSkinBCA
+    0xefc14,  # IASkinVelocytyEdge
+}
+
 VERTEX_FORMATS_NORMAL4 = (
     0xa14e003c,
     0x2082f03b,
@@ -452,12 +486,17 @@ def _validate_app_id_for_mod(app_id, mod_bytes):
     try:
         app_ids = MOD_VERSION_APPID_MAPPER[version]
         if app_id not in app_ids:
+            # say which game the version *does* belong to: "invalid version
+            # (153) for <this app>" alone reads like a mapper bug, when it
+            # usually means the file was taken from another game's install
+            owners = ", ".join(get_app_description(other) for other in app_ids)
             raise AlbamCheckFailure(
                 "The file to import doesn't seem to be valid for "
                 f"the app '{app_desc}'",
-                details=f"The file has an invalid version ({version}) for {app_desc}",
-                solution="Double check that you selected the correct App and re-import"
-            )
+                details=(f"The file has an invalid version ({version}) for {app_desc}; "
+                         f"version {version} belongs to {owners}"),
+                solution=(f"Select '{owners}' as the app and re-import, or double check "
+                          f"that this file comes from {app_desc}"))
     except KeyError:
         raise AlbamCheckFailure(
             f"The version of this file ({version}) is not supported",
@@ -541,7 +580,7 @@ def build_blender_mesh(app_id, mod, mesh, name, bbox_data, use_tri_strips=False)
 
     for vertex_index, vertex in enumerate(mesh.vertices):
         _process_locations(mod.header.version, mesh, vertex, locations, bbox_data)
-        _process_normals(vertex, normals)
+        _process_normals(vertex, normals, app_id, mesh.vertex_format)
         _process_uvs(vertex, uvs_1, uvs_2, uvs_3, uvs_4)
         _process_vertex_colors(mod.header.version, vertex, vertex_colors)
         _process_weights(mod, mesh, vertex, vertex_index, weights_per_bone)
@@ -559,7 +598,11 @@ def build_blender_mesh(app_id, mod, mesh, name, bbox_data, use_tri_strips=False)
 
     me_ob.from_pydata(locations, [], chunks(indices, 3))
 
-    _build_normals(me_ob, normals)
+    if _uses_packed_normal(app_id, mesh.vertex_format):
+        # see _shade_from_geometry: that slot is a tangent, not a normal
+        _shade_from_geometry(me_ob)
+    else:
+        _build_normals(me_ob, normals)
     build_uvs(me_ob, uvs_1, "uv1")
     build_uvs(me_ob, uvs_2, "uv2")
     build_uvs(me_ob, uvs_3, "uv3")
@@ -597,13 +640,51 @@ def _process_locations(mod_version, mesh, vertex, vertices_out, bbox_data):
     vertices_out.append((x * 0.01, -z * 0.01, y * 0.01))
 
 
-def _process_normals(vertex, normals_out):
+def _uses_packed_normal(app_id, vertex_format):
+    """Whether this vertex format stores its normal as one IEF_SCMP3N word."""
+    if app_id not in VERTEX_NORMALS_SIGNED_APPS:
+        return False
+    return (vertex_format >> 12) in VERTEX_NORMALS_PACKED_HASHES
+
+
+def _decode_scmp3n(word):
+    """A packed R10G10B10A2_SNORM word as (x, y, z) in [-1, 1]."""
+    return tuple(((word >> shift) & 0x3FF) / 511.0 - 1.0 for shift in (0, 10, 20))
+
+
+def _encode_scmp3n(x, y, z):
+    """(x, y, z) in [-1, 1] as a packed R10G10B10A2_SNORM word."""
+    def component(value):
+        return min(1023, max(0, round((value * 0.5 + 0.5) * 1023)))
+
+    return component(x) | (component(y) << 10) | (component(z) << 20) | (3 << 30)
+
+
+def _decode_s8n(value):
+    """A signed 8-bit normalized byte (IEF_S8N) as a float in [-1, 1]."""
+    return ((value - 256) if value > 127 else value) / 127.0
+
+
+def _encode_s8n(value):
+    """A float in [-1, 1] as a signed 8-bit normalized byte."""
+    return min(127, max(-128, round(value * 127))) & 0xFF
+
+
+def _process_normals(vertex, normals_out, app_id=None, vertex_format=0):
     if not hasattr(vertex, "normal"):
         return
-    # from [0, 255] o [-1, 1]
-    x = ((vertex.normal.x / 255) * 2) - 1
-    y = ((vertex.normal.y / 255) * 2) - 1
-    z = ((vertex.normal.z / 255) * 2) - 1
+    if _uses_packed_normal(app_id, vertex_format):
+        return  # that slot is a tangent, not a normal - see _shade_from_geometry
+    elif app_id in VERTEX_NORMALS_SIGNED_APPS:
+        # IEF_S8N: signed bytes, not the unsigned 0..255 the older games use
+        x = _decode_s8n(vertex.normal.x)
+        y = _decode_s8n(vertex.normal.y)
+        z = _decode_s8n(vertex.normal.z)
+    else:
+        # from [0, 255] o [-1, 1]
+        x = ((vertex.normal.x / 255) * 2) - 1
+        y = ((vertex.normal.y / 255) * 2) - 1
+        z = ((vertex.normal.z / 255) * 2) - 1
     # y up to z up
     normals_out.append((x, -z, y))
 
@@ -754,6 +835,18 @@ def _get_weights(mod, mesh, vertex):
         print(
             f"Can't get weights for vertex_format '{hex(mesh.vertex_format)}'")
         return (0, 0, 0, 0)
+
+
+def _shade_from_geometry(bl_mesh):
+    """Shade a mesh from its own geometry, keeping hard edges by angle.
+
+    For the layouts whose "Normal" slot turns out to hold a packed tangent: there
+    is no normal in the file to read, so the mesh supplies one.
+    """
+    bl_mesh.polygons.foreach_set("use_smooth", [True] * len(bl_mesh.polygons))
+    if hasattr(bl_mesh, "set_sharp_from_angle"):
+        bl_mesh.set_sharp_from_angle(angle=math.radians(GEOMETRY_SHADING_ANGLE))
+    bl_mesh.update()
 
 
 def _build_normals(bl_mesh, normals):
@@ -1045,6 +1138,7 @@ def _autofix_meshes(bl_meshes, enabled):
 @blender_registry.register_export_function(app_id="rev2", extension="mod")
 @blender_registry.register_export_function(app_id="dd", extension="mod")
 @blender_registry.register_export_function(app_id="dmc4", extension="mod")
+@blender_registry.register_export_function(app_id="dmc4se", extension="mod")
 # umvc3 is deliberately absent: .mod geometry round-trips, but the .mrl
 # written alongside it does not describe a material this game ships. Every
 # one of the 16963 materials in umvc3's own files matches one of 296 distinct
@@ -2407,7 +2501,9 @@ def _export_vertices(app_id, bl_mesh, mesh, mesh_bone_palette, dst_mod, bbox_dat
         else:
             vertex_struct.normal = dst_mod.Vec3U1(
                 _parent=vertex_struct, _root=vertex_struct._root)
-            vertex_struct.occlusion = 254
+            vertex_struct.occlusion = (
+                127 if app_id in VERTEX_NORMALS_SIGNED_APPS else 254
+            )  # IEF_S8N 1.0 vs U8N 1.0
         # Tangets
         if vertex_format in VERTEX_FORMATS_TANGENT:
             vertex_struct.tangent = dst_mod.Vec4U1(
@@ -2415,10 +2511,17 @@ def _export_vertices(app_id, bl_mesh, mesh, mesh_bone_palette, dst_mod, bbox_dat
             # Tangents
             t = vertex_table.tangent.get(dot_index, (0, 0, 0))
             try:
-                vertex_struct.tangent.x = round(((t[0] * 0.5) + 0.5) * 255)
-                vertex_struct.tangent.y = round(((t[2] * 0.5) + 0.5) * 255)
-                vertex_struct.tangent.z = round(((t[1] * -0.5) + 0.5) * 255)
-                vertex_struct.tangent.w = 254
+                if app_id in VERTEX_NORMALS_SIGNED_APPS:
+                    # IEF_S8N as well
+                    vertex_struct.tangent.x = _encode_s8n(t[0])
+                    vertex_struct.tangent.y = _encode_s8n(t[2])
+                    vertex_struct.tangent.z = _encode_s8n(t[1] * -1.0)
+                    vertex_struct.tangent.w = 127
+                else:
+                    vertex_struct.tangent.x = round(((t[0] * 0.5) + 0.5) * 255)
+                    vertex_struct.tangent.y = round(((t[2] * 0.5) + 0.5) * 255)
+                    vertex_struct.tangent.z = round(((t[1] * -0.5) + 0.5) * 255)
+                    vertex_struct.tangent.w = 254
             except ValueError:
                 vertex_struct.tangent.x = 0
                 vertex_struct.tangent.y = 0
@@ -2491,13 +2594,27 @@ def _export_vertices(app_id, bl_mesh, mesh, mesh_bone_palette, dst_mod, bbox_dat
         # Set Normals
         norms = vertex_table.normal.get(dot_index, (0, 0, 0))
         try:
-            # from [-1, 1] to [0, 255], and clipping bad blender normals
-            vertex_struct.normal.x = max(
-                0, min(255, round(((norms[0] * 0.5) + 0.5) * 255)))
-            vertex_struct.normal.y = max(
-                0, min(255, round(((norms[2] * 0.5) + 0.5) * 255)))
-            vertex_struct.normal.z = max(
-                0, min(255, round(((norms[1] * -0.5) + 0.5) * 255)))
+            if _uses_packed_normal(app_id, vertex_format):
+                word = _encode_scmp3n(norms[0], norms[2], norms[1] * -1.0)
+                vertex_struct.normal.x = word & 0xFF
+                vertex_struct.normal.y = (word >> 8) & 0xFF
+                vertex_struct.normal.z = (word >> 16) & 0xFF
+                if hasattr(vertex_struct.normal, "w"):
+                    vertex_struct.normal.w = (word >> 24) & 0xFF
+                else:
+                    vertex_struct.occlusion = (word >> 24) & 0xFF
+            elif app_id in VERTEX_NORMALS_SIGNED_APPS:
+                vertex_struct.normal.x = _encode_s8n(norms[0])
+                vertex_struct.normal.y = _encode_s8n(norms[2])
+                vertex_struct.normal.z = _encode_s8n(norms[1] * -1.0)
+            else:
+                # from [-1, 1] to [0, 255], and clipping bad blender normals
+                vertex_struct.normal.x = max(
+                    0, min(255, round(((norms[0] * 0.5) + 0.5) * 255)))
+                vertex_struct.normal.y = max(
+                    0, min(255, round(((norms[2] * 0.5) + 0.5) * 255)))
+                vertex_struct.normal.z = max(
+                    0, min(255, round(((norms[1] * -0.5) + 0.5) * 255)))
         except ValueError as err:
             if "cannot convert float NaN to integer" in str(err):
                 vertex_struct.normal.x = 0
@@ -2507,7 +2624,8 @@ def _export_vertices(app_id, bl_mesh, mesh, mesh_bone_palette, dst_mod, bbox_dat
                 raise
         # Set Weights
         if dst_mod.header.version in (153, 156) or vertex_format in VERTEX_FORMATS_NORMAL4:
-            vertex_struct.normal.w = 255  # is this occlusion as well?
+            vertex_struct.normal.w = (127 if app_id in VERTEX_NORMALS_SIGNED_APPS
+                                      else 255)  # is this occlusion as well?
         if has_bones:
             if not _check_armature(bl_mesh):
                 raise AlbamCheckFailure(

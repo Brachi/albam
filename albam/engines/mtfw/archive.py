@@ -26,6 +26,7 @@ from ...blender_ui.tools_panel import show_message_box
 @blender_registry.register_fs_root_loader(app_id="rev2", extension="arc")
 @blender_registry.register_fs_root_loader(app_id="dd", extension="arc")
 @blender_registry.register_fs_root_loader(app_id="dmc4", extension="arc")
+@blender_registry.register_fs_root_loader(app_id="dmc4se", extension="arc")
 @blender_registry.register_fs_root_loader(app_id="umvc3", extension="arc")
 def arc_fs_root_loader(absolute_path):
     return ArcFS(absolute_path)
@@ -39,6 +40,7 @@ def arc_fs_root_loader(absolute_path):
 @blender_registry.register_fs_root_loader(app_id="rev2", extension=None)
 @blender_registry.register_fs_root_loader(app_id="dd", extension=None)
 @blender_registry.register_fs_root_loader(app_id="dmc4", extension=None)
+@blender_registry.register_fs_root_loader(app_id="dmc4se", extension=None)
 @blender_registry.register_fs_root_loader(app_id="umvc3", extension=None)
 def game_fs_root_loader(absolute_path):
     return MTFW_FS(absolute_path)
@@ -302,6 +304,7 @@ def _warn_about_unreachable_textures(app_id, referenced_texture_paths, exported,
 @blender_registry.register_archive_writer(app_id="rev2", extension="arc")
 @blender_registry.register_archive_writer(app_id="dd", extension="arc")
 @blender_registry.register_archive_writer(app_id="dmc4", extension="arc")
+@blender_registry.register_archive_writer(app_id="dmc4se", extension="arc")
 @blender_registry.register_archive_writer(app_id="umvc3", extension="arc")
 def update_arc(filepath, vfiles, remove_unused_textures=False, **_options):
     imported = {}
