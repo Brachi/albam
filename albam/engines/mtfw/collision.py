@@ -44,6 +44,11 @@ APPID_SBC_CLASS_MAPPER = {
     "re1": Sbc21,
     "re5": Sbc156,
     "dmc4": Sbc156,
+    # SE's .sbc still carries the "SBC1" magic, so the 156 reader is the one
+    # that can open it, but its version field is 216 where the 2008 game's is
+    # 18 and the layout past the header is unverified. Mapped so collision
+    # import is reachable; treat a failure here as a format finding.
+    "dmc4se": Sbc156,
     "re6": Sbc211,
     "rev1": Sbc21,
     "rev2": Sbc21,
@@ -60,6 +65,7 @@ CUSTOM_PROPS_VERSION = {
     "re1": "sbc_21_mesh",
     "re5": "sbc_156_mesh",
     "dmc4": "sbc_156_mesh",
+    "dmc4se": "sbc_156_mesh",
     "rev1": "sbc_21_mesh",
     "rev2": "sbc_21_mesh",
     "re6": "sbc_21_mesh",

@@ -42,6 +42,7 @@ MRL_DEFAULT_VERSION = {
     "rev2": 34,
     "dd": 32,
     "umvc3": 34,
+    "dmc4se": 34,
 }
 MRL_FILLER = 0xDCDC
 MRL_PAD = 16
@@ -53,6 +54,9 @@ MRL_SHADER_VERSION = {
     "rev2": 0x478ed2d7,
     "dd": 0xb46006d5,
     "umvc3": 0xe588940a,
+    # Measured on all 6269 retail DMC4SE .mrl; it is a per-game stamp, so
+    # writing any other one would name a different shader set.
+    "dmc4se": 0xe11e1e22,
 }
 
 MRL_CBGLOBALS_MAP = {
@@ -63,6 +67,7 @@ MRL_CBGLOBALS_MAP = {
     "rev2": Mrl.CbGlobals2,
     "dd": Mrl.CbGlobals4,
     "umvc3": Mrl.CbGlobals5,
+    "dmc4se": Mrl.CbGlobalsDmc4se,
 }
 MRL_MATERIAL_TYPE_STR = {
     # 0x315ECCA9: "TYPE_nDraw__MaterialNull",
@@ -277,12 +282,17 @@ def _copy_resources_to_bl_mat(app_id, material, blender_material):
                     if r.shader_object_hash == getattr(Mrl.ShaderObjectHash, shader_object_enum, None)]
         if resource:
             try:
-                resource[0].value_cmd.name_hash.name
                 param = resource[0].value_cmd.name_hash.name
                 param = [k for k, v in shader_objects.items() if v["friendly_name"] == param][0]
                 setattr(features, custom_prop_name, param)
             except AttributeError:
+                # a set_flag whose shader object the enum does not name at all
                 print(resource[0].value_cmd.name_hash)
+            except TypeError:
+                # named in the mfx, but this property's item list has no entry for
+                # that variant - a newer engine's own flag. The rest of the model
+                # must still import.
+                print(f"[{custom_prop_name}] {param!r} is not offered by the property")
         if enabler and not resource:
             setattr(features, enabler, False)
         elif enabler and resource:
@@ -339,6 +349,7 @@ def _copy_resources_to_bl_mat(app_id, material, blender_material):
     copy_float_buffer("cbappclipplane", "cb_app_clip_plane")
     copy_float_buffer("cbspecularblend", "cb_specular_blend")
     copy_float_buffer("cbappreflect", "cb_app_reflect")
+    copy_float_buffer("cbfresnelschlick", "cb_fresnel")
     copy_float_buffer("cbappreflectshadowlight", "cb_app_refl_sh_lt")
     copy_float_buffer("cboutlineex", "cb_outline_ex")
     copy_float_buffer("cbddmaterialparam", "cb_dd_mat_param")
@@ -667,6 +678,12 @@ def _create_resources(app_id, tex_types, mrl_mat, custom_props=None, custom_prop
         set_flag("FUVDetailNormalMap", features.f_uv_detail_normal_map_param, onlyif=TT.NORMAL_DETAIL in tt),
         set_texture("tDetailNormalMap2", onlyif=TT.NORMAL_DETAIL_2 in tt),
         set_flag("FUVDetailNormalMap2", features.f_uv_detail_normal_map_2_param, onlyif=TT.NORMAL_DETAIL_2 in tt),  # noqa: E501
+
+        # DMC4SE's tThinMap (mfx role 0x5F2A). Only the texture command: its
+        # UV source comes from the ordinary FUVTransform*/FUVPrimary flags the
+        # features already emit, and retail materials with a thin map carry no
+        # FUVThinMap, so writing one would be inventing a command.
+        set_texture("tThinMap", onlyif=TT.THIN_MAP in tt),
 
         set_flag("FDDMaterialAlbedo", onlyif="FDDMaterialAlbedo" in MF),
 
@@ -1053,6 +1070,7 @@ def _create_mtfw_shader():
     sg.new_socket("Toon Ramp Reverse", in_out="INPUT", socket_type="NodeSocketColor")
     sg.new_socket("Indirect User", in_out="INPUT", socket_type="NodeSocketColor")
     sg.new_socket("Shininess Map", in_out="INPUT", socket_type="NodeSocketColor")
+    sg.new_socket("Thin Map", in_out="INPUT", socket_type="NodeSocketColor")
 
     # Create group outputs
     group_outputs = shader_group.nodes.new("NodeGroupOutput")
@@ -1621,7 +1639,8 @@ class Mod153MaterialCustomProperties(bpy.types.PropertyGroup):
 
 
 @blender_registry.register_custom_properties_material("mrl_params",
-                                                      ("re0", "re1", "re6", "rev1", "rev2", "dd", "umvc3"))
+                                                      ("re0", "re1", "re6", "rev1", "rev2", "dd",
+                                                       "umvc3", "dmc4se"))
 @blender_registry.register_blender_prop
 class MrlMaterialCustomProperties(bpy.types.PropertyGroup):  # noqa: F821
     material_type_enum = bpy.props.EnumProperty(
@@ -1749,7 +1768,7 @@ class MrlMaterialCustomProperties(bpy.types.PropertyGroup):  # noqa: F821
 
 
 @blender_registry.register_custom_properties_material(
-    "features", ("re0", "re1", "rev1", "rev2", "re6", "dd", "umvc3"),
+    "features", ("re0", "re1", "rev1", "rev2", "re6", "dd", "umvc3", "dmc4se"),
     is_secondary=True, display_name="Features")
 @blender_registry.register_blender_prop
 class FeaturesMaterialCustomProperties(bpy.types.PropertyGroup):
@@ -2005,6 +2024,16 @@ class FeaturesMaterialCustomProperties(bpy.types.PropertyGroup):
             ("FDiffuseConstantSRGB", "FDiffuseConstantSRGB", "", 11),  # noqa: F821
             ("FUserDiffuseConstantMul", "FUserDiffuseConstantMul", "", 12),  # noqa: F821
             ("FUserDiffuseStageFloor", "FUserDiffuseStageFloor", "", 13),  # noqa: F821
+            ("FDiffuseConstant_Custom", "FDiffuseConstant_Custom", "", 14),  # noqa: F821
+            ("FDiffuseLightMapEmission", "FDiffuseLightMapEmission", "", 15),  # noqa: F821
+            ("FDiffuseLightMapOcclusion_Custom", "FDiffuseLightMapOcclusion_Custom", "", 16),  # noqa: F821
+            ("FDiffuseLightMapOcclusion_CustomNS", "FDiffuseLightMapOcclusion_CustomNS", "", 17),  # noqa: F821, E501
+            ("FDiffuseSH_Custom", "FDiffuseSH_Custom", "", 18),  # noqa: F821
+            ("FDiffuseThinSH_Custom", "FDiffuseThinSH_Custom", "", 19),  # noqa: F821
+            ("FDiffuseVertexColorOcclusion_Custom", "FDiffuseVertexColorOcclusion_Custom", "", 20),  # noqa: F821, E501
+            ("FDiffuseVertexColorOcclusion_CustomSH", "FDiffuseVertexColorOcclusion_CustomSH", "", 21),  # noqa: F821, E501
+            ("FDiffuseVertexColorWhiteOcclusion", "FDiffuseVertexColorWhiteOcclusion", "", 22),  # noqa: F821
+            ("FDiffuseVertexColorWhiteOcclusionSH", "FDiffuseVertexColorWhiteOcclusionSH", "", 23),  # noqa: F821, E501
         ],
         options=set()
     )
@@ -2059,6 +2088,8 @@ class FeaturesMaterialCustomProperties(bpy.types.PropertyGroup):
             ("FReflectGlobalCubeMap", "FReflectGlobalCubeMap", "", 3),  # noqa: F821
             ("FReflectSphereMap", "FReflectSphereMap", "", 4),  # noqa: F821
             ("FReflectCubeMapShadowLight", "FReflectCubeMapShadowLight", "", 5),  # noqa: F821
+            ("FReflectCubeMap_EnvPower", "FReflectCubeMap_EnvPower", "", 6),  # noqa: F821
+            ("FReflectGlobalCubeMap_EnvPower", "FReflectGlobalCubeMap_EnvPower", "", 7),  # noqa: F821
         ],
         options=set()
     )
@@ -2072,6 +2103,7 @@ class FeaturesMaterialCustomProperties(bpy.types.PropertyGroup):
             ("FFresnelSchlickRGB", "FFresnelSchlickRGB", "", 3),  # noqa: F821
             ("FFresnelSchlick2", "FFresnelSchlick2", "", 4),  # noqa: F821
             ("FFresnelLegacy", "FFresnelLegacy", "", 5),  # noqa: F821
+            ("FFresnelSchlick_Custom", "FFresnelSchlick_Custom", "", 6),  # noqa: F821
         ],
         options=set()
     )
@@ -2099,6 +2131,7 @@ class FeaturesMaterialCustomProperties(bpy.types.PropertyGroup):
         items=[
             ("FDistortion", "Default", "", 1),  # noqa: F821
             ("FDistortionRefract", "FDistortionRefract", "", 2),  # noqa: F821
+            ("FDistortionFreezeBlur", "FDistortionFreezeBlur", "", 3),  # noqa: F821
         ],
         options=set()
     )
@@ -2117,7 +2150,7 @@ class FeaturesMaterialCustomProperties(bpy.types.PropertyGroup):
 
 
 @blender_registry.register_custom_properties_material(
-    "cb_material", ("re0", "re1", "rev1", "rev2", "re6", "dd", "umvc3"),
+    "cb_material", ("re0", "re1", "rev1", "rev2", "re6", "dd", "umvc3", "dmc4se"),
     is_secondary=True, display_name="CB Material")
 @blender_registry.register_blender_prop
 class CBMaterialCustomProperties(bpy.types.PropertyGroup):
@@ -2354,8 +2387,32 @@ class CBSpecularBlend(bpy.types.PropertyGroup):
                 print(f"{attr_name} not found on source object {src_obj}")
 
 
+# The id has to stay short: the dynamic subpanel bl_idname is
+# "<...>Secondary" + id.title() + app_id.title() and Blender caps it at 64.
 @blender_registry.register_custom_properties_material(
-    "cb_app_reflect", ("dd",),
+    "cb_fresnel", ("dmc4se",),
+    is_secondary=True, display_name="CB Fresnel Schlick")
+@blender_registry.register_blender_prop
+class CBFresnelSchlickCustomProperties(bpy.types.PropertyGroup):  # noqa: F821
+    f_fresnel_bias: bpy.props.FloatProperty(
+        name="fFresnelBias", default=0, options=set())  # noqa: F821
+
+    # FIXME: dedupe
+    def copy_custom_properties_to(self, dst_obj):
+        for attr_name in self.__annotations__:
+            setattr(dst_obj, attr_name, getattr(self, attr_name))
+
+    # FIXME: dedupe
+    def copy_custom_properties_from(self, src_obj):
+        for attr_name in self.__annotations__:
+            try:
+                setattr(self, attr_name, getattr(src_obj, attr_name))
+            except AttributeError:
+                print(f"{attr_name} not found on source object {src_obj}")
+
+
+@blender_registry.register_custom_properties_material(
+    "cb_app_reflect", ("dd", "dmc4se"),
     is_secondary=True, display_name="CB App Reflect")
 @blender_registry.register_blender_prop
 class CBAppReflect(bpy.types.PropertyGroup):
@@ -2550,6 +2607,115 @@ class CBDDMaterialParamInnerCorrect(bpy.types.PropertyGroup):
     # FIXME: dedupe
     def copy_custom_properties_from(self, src_obj):
         # TODO: warning of missing attributes
+        for attr_name in self.__annotations__:
+            try:
+                setattr(self, attr_name, getattr(src_obj, attr_name))
+            except AttributeError:
+                print(f"{attr_name} not found on source object {src_obj}")
+
+
+# DMC4SE's $Globals is its own layout: 43 named members through float 92,
+# padded to the 96 floats (384 bytes) the .mrl stores. Names, offsets and
+# counts come from the game's AppShaderPackage.mfx - the same source
+# defines/shader-objects.json is generated from (scripts/dump_mfx.py).
+@blender_registry.register_custom_properties_material(
+    "globals", ("dmc4se",), is_secondary=True, display_name="$Globals")
+@blender_registry.register_blender_prop
+class GlobalsCustomPropertiesDmc4Se(bpy.types.PropertyGroup):  # noqa: F821
+    f_spherical_sectioning_center: bpy.props.FloatVectorProperty(
+        name="fSphericalSectioningCenter", size=4, default=(0, 0, 0, 0), options=set())  # noqa: F821
+    f_spherical_sectioning_radius: bpy.props.FloatVectorProperty(
+        name="fSphericalSectioningRadius", size=4, default=(0, 0, 0, 0), options=set())  # noqa: F821
+    f_normal_bias: bpy.props.FloatProperty(
+        name="fNormalBias", default=0, options=set())  # noqa: F821
+    f_normal_wrap: bpy.props.FloatProperty(
+        name="fNormalWrap", default=0, options=set())  # noqa: F821
+    f_alpha_clip_threshold: bpy.props.FloatProperty(
+        name="fAlphaClipThreshold", default=0, options=set())  # noqa: F821
+    f_albedo_color: bpy.props.FloatVectorProperty(
+        name="fAlbedoColor", size=3, default=(1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_albedo_blend_color: bpy.props.FloatVectorProperty(
+        name="fAlbedoBlendColor", size=4, default=(1, 1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_normal_map_flip: bpy.props.FloatProperty(
+        name="fNormalMapFlip", default=0, options=set())  # noqa: F821
+    f_detail_normal_power: bpy.props.FloatProperty(
+        name="fDetailNormalPower", default=0, options=set())  # noqa: F821
+    f_detail_normal_uv_scale: bpy.props.FloatProperty(
+        name="fDetailNormalUVScale", default=0, options=set())  # noqa: F821
+    f_detail_normal2_power: bpy.props.FloatProperty(
+        name="fDetailNormal2Power", default=0, options=set())  # noqa: F821
+    f_detail_normal2_uv_scale: bpy.props.FloatProperty(
+        name="fDetailNormal2UVScale", default=0, options=set())  # noqa: F821
+    f_primary_shift: bpy.props.FloatProperty(
+        name="fPrimaryShift", default=0, options=set())  # noqa: F821
+    f_secondary_shift: bpy.props.FloatProperty(
+        name="fSecondaryShift", default=0, options=set())  # noqa: F821
+    f_parallax_factor: bpy.props.FloatProperty(
+        name="fParallaxFactor", default=0, options=set())  # noqa: F821
+    f_parallax_self_occlusion: bpy.props.FloatProperty(
+        name="fParallaxSelfOcclusion", default=0, options=set())  # noqa: F821
+    f_parallax_min_sample: bpy.props.FloatProperty(
+        name="fParallaxMinSample", default=0, options=set())  # noqa: F821
+    f_parallax_max_sample: bpy.props.FloatProperty(
+        name="fParallaxMaxSample", default=0, options=set())  # noqa: F821
+    f_light_map_color: bpy.props.FloatVectorProperty(
+        name="fLightMapColor", size=3, default=(1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_thin_map_color: bpy.props.FloatVectorProperty(
+        name="fThinMapColor", size=3, default=(1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_thin_scattering: bpy.props.FloatProperty(
+        name="fThinScattering", default=0, options=set())  # noqa: F821
+    f_screen_uv_scale: bpy.props.FloatVectorProperty(
+        name="fScreenUVScale", size=2, default=(0, 0), options=set())  # noqa: F821
+    f_screen_uv_offset: bpy.props.FloatVectorProperty(
+        name="fScreenUVOffset", size=2, default=(0, 0), options=set())  # noqa: F821
+    f_indirect_offset: bpy.props.FloatVectorProperty(
+        name="fIndirectOffset", size=2, default=(0, 0), options=set())  # noqa: F821
+    f_indirect_scale: bpy.props.FloatVectorProperty(
+        name="fIndirectScale", size=2, default=(0, 0), options=set())  # noqa: F821
+    f_fresnel_schlick: bpy.props.FloatProperty(
+        name="fFresnelSchlick", default=0, options=set())  # noqa: F821
+    f_fresnel_schlick_rgb: bpy.props.FloatVectorProperty(
+        name="fFresnelSchlickRGB", size=3, default=(0, 0, 0), options=set())  # noqa: F821
+    f_specular_color: bpy.props.FloatVectorProperty(
+        name="fSpecularColor", size=3, default=(1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_shininess: bpy.props.FloatProperty(
+        name="fShininess", default=0, options=set())  # noqa: F821
+    f_emission_color: bpy.props.FloatVectorProperty(
+        name="fEmissionColor", size=3, default=(1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_shadow_color: bpy.props.FloatVectorProperty(
+        name="fShadowColor", size=4, default=(1, 1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_constant_color: bpy.props.FloatVectorProperty(
+        name="fConstantColor", size=4, default=(1, 1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_roughness: bpy.props.FloatProperty(
+        name="fRoughness", default=0, options=set())  # noqa: F821
+    f_roughness_rgb: bpy.props.FloatVectorProperty(
+        name="fRoughnessRGB", size=3, default=(0, 0, 0), options=set())  # noqa: F821
+    f_anisotoropic_direction: bpy.props.FloatVectorProperty(
+        name="fAnisotoropicDirection", size=3, default=(0, 0, 0), options=set())  # noqa: F821
+    f_smoothness: bpy.props.FloatProperty(
+        name="fSmoothness", default=0, options=set())  # noqa: F821
+    f_anistropic_uv: bpy.props.FloatVectorProperty(
+        name="fAnistropicUV", size=2, default=(0, 0), options=set())  # noqa: F821
+    f_primary_expo: bpy.props.FloatProperty(
+        name="fPrimaryExpo", default=0, options=set())  # noqa: F821
+    f_secondary_expo: bpy.props.FloatProperty(
+        name="fSecondaryExpo", default=0, options=set())  # noqa: F821
+    f_primary_color: bpy.props.FloatVectorProperty(
+        name="fPrimaryColor", size=3, default=(1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_secondary_color: bpy.props.FloatVectorProperty(
+        name="fSecondaryColor", size=3, default=(1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_light_map_scale: bpy.props.FloatVectorProperty(
+        name="fLightMapScale", size=4, default=(0, 0, 0, 0), options=set())  # noqa: F821
+    f_shadow_map_scale: bpy.props.FloatProperty(
+        name="fShadowMapScale", default=0, options=set())  # noqa: F821
+
+    # FIXME: dedupe
+    def copy_custom_properties_to(self, dst_obj):
+        for attr_name in self.__annotations__:
+            setattr(dst_obj, attr_name, getattr(self, attr_name))
+
+    # FIXME: dedupe
+    def copy_custom_properties_from(self, src_obj):
         for attr_name in self.__annotations__:
             try:
                 setattr(self, attr_name, getattr(src_obj, attr_name))

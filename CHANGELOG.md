@@ -10,6 +10,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Support for Resident Evil 4 UHD: import and export of characters and enemies, room
   import, and repacking edited files back into the game's archives. See
   `docs/modding-a-character.md` for the full edit-and-repack workflow.
+- Import support for Devil May Cry 4 Special Edition, as its own app: it is a
+  later engine generation than the 2008 game albam already reads under "dmc4"
+  (mod 210 with the materials in a separate .mrl, textures 158/159, version 7
+  archives). Vertex format ids are translated per app now, so a game that
+  numbers the same vertex declarations differently imports correctly instead of
+  quietly dropping every mesh.
+- Devil May Cry 4 Special Edition's own shader data, taken from the game's
+  AppShaderPackage.mfx: its $Globals is a 43-member, 384-byte layout now described as
+  cb_globals_dmc4se and exposed as material properties (the earlier games' layouts are
+  288-480 bytes and read only part of it), CBFresnelSchlick gains a struct and a
+  property group, 15 feature flags and the tShadowMap texture slot the game uses were
+  named from the same file, tThinMap became a real texture slot wired into the MT
+  Framework shader group (it was one of the two textures albam recognised by hash
+  but had nowhere to put), and a flag variant a property does not offer no longer
+  aborts a material import.
 - Import of Resident Evil: Operation Raccoon City characters, skeletons and
   animations. No export yet for this game.
 - Autofixer for export: automatic mesh tweaks such as mesh triangulation and set object transformations. This is more beginner friendly.

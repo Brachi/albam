@@ -60,6 +60,10 @@ class TextureType(Enum):  # TODO: TextureTypeSlot
     TOON_REVERSE = 24
     INDIRECT_USER = 25
     SHININESS = 26
+    # DMC4SE's tThinMap: the translucency / back-scatter map whose
+    # fThinMapColor and fThinScattering live in $Globals. Named from the
+    # game's mfx (role hash 0x5F2A), 2810 texture slots in retail data.
+    THIN_MAP = 27
 
 
 TEX_TYPE_MAP_2 = {
@@ -91,11 +95,13 @@ TEX_TYPE_MAP_2 = {
     "tocclusionmap": TextureType.OCCLUSION,
     "tspheremap": TextureType.SPHERE,
     "tindirectmap": TextureType.INDIRECT,
+    "tshadowmap": TextureType.UNK_01,  # DMC4SE (mfx tShadowMap)
     "tspecularblendmap": TextureType.SPECULAR_BLEND,
     "ttoonmap": TextureType.TOON,
     "ttoonrevmap": TextureType.TOON_REVERSE,
     "tindirectmapuser": TextureType.INDIRECT_USER,
     "tshininessmap": TextureType.SHININESS,
+    "tthinmap": TextureType.THIN_MAP,
 }
 
 
@@ -120,11 +126,16 @@ NODE_NAMES_TO_TYPES = {
     'Toon Ramp Reverse': TextureType.TOON_REVERSE,
     'Indirect User': TextureType.INDIRECT_USER,
     'Shininess Map': TextureType.SHININESS,
+    'Thin Map': TextureType.THIN_MAP,
 }
 
 
 TEX_FORMAT_MAPPER = {
     2: b"DXT1",  # FIXME: unchecked
+    # DMC4SE writes its uncompressed 32-bit textures as 7 - 548 of 4437 retail
+    # .tex, with payloads that are exact RGBA8 mip chains. 14 is the code albam
+    # derives for an uncompressed Tex157 itself, and is not what SE uses.
+    7: b"",
     14: b"",  # uncompressed
     19: b"DXT1",  # BM/Diffuse without alpha
     20: b"DXT1",  # ? env cubemap in RE1, env spheremap in RE0
@@ -161,6 +172,7 @@ APPID_SERIALIZE_MAPPER = {
     "rev2": lambda: _serialize_texture_21,
     "dd": lambda: _serialize_texture_21,
     "dmc4": lambda: _serialize_texture_156,
+    "dmc4se": lambda: _serialize_texture_21,
     "umvc3": lambda: _serialize_texture_21,
 }
 
@@ -173,6 +185,9 @@ APPID_TEXCLS_MAP = {
     "rev2": Tex157,
     "dd": Tex157,
     "dmc4": Tex112,
+    # SE is 158/159: the 157 header byte for byte (4437 .tex and 46 .rtex
+    # checked, mipmap offsets and payload sizes all consistent).
+    "dmc4se": Tex157,
     "umvc3": Tex157,
 }
 
@@ -185,6 +200,7 @@ APPID_RTEXCLS_MAP = {
     "rev2": Rtex157,
     "dd": Rtex157,
     "dmc4": Rtex112,
+    "dmc4se": Rtex157,
     "umvc3": Rtex157,
 }
 
@@ -393,9 +409,12 @@ def build_blender_textures(app_id, context, parsed_mod, mrl=None, *, root_id):
             is_rtex = True
             ext = ".rtex"
         # Candidate extensions for the same logical texture, in preference
-        # order: re5/dmc4 (Rtex112) store it as either ".tex" or ".rtex".
+        # order: re5/dmc4 (Rtex112) store it as either ".tex" or ".rtex", and so
+        # does DMC4SE - its .mrl marks every slot as a plain rTexture even where
+        # the file on disk is an .rtex (only 3 of its 41261 slots carry the
+        # render-target hash the branch above keys on).
         candidates = [(ext, is_rtex)]
-        if RtexCls == Rtex112:
+        if RtexCls == Rtex112 or app_id == "dmc4se":
             candidates.append((".rtex", True))
         # Two passes, strict first, mirroring _infer_mrl: root_id prefers
         # the model's own mounted root, but a tolerant lookup on the
@@ -712,6 +731,12 @@ def texture_code_to_blender_texture(texture_code, blender_texture_node, blender_
     elif texture_code == 26:
         link(blender_texture_node.outputs["Color"], shader_node_grp.inputs["Shininess Map"])
         blender_texture_node.location = (-600, -2150)
+
+    elif texture_code == 27:
+        # Thin map: held, not wired into the BSDF - the preview shader does
+        # not model back-scattering, same as the toon ramps.
+        link(blender_texture_node.outputs["Color"], shader_node_grp.inputs["Thin Map"])
+        blender_texture_node.location = (-600, -2200)
 
     else:
         print("texture_code not supported", texture_code)
@@ -1105,13 +1130,15 @@ TEX_VERSION = {
     "0x9b": 155,
     "0x9d": 157,
     "0x9e": 158,
+    "0x9f": 159,  # DMC4SE .rtex
 }
 
 tex_version_enum_items = [(key, str(label), "", idx) for idx, (key, label) in enumerate(TEX_VERSION.items())]
 
 
 @blender_registry.register_custom_properties_image("tex_157",
-                                                   ("re0", "re1", "re6", "rev1", "rev2", "dd", "umvc3"))
+                                                   ("re0", "re1", "re6", "rev1", "rev2", "dd",
+                                                    "umvc3", "dmc4se"))
 @blender_registry.register_blender_prop
 class Tex157CustomProperties(bpy.types.PropertyGroup):  # noqa: F821
     unk: bpy.props.IntProperty(  # noqa: F821
@@ -1209,6 +1236,9 @@ TEX_COMPRESSION = {
     "rev2": (24, 20, 25, 31),
     "re6": (24, 20, 25, 31),
     "dd": (24, 20, 25, 31),
+    # Measured on retail DMC4SE .mrl: diffuse with alpha 23, without 19,
+    # specular 25, normal 31 - the same set as rev1.
+    "dmc4se": (23, 19, 25, 31),
 }
 
 # TEX_COMPRESSION has no entry for every Tex157 app_id - umvc3 is Tex157

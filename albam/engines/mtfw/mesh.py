@@ -71,13 +71,16 @@ APPID_CLASS_MAPPER = {
     "rev2": Mod21,
     "dd": Mod21,
     "dmc4": Mod153,
+    # Special Edition is a 210 model - same struct as re6/rev2, materials in a
+    # separate .mrl instead of embedded.
+    "dmc4se": Mod21,
     "umvc3": Mod21,
 }
 
 MOD_VERSION_APPID_MAPPER = {
     153: {"dmc4"},
     156: {"re5"},
-    210: {"re0", "re1", "rev1", "rev2"},
+    210: {"re0", "re1", "rev1", "rev2", "dmc4se"},
     211: {"re6", "umvc3"},
     212: {"dd"},
 }
@@ -313,6 +316,79 @@ VERSIONS_USE_TRISTRIPS = {153, 156, 212}
 # num_indices * 2 rather than (num_indices * 2) - 2.
 VERSIONS_MOD_21 = {210, 211, 212}
 
+# A game can number the very same vertex declaration differently from the id
+# albam keys its tables on. Devil May Cry 4 Special Edition does: every 32-bit
+# format it writes is one higher than the rest of the 21x family - 0xA8FAB019
+# where RE6/REV2/UMVC3 write 0xA8FAB018, 0x0CB68016 where they write 0x0CB68015,
+# and so on for all 22 ids its retail data uses (verified over the whole
+# install: 6277 .mod, 144891 meshes). The layouts are unchanged - each mesh's
+# declared stride matches the base format's class byte for byte - so only the id
+# needs translating.
+#
+# Declaring that per app, instead of special-casing a format version, is what
+# keeps the next game honest: one that renumbers says so here and is translated,
+# one that does not is left alone, and a file whose ids nothing can decode now
+# fails loudly instead of importing as an armature with every mesh dropped
+# (mod-21.ksy's vertex switch has no else branch, so an unknown id parses to an
+# empty vertex list rather than an error).
+#
+# Values mean "id in the file = id albam uses + offset". A game that renumbers
+# non-uniformly would need an explicit id -> id table here instead; none does.
+VERTEX_FORMAT_ID_OFFSETS = {
+    "dmc4se": 1,
+}
+
+# Formats mod-21.ksy parses that VERTEX_FORMATS_MAPPER deliberately omits: the
+# two shape-key ones are unimplemented. They do import, so the unknown-format
+# check below must not treat them as unknown.
+VERTEX_FORMATS_IMPORT_ONLY = {0x4325a03e, 0x2f55c03d}
+
+
+def _to_canonical_vertex_format(app_id, vertex_format):
+    """The id albam's tables are keyed on, from an id a file carries."""
+    return vertex_format - VERTEX_FORMAT_ID_OFFSETS.get(app_id, 0)
+
+
+def _to_file_vertex_format(app_id, vertex_format):
+    """The id a file for `app_id` carries, from the id albam keys on."""
+    return vertex_format + VERTEX_FORMAT_ID_OFFSETS.get(app_id, 0)
+
+
+def _canonicalize_vertex_formats(app_id, mod):
+    """Translate the file's vertex format numbering to albam's, once, per import.
+
+    Must run before anything reads `mesh.vertices`: the kaitai instance computes
+    and caches that list on first access, so an untranslated id would cache an
+    empty one and the mesh would be skipped for the rest of the import.
+
+    Raises for a format nothing here can decode, naming the id as the file
+    carries it: a silently mesh-less model is how a wrong or not-yet-supported
+    app id used to look, and it is indistinguishable from a model that really
+    has no geometry.
+    """
+    if mod.header.version not in VERSIONS_MOD_21 or not mod.header.num_meshes:
+        return
+    unknown = set()
+    for mesh in mod.meshes_data.meshes:
+        file_vertex_format = mesh.vertex_format
+        mesh.vertex_format = _to_canonical_vertex_format(app_id, file_vertex_format)
+        vertex_format = mesh.vertex_format
+        if vertex_format in VERTEX_FORMATS_MAPPER:
+            continue
+        if vertex_format in VERTEX_FORMATS_IMPORT_ONLY:
+            continue
+        unknown.add(file_vertex_format)
+    if unknown:
+        listed = ", ".join(hex(v) for v in sorted(unknown))
+        raise AlbamCheckFailure(
+            "This model uses a vertex format albam doesn't know",
+            details=f"Unrecognised vertex format(s): {listed} (app '{app_id}')",
+            solution=("Double check that the correct App is selected: some games number "
+                      "the same vertex format differently (Devil May Cry 4 Special Edition "
+                      "numbers them one higher than Resident Evil 6, for example)")
+        )
+
+
 # Dragon's Dogma's level_of_detail is a bit mask of the distances a mesh is drawn at
 # (bit 0 = near). Every mask with bit 0 set (1, 3, 7, 15) belongs to the main model.
 MAIN_LODS = {
@@ -324,6 +400,7 @@ MAIN_LODS = {
     "rev2": [1, 255],
     "dd": [1, 3, 7, 15, 255],
     "dmc4": [1, 255],
+    "dmc4se": [1, 255],
     "umvc3": [255],  # its models ship a single LOD, always 255
 }
 
@@ -372,6 +449,7 @@ def _validate_app_id_for_mod(app_id, mod_bytes):
 @blender_registry.register_import_function(app_id="rev2", extension="mod", albam_asset_type="MODEL")
 @blender_registry.register_import_function(app_id="dd", extension="mod", albam_asset_type="MODEL")
 @blender_registry.register_import_function(app_id="dmc4", extension="mod", albam_asset_type="MODEL")
+@blender_registry.register_import_function(app_id="dmc4se", extension="mod", albam_asset_type="MODEL")
 @blender_registry.register_import_function(app_id="umvc3", extension="mod", albam_asset_type="MODEL")
 def build_blender_model(vfile: VirtualFile, context: bpy.types.Context) -> bpy.types.Object:
     app_id = vfile.app_id
@@ -381,6 +459,7 @@ def build_blender_model(vfile: VirtualFile, context: bpy.types.Context) -> bpy.t
 
     ModCls = MOD_CLASS_MAPPER[mod_version]
     mod = parse(ModCls, mod_bytes, app_id)
+    _canonicalize_vertex_formats(app_id, mod)
 
     import_settings = context.scene.albam.import_settings
 
@@ -2002,7 +2081,9 @@ def _serialize_meshes_data(bl_obj, bl_meshes, src_mod, dst_mod, materials_map, b
 
         # TODO: pre-check for no materials
         mesh.idx_material = materials_map[bl_mesh.data.materials[0].name]
-        mesh.vertex_format = vertex_format
+        # Back to the numbering the target game reads; everything above this
+        # point works in albam's ids.
+        mesh.vertex_format = _to_file_vertex_format(app_id, vertex_format)
         mesh.vertex_stride = vertex_stride
         mesh.vertex_stride_2 = vertex_stride_2
         # assert num_vertices == len(vertices_array) // 32
@@ -3018,7 +3099,8 @@ vertex_format_enum_items = [
 
 
 @blender_registry.register_custom_properties_mesh("mod_21_mesh",
-                                                  ("re0", "re1", "re6", "rev1", "rev2", "dd", "umvc3"))
+                                                  ("re0", "re1", "re6", "rev1", "rev2", "dd",
+                                                   "umvc3", "dmc4se"))
 @blender_registry.register_blender_prop
 class Mod21MeshCustomProperties(bpy.types.PropertyGroup):
     level_of_detail: bpy.props.IntProperty(name="Level of Detail", default=255, options=set())  # noqa: F821

@@ -13,7 +13,8 @@ from ...registry import blender_registry
 
 
 # idx_anim_map is a u1 in mod 153, 156 and 21x alike, so one group covers all
-MTFW_APP_IDS = ("re0", "re1", "re5", "re6", "rev1", "rev2", "dd", "dmc4", "umvc3")
+MTFW_APP_IDS = ("re0", "re1", "re5", "re6", "rev1", "rev2", "dd", "dmc4", "dmc4se",
+                "umvc3")
 
 # Where the re-target id lived before it became an albam custom property. It
 # shipped in 0.5.0, so files saved with it are still out there and a read falls

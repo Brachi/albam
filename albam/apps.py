@@ -32,6 +32,11 @@ APPS = [
     ("umvc3", "UMVC3", "", 13),
     ("re4uhd", "Resident Evil 4 UHD (experimental)", "", 14),
     ("reorc", "Resident Evil: ORC", "", 15),
+    # Special Edition (2015) is not the 2008 game albam calls "dmc4": its .mod is
+    # version 210 with the materials in a separate .mrl, its textures are 158/159,
+    # and it reads a plain version 7 archive. One id cannot be both, since every
+    # per-game table below would have to contradict itself.
+    ("dmc4se", "Devil May Cry 4 Special Edition", "", 16),
 ]
 
 REENGINE_APPS = [
