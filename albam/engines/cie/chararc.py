@@ -266,6 +266,49 @@ def _align(n, alignment=DATA_ALIGNMENT):
     return (n + alignment - 1) // alignment * alignment
 
 
+# ------------------------------------------------------------- catalog
+CATALOG_PATH = os.path.join(os.path.dirname(__file__), "data", "re4uhd_characters.json")
+_catalog = None
+
+
+def load_catalog(path=CATALOG_PATH):
+    """The character catalog: which game resources depict which character,
+    in which contexts, and how sure we are (see its status_legend)."""
+    global _catalog
+    if path != CATALOG_PATH:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    if _catalog is None:
+        with open(CATALOG_PATH, encoding="utf-8") as f:
+            _catalog = json.load(f)
+    return _catalog
+
+
+def catalog_lookup(archive_rel, catalog=None):
+    """(character id, target) whose model is `archive_rel`, or (None, None)."""
+    catalog = catalog or load_catalog()
+    wanted = archive_rel.replace("\\", "/").lower()
+    for char_id, char in catalog.get("characters", {}).items():
+        for target in char.get("targets", []):
+            if target.get("model", "").lower() == wanted:
+                return char_id, target
+    return None, None
+
+
+def bio4_relative(absolute_path):
+    """(BIO4 dir, path relative to it without .lfs) for a file inside an
+    install's BIO4 folder, or (None, None)."""
+    parts = os.path.normpath(absolute_path).split(os.sep)
+    lowered = [p.lower() for p in parts]
+    if "bio4" not in lowered:
+        return None, None
+    i = len(lowered) - 1 - lowered[::-1].index("bio4")
+    rel = "/".join(parts[i + 1:])
+    if rel.lower().endswith(".lfs"):
+        rel = rel[:-4]
+    return os.sep.join(parts[:i + 1]), rel
+
+
 # ------------------------------------------------------------- game access
 class GameFiles:
     """Read-only access to an install's BIO4 folder, the way the game reads

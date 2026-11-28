@@ -1,0 +1,1895 @@
+{
+ "format": "re4uhd-character-catalog",
+ "version": 1,
+ "generated": "2026-11-28",
+ "status_legend": {
+  "verified": "confirmed in game (runtime trace / in-game test)",
+  "supported": "packages can target it today; id mapping from community sources",
+  "cataloged": "located in the game files; needs an adapter not written yet",
+  "unverified": "located by static scan only; role in game not yet confirmed"
+ },
+ "characters": {
+  "leon": {
+   "display": "Leon S. Kennedy",
+   "targets": [
+    {
+     "id": "gameplay.jacket",
+     "contexts": [
+      "gameplay.campaign.costume.jacket"
+     ],
+     "status": "verified",
+     "source": "E1 runtime trace 2026-11-28 (Process Monitor)",
+     "model": "Em/pl00.udas",
+     "packs": [
+      "ImagePackHD/01000000.pack.yz2",
+      "ImagePack/01000000.pack.yz2"
+     ],
+     "skeleton": "e9fcd05a7e4f",
+     "bones": 119,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "gameplay.nojacket",
+     "contexts": [
+      "gameplay.campaign.costume.nojacket"
+     ],
+     "status": "supported",
+     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "model": "Em/pl08.udas",
+     "packs": [
+      "ImagePackHD/01000008.pack.yz2",
+      "ImagePack/01000008.pack.yz2"
+     ],
+     "skeleton": "e9fcd05a7e4f",
+     "bones": 119,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "gameplay.vest",
+     "contexts": [
+      "gameplay.campaign.costume.vest"
+     ],
+     "status": "supported",
+     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "model": "Em/pl09.udas",
+     "packs": [
+      "ImagePackHD/01000009.pack.yz2",
+      "ImagePack/01000009.pack.yz2"
+     ],
+     "skeleton": "e9fcd05a7e4f",
+     "bones": 119,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "gameplay.rpd",
+     "contexts": [
+      "gameplay.campaign.costume.rpd"
+     ],
+     "status": "supported",
+     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "model": "Em/pl10.udas",
+     "packs": [
+      "ImagePackHD/01000010.pack.yz2",
+      "ImagePack/01000010.pack.yz2"
+     ],
+     "skeleton": "affd6ac905f7",
+     "bones": 121,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "gameplay.mafia",
+     "contexts": [
+      "gameplay.campaign.costume.mafia"
+     ],
+     "status": "supported",
+     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "model": "Em/pl19.udas",
+     "packs": [
+      "ImagePackHD/01000019.pack.yz2",
+      "ImagePack/01000019.pack.yz2"
+     ],
+     "skeleton": "e9fcd05a7e4f",
+     "bones": 119,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "cutscene.main",
+     "contexts": [
+      "cutscene.main",
+      "cutscene.separate_ways"
+     ],
+     "status": "cataloged",
+     "adapters": [
+      "evd",
+      "pack"
+     ],
+     "source": "E1 static scan by skeleton signature; scene packs confirmed by E1 runtime trace 2026-11-28 (Process Monitor)",
+     "note": "copies event/model/ev0000/ev0001.bin and ev0002.bin share the gameplay skeleton; each scene's textures live in its own pack 0d<room><scene>0, opened when the scene starts. ev0003/ev000e (113 bones) still to identify.",
+     "skeleton": "e9fcd05a7e4f",
+     "cutscenes": [
+      {
+       "file": "Evd/r100s03.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d100030"
+       ]
+      },
+      {
+       "file": "Evd/r100s20.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d100200"
+       ]
+      },
+      {
+       "file": "Evd/r100s30.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d100300"
+       ]
+      },
+      {
+       "file": "Evd/r100s40.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d100400"
+       ]
+      },
+      {
+       "file": "Evd/r100s41.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d100410"
+       ]
+      },
+      {
+       "file": "Evd/r100s43.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d100430"
+       ]
+      },
+      {
+       "file": "Evd/r101s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d101000"
+       ]
+      },
+      {
+       "file": "Evd/r101s21.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d101210"
+       ]
+      },
+      {
+       "file": "Evd/r101s30.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d101300"
+       ]
+      },
+      {
+       "file": "Evd/r102s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d102000"
+       ]
+      },
+      {
+       "file": "Evd/r104s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d104000"
+       ]
+      },
+      {
+       "file": "Evd/r104s01.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d104010"
+       ]
+      },
+      {
+       "file": "Evd/r104s20.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d104200"
+       ]
+      },
+      {
+       "file": "Evd/r105s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d105000"
+       ]
+      },
+      {
+       "file": "Evd/r105s10.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d105100"
+       ]
+      },
+      {
+       "file": "Evd/r106s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d106000"
+       ]
+      },
+      {
+       "file": "Evd/r10bs00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d10b000"
+       ]
+      },
+      {
+       "file": "Evd/r10bs10.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d10b100"
+       ]
+      },
+      {
+       "file": "Evd/r10bs20.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d10b200"
+       ]
+      },
+      {
+       "file": "Evd/r10bs21.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d10b210"
+       ]
+      },
+      {
+       "file": "Evd/r10bs22.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d10b220"
+       ]
+      },
+      {
+       "file": "Evd/r117s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d117000"
+       ]
+      },
+      {
+       "file": "Evd/r117s10.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d117100"
+       ]
+      },
+      {
+       "file": "Evd/r119s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d119000"
+       ]
+      },
+      {
+       "file": "Evd/r119s10.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d119100"
+       ]
+      },
+      {
+       "file": "Evd/r119s20.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d119200"
+       ]
+      },
+      {
+       "file": "Evd/r11bs00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d11b000"
+       ]
+      },
+      {
+       "file": "Evd/r11cs00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d11c000"
+       ]
+      },
+      {
+       "file": "Evd/r11cs10.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d11c100"
+       ]
+      },
+      {
+       "file": "Evd/r11cs20.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d11c200"
+       ]
+      },
+      {
+       "file": "Evd/r11fs00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d11f000"
+       ]
+      },
+      {
+       "file": "Evd/r11fs01.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d11f010"
+       ]
+      },
+      {
+       "file": "Evd/r11fs02.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d11f020"
+       ]
+      },
+      {
+       "file": "Evd/r11fs11.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d11f110"
+       ]
+      },
+      {
+       "file": "Evd/r120s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d120000"
+       ]
+      },
+      {
+       "file": "Evd/r120s01.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d120010"
+       ]
+      },
+      {
+       "file": "Evd/r200s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d200000"
+       ]
+      },
+      {
+       "file": "Evd/r201s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d201000"
+       ]
+      },
+      {
+       "file": "Evd/r203s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d203000"
+       ]
+      },
+      {
+       "file": "Evd/r204s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d204000"
+       ]
+      },
+      {
+       "file": "Evd/r206s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d206000"
+       ]
+      },
+      {
+       "file": "Evd/r206s10.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d206100"
+       ]
+      },
+      {
+       "file": "Evd/r206s20.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d206200"
+       ]
+      },
+      {
+       "file": "Evd/r209s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d209000"
+       ]
+      },
+      {
+       "file": "Evd/r20bs00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d20b000"
+       ]
+      },
+      {
+       "file": "Evd/r212s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d212000"
+       ]
+      },
+      {
+       "file": "Evd/r213s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d213000"
+       ]
+      },
+      {
+       "file": "Evd/r214s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d214000"
+       ]
+      },
+      {
+       "file": "Evd/r215s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d215000"
+       ]
+      },
+      {
+       "file": "Evd/r215s01.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d215010"
+       ]
+      },
+      {
+       "file": "Evd/r215s02.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d215020"
+       ]
+      },
+      {
+       "file": "Evd/r227s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d227000"
+       ]
+      },
+      {
+       "file": "Evd/r227s01.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d227010"
+       ]
+      },
+      {
+       "file": "Evd/r227s02.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d227020"
+       ]
+      },
+      {
+       "file": "Evd/r228s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d228000"
+       ]
+      },
+      {
+       "file": "Evd/r228s02.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d228020"
+       ]
+      },
+      {
+       "file": "Evd/r22as00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d22a000"
+       ]
+      },
+      {
+       "file": "Evd/r300s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d300000"
+       ]
+      },
+      {
+       "file": "Evd/r304s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d304000"
+       ]
+      },
+      {
+       "file": "Evd/r30as10.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d30a100"
+       ]
+      },
+      {
+       "file": "Evd/r30bs00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d30b000"
+       ]
+      },
+      {
+       "file": "Evd/r30cs00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d30c000"
+       ]
+      },
+      {
+       "file": "Evd/r310s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d310000"
+       ]
+      },
+      {
+       "file": "Evd/r316s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d316000"
+       ]
+      },
+      {
+       "file": "Evd/r317s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d317000"
+       ]
+      },
+      {
+       "file": "Evd/r317s01.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d317010"
+       ]
+      },
+      {
+       "file": "Evd/r317s02.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d317020"
+       ]
+      },
+      {
+       "file": "Evd/r317s03.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d317030"
+       ]
+      },
+      {
+       "file": "Evd/r317s04.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d317040"
+       ]
+      },
+      {
+       "file": "Evd/r317s05.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d317050"
+       ]
+      },
+      {
+       "file": "Evd/r317s06.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d317060"
+       ]
+      },
+      {
+       "file": "Evd/r317s07.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d317070"
+       ]
+      },
+      {
+       "file": "Evd/r317s08.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d317080"
+       ]
+      },
+      {
+       "file": "Evd/r317s09.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d317090"
+       ]
+      },
+      {
+       "file": "Evd/r317s10.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d317100"
+       ]
+      },
+      {
+       "file": "Evd/r317s11.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d317110"
+       ]
+      },
+      {
+       "file": "Evd/r317s12.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d317120"
+       ]
+      },
+      {
+       "file": "Evd/r317s13.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d317130"
+       ]
+      },
+      {
+       "file": "Evd/r317s14.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d317140"
+       ]
+      },
+      {
+       "file": "Evd/r31bs00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d31b000"
+       ]
+      },
+      {
+       "file": "Evd/r31cs00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d31c000"
+       ]
+      },
+      {
+       "file": "Evd/r31cs01.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d31c010"
+       ]
+      },
+      {
+       "file": "Evd/r31cs02.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d31c020"
+       ]
+      },
+      {
+       "file": "Evd/r320s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d320000"
+       ]
+      },
+      {
+       "file": "Evd/r320s01.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d320010"
+       ]
+      },
+      {
+       "file": "Evd/r321s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d321000"
+       ]
+      },
+      {
+       "file": "Evd/r325s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d325000"
+       ]
+      },
+      {
+       "file": "Evd/r329s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d329000"
+       ]
+      },
+      {
+       "file": "Evd/r330s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d330000"
+       ]
+      },
+      {
+       "file": "Evd/r331s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d331000"
+       ]
+      },
+      {
+       "file": "Evd/r331s10.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d331100"
+       ]
+      },
+      {
+       "file": "Evd/r332s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d332000"
+       ]
+      },
+      {
+       "file": "Evd/r332s10.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d332100"
+       ]
+      },
+      {
+       "file": "Evd/r333s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d333000"
+       ]
+      },
+      {
+       "file": "Evd/r333s10.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0d333100"
+       ]
+      },
+      {
+       "file": "Evd/s100s20.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e100200"
+       ]
+      },
+      {
+       "file": "Evd/s100s41.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e100410"
+       ]
+      },
+      {
+       "file": "Evd/s100s43.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e100430"
+       ]
+      },
+      {
+       "file": "Evd/s104s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e104000"
+       ]
+      },
+      {
+       "file": "Evd/s105s10.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e105100"
+       ]
+      },
+      {
+       "file": "Evd/s117s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e117000"
+       ]
+      },
+      {
+       "file": "Evd/s117s10.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e117100"
+       ]
+      },
+      {
+       "file": "Evd/s11cs00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e11c000"
+       ]
+      },
+      {
+       "file": "Evd/s11cs10.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e11c100"
+       ]
+      },
+      {
+       "file": "Evd/s11fs00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e11f000"
+       ]
+      },
+      {
+       "file": "Evd/s120s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e120000"
+       ]
+      },
+      {
+       "file": "Evd/s200s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e200000"
+       ]
+      },
+      {
+       "file": "Evd/s201s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e201000"
+       ]
+      },
+      {
+       "file": "Evd/s203s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e203000"
+       ]
+      },
+      {
+       "file": "Evd/s204s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e204000"
+       ]
+      },
+      {
+       "file": "Evd/s206s10.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e206100"
+       ]
+      },
+      {
+       "file": "Evd/s206s20.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e206200"
+       ]
+      },
+      {
+       "file": "Evd/s20bs00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e20b000"
+       ]
+      },
+      {
+       "file": "Evd/s212s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e212000"
+       ]
+      },
+      {
+       "file": "Evd/s213s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e213000"
+       ]
+      },
+      {
+       "file": "Evd/s214s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e214000"
+       ]
+      },
+      {
+       "file": "Evd/s215s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e215000"
+       ]
+      },
+      {
+       "file": "Evd/s215s01.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e215010"
+       ]
+      },
+      {
+       "file": "Evd/s228s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e228000"
+       ]
+      },
+      {
+       "file": "Evd/s22as00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e22a000"
+       ]
+      },
+      {
+       "file": "Evd/s300s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e300000"
+       ]
+      },
+      {
+       "file": "Evd/s304s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e304000"
+       ]
+      },
+      {
+       "file": "Evd/s30bs00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e30b000"
+       ]
+      },
+      {
+       "file": "Evd/s30cs00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e30c000"
+       ]
+      },
+      {
+       "file": "Evd/s310s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e310000"
+       ]
+      },
+      {
+       "file": "Evd/s316s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e316000"
+       ]
+      },
+      {
+       "file": "Evd/s317s05.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e317050"
+       ]
+      },
+      {
+       "file": "Evd/s31cs00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e31c000"
+       ]
+      },
+      {
+       "file": "Evd/s31cs01.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e31c010"
+       ]
+      },
+      {
+       "file": "Evd/s31cs02.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e31c020"
+       ]
+      },
+      {
+       "file": "Evd/s325s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e325000"
+       ]
+      },
+      {
+       "file": "Evd/s329s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e329000"
+       ]
+      },
+      {
+       "file": "Evd/s330s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e330000"
+       ]
+      },
+      {
+       "file": "Evd/s331s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e331000"
+       ]
+      },
+      {
+       "file": "Evd/s331s10.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e331100"
+       ]
+      },
+      {
+       "file": "Evd/s332s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e332000"
+       ]
+      },
+      {
+       "file": "Evd/s332s10.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e332100"
+       ]
+      },
+      {
+       "file": "Evd/s333s00.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e333000"
+       ]
+      },
+      {
+       "file": "Evd/s333s10.evd",
+       "entries": [
+        "event/model/ev0000/ev0001.bin",
+        "event/model/ev0000/ev0002.bin"
+       ],
+       "packs": [
+        "0e333100"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "menu.ss_term",
+     "contexts": [
+      "menu.unknown"
+     ],
+     "status": "unverified",
+     "adapters": [
+      "dat",
+      "pack"
+     ],
+     "source": "E1 static scan by skeleton signature",
+     "note": "SS/<lang>/ss_term.dat (8 languages) holds two meshes on the gameplay skeleton; not opened during the inventory/map/files trace",
+     "files": [
+      "SS/chs/ss_term.dat",
+      "SS/cht/ss_term.dat",
+      "SS/eng/ss_term.dat",
+      "SS/esp/ss_term.dat",
+      "SS/fra/ss_term.dat",
+      "SS/ger/ss_term.dat",
+      "SS/ita/ss_term.dat",
+      "SS/jpn/ss_term.dat"
+     ]
+    },
+    {
+     "id": "npc.em32",
+     "contexts": [
+      "unknown"
+     ],
+     "status": "unverified",
+     "adapters": [
+      "udas",
+      "pack"
+     ],
+     "source": "E1 static scan by skeleton signature",
+     "model": "Em/em32.udas",
+     "packs": [
+      "ImagePackHD/00000032.pack.yz2",
+      "ImagePack/00000032.pack.yz2"
+     ]
+    },
+    {
+     "id": "npc.em2d",
+     "contexts": [
+      "unknown"
+     ],
+     "status": "unverified",
+     "adapters": [
+      "udas",
+      "pack"
+     ],
+     "source": "E1 static scan by skeleton signature",
+     "model": "Em/em2d.udas",
+     "packs": [
+      "ImagePackHD/0000002d.pack.yz2",
+      "ImagePack/0000002d.pack.yz2"
+     ]
+    },
+    {
+     "id": "room.r500",
+     "contexts": [
+      "unknown"
+     ],
+     "status": "unverified",
+     "adapters": [
+      "udas",
+      "pack"
+     ],
+     "source": "E1 static scan by skeleton signature",
+     "model": "St5/r500.udas",
+     "packs": [
+      "ImagePackHD/44000500.pack.yz2",
+      "ImagePack/44000500.pack.yz2"
+     ]
+    }
+   ]
+  },
+  "ashley": {
+   "display": "Ashley Graham",
+   "targets": [
+    {
+     "id": "gameplay.normal",
+     "contexts": [
+      "gameplay.campaign.costume.normal"
+     ],
+     "status": "supported",
+     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "model": "Em/pl01.udas",
+     "packs": [
+      "ImagePackHD/01000001.pack.yz2",
+      "ImagePack/01000001.pack.yz2"
+     ],
+     "skeleton": "c1d595108d45",
+     "bones": 141,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "gameplay.popstar",
+     "contexts": [
+      "gameplay.campaign.costume.popstar"
+     ],
+     "status": "supported",
+     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "model": "Em/pl05.udas",
+     "packs": [
+      "ImagePackHD/01000005.pack.yz2",
+      "ImagePack/01000005.pack.yz2"
+     ],
+     "skeleton": "074b4de599e0",
+     "bones": 156,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "gameplay.armor",
+     "contexts": [
+      "gameplay.campaign.costume.armor"
+     ],
+     "status": "supported",
+     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "model": "Em/pl17.udas",
+     "packs": [
+      "ImagePackHD/01000017.pack.yz2",
+      "ImagePack/01000017.pack.yz2"
+     ],
+     "skeleton": "c742cb2e9788",
+     "bones": 86,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "gameplay.unknown",
+     "contexts": [
+      "gameplay.campaign.costume.unknown"
+     ],
+     "status": "unverified",
+     "source": "E1 static scan by skeleton signature",
+     "model": "Em/pl11.udas",
+     "packs": [
+      "ImagePackHD/01000011.pack.yz2",
+      "ImagePack/01000011.pack.yz2"
+     ],
+     "skeleton": "c1d595108d45",
+     "bones": 141,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "gameplay.unknown",
+     "contexts": [
+      "gameplay.campaign.costume.unknown"
+     ],
+     "status": "unverified",
+     "source": "E1 static scan by skeleton signature",
+     "model": "Em/pl21.udas",
+     "packs": [
+      "ImagePackHD/01000021.pack.yz2",
+      "ImagePack/01000021.pack.yz2"
+     ],
+     "skeleton": "c1d595108d45",
+     "bones": 141,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    }
+   ]
+  },
+  "ada": {
+   "display": "Ada Wong",
+   "targets": [
+    {
+     "id": "gameplay.dress",
+     "contexts": [
+      "gameplay.campaign.costume.dress"
+     ],
+     "status": "supported",
+     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "model": "Em/pl02.udas",
+     "packs": [
+      "ImagePackHD/01000002.pack.yz2",
+      "ImagePack/01000002.pack.yz2"
+     ],
+     "skeleton": "715e405195ef",
+     "bones": 225,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "gameplay.head",
+     "contexts": [
+      "gameplay.campaign.costume.head"
+     ],
+     "status": "supported",
+     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "model": "Em/pl0b.udas",
+     "packs": [
+      "ImagePackHD/0100000b.pack.yz2",
+      "ImagePack/0100000b.pack.yz2"
+     ],
+     "skeleton": "3bc529459ad9",
+     "bones": 83,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "gameplay.spy",
+     "contexts": [
+      "gameplay.campaign.costume.spy"
+     ],
+     "status": "supported",
+     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "model": "Em/pl0c.udas",
+     "packs": [
+      "ImagePackHD/0100000c.pack.yz2",
+      "ImagePack/0100000c.pack.yz2"
+     ],
+     "skeleton": "58085b4abacf",
+     "bones": 102,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "gameplay.separate_ways",
+     "contexts": [
+      "gameplay.campaign.costume.separate_ways"
+     ],
+     "status": "supported",
+     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "model": "Em/pl16.udas",
+     "packs": [
+      "ImagePackHD/01000016.pack.yz2",
+      "ImagePack/01000016.pack.yz2"
+     ],
+     "skeleton": "0300aff5f310",
+     "bones": 102,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    }
+   ]
+  },
+  "luis": {
+   "display": "Luis Sera",
+   "targets": [
+    {
+     "id": "gameplay.normal",
+     "contexts": [
+      "gameplay.campaign.costume.normal"
+     ],
+     "status": "supported",
+     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "model": "Em/pl04.udas",
+     "packs": [
+      "ImagePackHD/01000004.pack.yz2",
+      "ImagePack/01000004.pack.yz2"
+     ],
+     "skeleton": "e8f8ee202227",
+     "bones": 112,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    }
+   ]
+  },
+  "hunk": {
+   "display": "HUNK",
+   "targets": [
+    {
+     "id": "gameplay.normal",
+     "contexts": [
+      "gameplay.campaign.costume.normal"
+     ],
+     "status": "supported",
+     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "model": "Em/pl06.udas",
+     "packs": [
+      "ImagePackHD/01000006.pack.yz2",
+      "ImagePack/01000006.pack.yz2"
+     ],
+     "skeleton": "ce2d19bb8655",
+     "bones": 119,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    }
+   ]
+  },
+  "krauser": {
+   "display": "Jack Krauser",
+   "targets": [
+    {
+     "id": "gameplay.normal",
+     "contexts": [
+      "gameplay.campaign.costume.normal"
+     ],
+     "status": "supported",
+     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "model": "Em/pl0a.udas",
+     "packs": [
+      "ImagePackHD/0100000a.pack.yz2",
+      "ImagePack/0100000a.pack.yz2"
+     ],
+     "skeleton": "c983ff97489a",
+     "bones": 129,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    }
+   ]
+  },
+  "wesker": {
+   "display": "Albert Wesker",
+   "targets": [
+    {
+     "id": "gameplay.normal",
+     "contexts": [
+      "gameplay.campaign.costume.normal"
+     ],
+     "status": "supported",
+     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "model": "Em/pl0d.udas",
+     "packs": [
+      "ImagePackHD/0100000d.pack.yz2",
+      "ImagePack/0100000d.pack.yz2"
+     ],
+     "skeleton": "650e2383ea00",
+     "bones": 112,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    }
+   ]
+  },
+  "police": {
+   "display": "Police officers",
+   "targets": [
+    {
+     "id": "gameplay.normal",
+     "contexts": [
+      "gameplay.campaign.costume.normal"
+     ],
+     "status": "supported",
+     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "model": "Em/pl07.udas",
+     "packs": [
+      "ImagePackHD/01000007.pack.yz2",
+      "ImagePack/01000007.pack.yz2"
+     ],
+     "skeleton": "e8f8ee202227",
+     "bones": 112,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    }
+   ]
+  }
+ }
+}

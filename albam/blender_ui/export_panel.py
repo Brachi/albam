@@ -245,6 +245,10 @@ class ALBAM_PT_FileExplorer2(bpy.types.Panel):
         col.operator("albam.patch", icon="FILE_REFRESH", text="")
         col.operator("albam.find_and_replace", icon="ZOOM_ALL", text="")
         col.operator("albam.remove_exported", icon="X", text="")
+        if context.scene.albam.apps.app_selected == "re4uhd":
+            # RE4 UHD only: package the exported model as a character .arc
+            # instead of rewriting game files (engines/cie/chararc_ui.py).
+            col.operator("albam.export_character_arc", icon="OUTLINER_OB_ARMATURE", text="")
         col = split.column()
         col.template_list(
             "ALBAM_UL_ExportedFileList",
