@@ -1,0 +1,202 @@
+"""R4CA character packages - albam.engines.cie.chararc.
+
+Everything here runs on synthetic containers written by the tests themselves
+(no game data): a two-texture pack, and a UDAS holding a mesh stand-in and a
+.tpl. The last test uses the install through --game-dir.
+"""
+import os
+import struct
+
+import pytest
+
+from albam.engines.cie import chararc
+from albam.engines.cie.archive import _build_dat_block
+from albam.engines.cie.tpl_io import TplSlot, build_tpl, read_tpl
+from tests.cie.test_pack_writer import FAKE_DDS, FAKE_TGA, _build_pack, _entries
+
+PACK_ID = 0x01000000
+INFO = struct.pack("<2H6If4B", 64, 64, 14, 0, 0, 0, 1, 1, 0.0, 0, 0, 0, 1)
+
+
+def _build_udas(entries):
+    """A little-endian UDAS: 8 signature words, a DAT block descriptor at
+    0x20, the terminator, padding to 1024, then the DAT block."""
+    block = _build_dat_block(entries)
+    head = bytearray(1024)
+    struct.pack_into("<8I", head, 0, *([0x12345678] * 8))
+    struct.pack_into("<4I", head, 0x20, 0, len(block), 0, 1024)
+    struct.pack_into("<4I", head, 0x40, 0xFFFFFFFF, 0, 0, 0)
+    return bytes(head) + block
+
+
+def _tpl(*texture_ids):
+    return build_tpl(0x78563412, [TplSlot(INFO, PACK_ID, t) for t in texture_ids])
+
+
+@pytest.fixture
+def game(tmp_path):
+    bio4 = tmp_path / "BIO4"
+    (bio4 / "Em").mkdir(parents=True)
+    (bio4 / "ImagePackHD").mkdir()
+    (bio4 / "Em" / "pl00.udas").write_bytes(
+        _build_udas([("BIN", b"MESH0..." * 10), ("TPL", _tpl(0, 1)), ("BIN", b"MESH2..." * 10)]))
+    (bio4 / "ImagePackHD" / "01000000.pack.yz2").write_bytes(
+        _build_pack(PACK_ID, [(FAKE_DDS, 1), (FAKE_TGA, 0)]))
+    return chararc.GameFiles(str(bio4))
+
+
+def _arc(game, name, bindings):
+    arc = chararc.CharacterArc(meta={"id": name, "name": name, "character": "leon"})
+    for target, op, data, extra in bindings:
+        rel = chararc.parse_target(target)[1]
+        arc.bind(target, op, data, contexts=["gameplay.campaign"],
+                 base_sha256=chararc.sha256_hex(game.payload(rel)), **extra)
+    return chararc.read_arc(chararc.write_arc(arc))
+
+
+# ----------------------------------------------------------- container
+def test_a_package_round_trips_through_its_bytes(game):
+    arc = chararc.CharacterArc(meta={"id": "x", "author": "me", "character": "leon"})
+    arc.bind("udas:Em/pl00.udas#000", "replace", b"A" * 5000, contexts=["gameplay.campaign"])
+    arc.bind("pack:ImagePackHD/01000000.pack.yz2#001", "replace", b"B" * 16)
+    back = chararc.read_arc(chararc.write_arc(arc))
+    assert back.meta["author"] == "me"
+    assert [b.target for b in back.bindings] == [b.target for b in arc.bindings]
+    assert back.blobs == arc.blobs
+    assert back.manifest()["contexts_covered"] == ["gameplay.campaign"]
+
+
+def test_identical_payloads_are_stored_once():
+    arc = chararc.CharacterArc()
+    for i in range(5):
+        arc.bind(f"udas:Em/pl00.udas#{i:03d}", "replace", b"same mesh")
+    back = chararc.read_arc(chararc.write_arc(arc))
+    assert len(back.blobs) == 1 and len(back.bindings) == 5
+
+
+@pytest.mark.parametrize("where", ["manifest", "blob"])
+def test_a_corrupted_package_is_refused(where):
+    arc = chararc.CharacterArc(meta={"id": "x"})
+    arc.bind("udas:Em/pl00.udas#000", "replace", os.urandom(4000))
+    data = bytearray(chararc.write_arc(arc, compress=False))
+    offset = chararc.HEADER_SIZE + 10 if where == "manifest" else len(data) - 5
+    data[offset] ^= 0xFF
+    with pytest.raises(chararc.ArcError, match="corrupt"):
+        chararc.read_arc(bytes(data))
+
+
+def test_a_foreign_file_is_refused():
+    with pytest.raises(chararc.ArcError, match="not an R4CA"):
+        chararc.read_arc(b"ARC\x00" + b"\x00" * 100)
+
+
+def test_validation_flags_what_cannot_be_applied():
+    arc = chararc.CharacterArc()
+    arc.bind("udas:Em/pl00.udas", "replace", b"x")                   # no index
+    arc.bind("udas:Em/pl00.udas#200", "append", b"x")                # append without ext
+    arc.bind("file:../outside.bin", "replace", b"x")                 # escapes BIO4
+    arc.bind("evd:Evd/r100s03.evd#001", "replace", b"x")             # unknown, required
+    arc.bind("fix:Title/x.fix#000", "replace", b"x", required=False)  # unknown, optional
+    errors, warnings = chararc.validate_arc(arc)
+    text = " ".join(errors)
+    assert "needs an #index" in text and "extension" in text and "escapes" in text
+    assert "'evd'" in text
+    assert any("'fix'" in w and "skipped" in w for w in warnings)
+
+
+# ----------------------------------------------------------- build
+def test_unedited_exports_produce_no_bindings(game):
+    exported = [(f"pl00_{i:03d}.{ext.lower()}", data)
+                for i, (ext, data) in enumerate(chararc.udas_entries(game.payload("Em/pl00.udas")))]
+    arc = chararc.build_from_exports({"id": "noop"}, "Em/pl00.udas", exported, game)
+    assert arc.bindings == []
+
+
+def test_exports_become_replace_and_append_bindings(game):
+    exported = [("pl00_000.bin", b"EDITED.." * 6), ("pl00_003.bin", b"NEWMESH." * 10),
+                ("01000000_000.dds", FAKE_DDS + b"\x01"), ("01000000_002.dds", FAKE_DDS + b"\x02")]
+    arc = chararc.build_from_exports({"id": "e"}, "Em/pl00.udas", exported, game)
+    got = {(b.target, b.op) for b in arc.bindings}
+    assert got == {("udas:Em/pl00.udas#000", "replace"), ("udas:Em/pl00.udas#003", "append"),
+                   ("pack:ImagePackHD/01000000.pack.yz2#000", "replace"),
+                   ("pack:ImagePackHD/01000000.pack.yz2#002", "append")}
+
+
+# ----------------------------------------------------------- bake
+def test_bake_applies_replacements_and_appends(game):
+    arc = _arc(game, "a", [
+        ("udas:Em/pl00.udas#000", "replace", b"EDITED.." * 6, {}),
+        ("udas:Em/pl00.udas#003", "append", b"EXTRA..." * 10, {"ext": "bin"}),
+        ("pack:ImagePackHD/01000000.pack.yz2#001", "replace", FAKE_TGA + b"\x09", {}),
+    ])
+    report = chararc.bake([arc], game)
+    entries = chararc.udas_entries(report.outputs["Em/pl00.udas"])
+    assert [d for _e, d in entries] == [b"EDITED.." * 6, _tpl(0, 1), b"MESH2..." * 10, b"EXTRA..." * 10]
+    assert entries[3][0] == "BIN"
+    textures = [d for _n, d in _entries(report.outputs["ImagePackHD/01000000.pack.yz2"])]
+    assert textures == [FAKE_DDS, FAKE_TGA + b"\x09"]
+
+
+def test_an_unaligned_entry_comes_back_padded_to_the_dat_alignment(game):
+    """A DAT entry's size is the distance to the next one, and entries start
+    on 16-byte boundaries - so a payload whose length is not a multiple of 16
+    reads back with zero padding. Shipped .bin/.tpl sizes are all aligned."""
+    arc = _arc(game, "pad", [("udas:Em/pl00.udas#000", "replace", b"x" * 60, {})])
+    entries = chararc.udas_entries(chararc.bake([arc], game).outputs["Em/pl00.udas"])
+    assert entries[0][1] == b"x" * 60 + b"\x00" * 4
+
+
+def test_two_packages_appending_textures_are_renumbered(game):
+    """Both mods add "texture 2" to Leon's pack and point a .tpl at it; the
+    second one's texture becomes number 3 and its .tpl is rewritten."""
+    a = _arc(game, "hair", [
+        ("pack:ImagePackHD/01000000.pack.yz2#002", "append", FAKE_DDS + b"\xa1", {}),
+        ("udas:Em/pl00.udas#001", "replace", _tpl(0, 2), {}),
+    ])
+    b = _arc(game, "jacket", [
+        ("pack:ImagePackHD/01000000.pack.yz2#002", "append", FAKE_DDS + b"\xb2", {}),
+        ("udas:Em/pl00.udas#004", "append", _tpl(2, 1), {"ext": "tpl"}),
+    ])
+    report = chararc.bake([a, b], game)
+    textures = [d for _n, d in _entries(report.outputs["ImagePackHD/01000000.pack.yz2"])]
+    assert textures == [FAKE_DDS, FAKE_TGA, FAKE_DDS + b"\xa1", FAKE_DDS + b"\xb2"]
+    entries = chararc.udas_entries(report.outputs["Em/pl00.udas"])
+    assert [s.texture_id for s in read_tpl(entries[1][1])[1]] == [0, 2]   # hair: untouched
+    assert [s.texture_id for s in read_tpl(entries[3][1])[1]] == [3, 1]   # jacket: 2 -> 3
+    assert report.conflicts == []
+
+
+def test_two_packages_replacing_one_entry_report_a_conflict(game):
+    a = _arc(game, "first", [("udas:Em/pl00.udas#002", "replace", b"A" * 16, {})])
+    b = _arc(game, "second", [("udas:Em/pl00.udas#002", "replace", b"B" * 16, {})])
+    report = chararc.bake([a, b], game)
+    assert chararc.udas_entries(report.outputs["Em/pl00.udas"])[2][1] == b"B" * 16
+    assert report.conflicts and "first overridden by second" in report.conflicts[0]
+
+
+def test_a_package_made_for_other_files_is_refused(game):
+    arc = chararc.CharacterArc(meta={"id": "stale"})
+    arc.bind("udas:Em/pl00.udas#000", "replace", b"x", base_sha256="0" * 64)
+    with pytest.raises(chararc.ArcError, match="not the file the package was made for"):
+        chararc.bake([chararc.read_arc(chararc.write_arc(arc))], game)
+
+
+def test_an_optional_unknown_target_is_skipped(game):
+    arc = _arc(game, "future", [("udas:Em/pl00.udas#000", "replace", b"E" * 16, {})])
+    arc.bind("fix:Title/x.fix#000", "replace", b"x", required=False)
+    report = chararc.bake([arc], game)
+    assert "Em/pl00.udas" in report.outputs
+    assert any("fix:Title/x.fix" in s for s in report.skipped)
+
+
+# ----------------------------------------------------------- real install
+def test_rebuilding_leon_unchanged_is_identical(pytestconfig):
+    """Byte-identical rebuild of the real pl00.udas, through chararc."""
+    dirs = dict(e.split("::", 1) for e in (pytestconfig.getoption("game_dir") or []))
+    if "re4uhd" not in dirs:
+        pytest.skip("No --game-dir supplied for re4uhd")
+    game = chararc.GameFiles(os.path.join(dirs["re4uhd"], "BIO4"))
+    if not game.exists("Em/pl00.udas"):
+        pytest.skip("Em/pl00.udas not found in this install")
+    payload = game.payload("Em/pl00.udas")
+    assert chararc.rebuild_udas(payload, chararc.udas_entries(payload)) == payload

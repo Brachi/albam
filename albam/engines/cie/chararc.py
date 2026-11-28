@@ -1,0 +1,564 @@
+"""RE4 UHD Character Archive (R4CA v2) - read, write, validate, build, bake.
+
+A character package holds everything a mod changes about one character, as
+*bindings*: "this blob replaces entry 2 of Em/pl00.udas", "this blob is
+appended to pack 01000000". Only what changed is stored; the original game
+files are read from the player's own install when the package is applied
+("baked"), so a package is small, carries none of the untouched shipped data,
+and several packages touching different parts of one character compose.
+
+The binary layout is in structs/r4ca.ksy. Everything that says what a blob is
+for lives in the JSON manifest as strings, so a target kind or context this
+version does not know (a future "evd:" cutscene target, say) is skipped with
+a warning by an older reader instead of breaking the package - unless the
+binding is marked required.
+
+This module has no bpy dependency: it is shared by the Blender operator, the
+installer and the tests.
+
+Target grammar
+    udas:<path>#<index>   entry <index> of a UDAS container (path relative to
+                          BIO4, without ".lfs"), e.g. udas:Em/pl00.udas#002
+    pack:<path>#<index>   texture <index> of a pack,
+                          e.g. pack:ImagePackHD/01000000.pack.yz2#003
+    file:<path>           a whole single file, e.g. file:Etc/pl010a.bin
+Ops: "replace" and "append" (udas/pack), "replace" (file).
+"""
+import hashlib
+import json
+import os
+import re
+import struct
+import time
+import zlib
+from dataclasses import dataclass, field
+
+MAGIC = b"R4CA"
+VERSION = 2
+FLAG_FULL = 0x1
+HEADER_FORMAT = "<4sHHI4xQQQQI12x"
+HEADER_SIZE = struct.calcsize(HEADER_FORMAT)
+INDEX_FORMAT = "<32sQQQB7x"
+INDEX_ENTRY_SIZE = struct.calcsize(INDEX_FORMAT)
+CRC_OFFSET = 48  # where header_crc32 sits in HEADER_FORMAT
+DATA_ALIGNMENT = 16
+COMPRESSION_NONE = 0
+COMPRESSION_ZLIB = 1
+
+OPS = {"replace", "append"}
+KNOWN_KINDS = {"udas", "pack", "file"}
+TARGET_RE = re.compile(r"^(?P<kind>[a-z0-9_]+):(?P<path>[^#]+?)(?:#(?P<index>\d+))?$")
+TPL_MAGICS = (0x78563412, 0x12345678)
+
+assert HEADER_SIZE == 64 and INDEX_ENTRY_SIZE == 64
+
+
+class ArcError(ValueError):
+    """A package that cannot be read, or cannot be applied as asked."""
+
+
+def sha256_hex(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+# --------------------------------------------------------------------- model
+@dataclass
+class Binding:
+    target: str
+    op: str
+    blob: str = ""                    # sha256 hex of the payload
+    contexts: list = field(default_factory=list)
+    required: bool = True
+    base_sha256: str = ""             # sha256 of the original container payload
+    ext: str = ""                     # entry extension, for udas appends
+    label: str = ""
+
+    def to_json(self):
+        out = {"target": self.target, "op": self.op, "blob": self.blob,
+               "contexts": list(self.contexts), "required": self.required}
+        for key in ("base_sha256", "ext", "label"):
+            if getattr(self, key):
+                out[key] = getattr(self, key)
+        return out
+
+    @classmethod
+    def from_json(cls, data):
+        return cls(target=data["target"], op=data["op"], blob=data.get("blob", ""),
+                   contexts=list(data.get("contexts", [])), required=bool(data.get("required", True)),
+                   base_sha256=data.get("base_sha256", ""), ext=data.get("ext", ""),
+                   label=data.get("label", ""))
+
+
+@dataclass
+class CharacterArc:
+    meta: dict = field(default_factory=dict)
+    bindings: list = field(default_factory=list)
+    blobs: dict = field(default_factory=dict)   # sha256 hex -> bytes
+    flags: int = 0
+
+    def add_blob(self, data):
+        digest = sha256_hex(data)
+        self.blobs.setdefault(digest, bytes(data))
+        return digest
+
+    def bind(self, target, op, data, **kwargs):
+        binding = Binding(target=target, op=op, blob=self.add_blob(data), **kwargs)
+        self.bindings.append(binding)
+        return binding
+
+    def manifest(self):
+        meta = dict(self.meta)
+        meta.setdefault("format", "R4CA")
+        meta["format_version"] = VERSION
+        meta.setdefault("game", "re4uhd")
+        meta["bindings"] = [b.to_json() for b in self.bindings]
+        meta["contexts_covered"] = sorted({c for b in self.bindings for c in b.contexts})
+        return meta
+
+
+def parse_target(target):
+    """(kind, path, index or None) - or raises ArcError."""
+    match = TARGET_RE.match(target or "")
+    if not match:
+        raise ArcError(f"malformed target {target!r}")
+    index = match.group("index")
+    return match.group("kind"), match.group("path"), int(index) if index is not None else None
+
+
+def make_target(kind, path, index=None):
+    return f"{kind}:{path}" + (f"#{index:03d}" if index is not None else "")
+
+
+# ------------------------------------------------------------- write / read
+def write_arc(arc, compress=True):
+    """The whole package as bytes."""
+    manifest = arc.manifest()
+    manifest.setdefault("created", time.strftime("%Y-%m-%dT%H:%M:%S"))
+    manifest_bytes = json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8")
+
+    used = sorted({b.blob for b in arc.bindings if b.blob})
+    missing = [d for d in used if d not in arc.blobs]
+    if missing:
+        raise ArcError(f"bindings name blobs the package does not hold: {missing}")
+
+    stored = []
+    for digest in used:
+        raw = arc.blobs[digest]
+        packed, method = raw, COMPRESSION_NONE
+        if compress:
+            candidate = zlib.compress(raw, 9)
+            if len(candidate) < len(raw):
+                packed, method = candidate, COMPRESSION_ZLIB
+        stored.append((digest, raw, packed, method))
+
+    manifest_offset = HEADER_SIZE
+    index_offset = _align(manifest_offset + len(manifest_bytes))
+    data_offset = _align(index_offset + len(stored) * INDEX_ENTRY_SIZE)
+
+    index = bytearray()
+    data = bytearray()
+    for digest, raw, packed, method in stored:
+        data += b"\x00" * (_align(len(data)) - len(data))
+        index += struct.pack(INDEX_FORMAT, bytes.fromhex(digest), len(data), len(packed), len(raw), method)
+        data += packed
+
+    header = bytearray(struct.pack(HEADER_FORMAT, MAGIC, VERSION, arc.flags, len(stored),
+                                   manifest_offset, len(manifest_bytes), index_offset,
+                                   data_offset, 0))
+    crc = zlib.crc32(bytes(header) + manifest_bytes + bytes(index)) & 0xFFFFFFFF
+    struct.pack_into("<I", header, CRC_OFFSET, crc)
+
+    out = bytearray(header)
+    out += manifest_bytes
+    out += b"\x00" * (index_offset - len(out))
+    out += index
+    out += b"\x00" * (data_offset - len(out))
+    out += data
+    return bytes(out)
+
+
+def read_arc(data):
+    """A CharacterArc from package bytes, with every integrity check done:
+    magic, version, header CRC, each blob's size and SHA-256."""
+    if len(data) < HEADER_SIZE:
+        raise ArcError("too short to be an R4CA package")
+    (magic, version, flags, blob_count, manifest_offset, manifest_size,
+     index_offset, data_offset, crc) = struct.unpack_from(HEADER_FORMAT, data)
+    if magic != MAGIC:
+        raise ArcError(f"not an R4CA package (magic {magic!r})")
+    if version != VERSION:
+        raise ArcError(f"R4CA version {version} is not supported by this reader (needs {VERSION})")
+    end_index = index_offset + blob_count * INDEX_ENTRY_SIZE
+    if manifest_offset + manifest_size > len(data) or end_index > len(data) or data_offset > len(data):
+        raise ArcError("package is truncated: its tables point past the end of the file")
+
+    header = bytearray(data[:HEADER_SIZE])
+    struct.pack_into("<I", header, CRC_OFFSET, 0)
+    manifest_bytes = data[manifest_offset:manifest_offset + manifest_size]
+    index_bytes = data[index_offset:end_index]
+    if zlib.crc32(bytes(header) + manifest_bytes + index_bytes) & 0xFFFFFFFF != crc:
+        raise ArcError("header checksum mismatch: the package is corrupt")
+
+    try:
+        manifest = json.loads(manifest_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ArcError(f"manifest is not valid JSON: {exc}") from exc
+
+    blobs = {}
+    for i in range(blob_count):
+        digest, offset, stored_size, raw_size, method = struct.unpack_from(
+            INDEX_FORMAT, data, index_offset + i * INDEX_ENTRY_SIZE)
+        start = data_offset + offset
+        if start + stored_size > len(data):
+            raise ArcError(f"blob {i} runs past the end of the file")
+        packed = data[start:start + stored_size]
+        if method == COMPRESSION_ZLIB:
+            raw = zlib.decompress(packed)
+        elif method == COMPRESSION_NONE:
+            raw = bytes(packed)
+        else:
+            raise ArcError(f"blob {i} uses unknown compression {method}")
+        if len(raw) != raw_size or hashlib.sha256(raw).digest() != digest:
+            raise ArcError(f"blob {i} fails its SHA-256 check: the package is corrupt")
+        blobs[digest.hex()] = raw
+
+    bindings = [Binding.from_json(b) for b in manifest.pop("bindings", [])]
+    manifest.pop("contexts_covered", None)
+    return CharacterArc(meta=manifest, bindings=bindings, blobs=blobs, flags=flags)
+
+
+def validate_arc(arc, known_kinds=KNOWN_KINDS):
+    """(errors, warnings) about what a package asks for, without touching
+    any game file. Errors mean the package cannot be applied."""
+    errors, warnings = [], []
+    seen_replace = set()
+    for b in arc.bindings:
+        try:
+            kind, path, index = parse_target(b.target)
+        except ArcError as exc:
+            errors.append(str(exc))
+            continue
+        if kind not in known_kinds:
+            (errors if b.required else warnings).append(
+                f"{b.target}: target kind {kind!r} is not supported by this version"
+                + ("" if b.required else " - skipped"))
+            continue
+        if b.op not in OPS:
+            errors.append(f"{b.target}: unknown op {b.op!r}")
+        if b.blob not in arc.blobs:
+            errors.append(f"{b.target}: blob {b.blob[:12]} is missing from the package")
+        if kind in ("udas", "pack") and index is None:
+            errors.append(f"{b.target}: a {kind} target needs an #index")
+        if kind == "file" and (index is not None or b.op != "replace"):
+            errors.append(f"{b.target}: a file target is replaced whole, with no #index")
+        if kind == "udas" and b.op == "append" and not b.ext:
+            errors.append(f"{b.target}: an appended udas entry needs its extension")
+        if ".." in path.replace("\\", "/").split("/") or os.path.isabs(path):
+            errors.append(f"{b.target}: path escapes the game folder")
+        if b.op == "replace":
+            if b.target in seen_replace:
+                errors.append(f"{b.target}: replaced twice in one package")
+            seen_replace.add(b.target)
+    return errors, warnings
+
+
+def _align(n, alignment=DATA_ALIGNMENT):
+    return (n + alignment - 1) // alignment * alignment
+
+
+# ------------------------------------------------------------- game access
+class GameFiles:
+    """Read-only access to an install's BIO4 folder, the way the game reads
+    it: X.lfs first, then plain X (see the E1 trace, report 13.1)."""
+
+    def __init__(self, bio4_dir):
+        self.bio4 = bio4_dir
+        self._cache = {}
+
+    def locate(self, rel):
+        base = os.path.join(self.bio4, rel.replace("/", os.sep))
+        for candidate in (base + ".lfs", base):
+            if os.path.isfile(candidate):
+                return candidate
+        return None
+
+    def exists(self, rel):
+        return self.locate(rel) is not None
+
+    def payload(self, rel):
+        if rel not in self._cache:
+            path = self.locate(rel)
+            if path is None:
+                raise ArcError(f"{rel} is not in the game folder {self.bio4}")
+            if path.lower().endswith(".lfs"):
+                from .archive import _read_payload
+                self._cache[rel] = _read_payload(path)[0]
+            else:
+                with open(path, "rb") as f:
+                    self._cache[rel] = f.read()
+        return self._cache[rel]
+
+    def pack_files(self, pack_id):
+        """Every copy of a texture pack, as rels ('ImagePackHD/01000000.pack.yz2')."""
+        found = []
+        for folder in ("ImagePackHD", "ImagePack"):
+            for name in (f"{pack_id:08x}.pack.yz2", f"{pack_id:08x}.pack"):
+                rel = f"{folder}/{name}"
+                if self.exists(rel):
+                    found.append(rel)
+                    break
+        return found
+
+
+# ------------------------------------------------------------- containers
+def udas_entries(payload):
+    """[(ext, bytes)] of a little-endian UDAS."""
+    from .fs import udas_byte_order
+    from .structs.udas import Udas
+    if udas_byte_order(payload) != "<":
+        raise ArcError("only the little-endian UDAS variant can be patched")
+    u = Udas.from_bytes(payload)
+    u._read()
+    d = u.header.data_blocks
+    return [(d.file_extension[i].ext, bytes(e.raw_data)) for i, e in enumerate(d.file_entries)]
+
+
+def rebuild_udas(payload, entries):
+    """A UDAS whose DAT block holds exactly `entries` [(ext, bytes)]: same
+    block-table rules as archive._rebuild_udas, but entries may be added."""
+    from .archive import (BLOCK_DESCRIPTOR_SIZE, BLOCK_TABLE_OFFSET, BLOCK_TERMINATOR,
+                          BLOCK_TYPE_DAT, _build_dat_block)
+    from .structs.udas import Udas
+    u = Udas.from_bytes(payload)
+    u._read()
+    header = u.header
+    block = _build_dat_block(entries)
+    descriptors = [[d.block_type, d.size, d.unused, d.offset] for d in header.blocks]
+    if descriptors[0][0] != BLOCK_TYPE_DAT:
+        raise ArcError("the first block of this UDAS is not its DAT block")
+    data_offset = header.data_offset
+    out = bytearray(payload[:data_offset]) + block
+    shift = len(block) - header.file_size
+    descriptors[0][1] = len(block)
+    for dsc in descriptors[1:]:
+        if dsc[0] != BLOCK_TERMINATOR and dsc[3] > data_offset:
+            dsc[3] += shift
+    for i, dsc in enumerate(descriptors):
+        struct.pack_into("<4I", out, BLOCK_TABLE_OFFSET + i * BLOCK_DESCRIPTOR_SIZE,
+                         dsc[0] & 0xFFFFFFFF, dsc[1], dsc[2], dsc[3])
+    trailing = data_offset + header.file_size
+    if trailing < len(payload):
+        out += payload[trailing:]
+    return bytes(out)
+
+
+def pack_info(payload):
+    """(pack id, [entry extension]) of a pack payload."""
+    from .fs import pack_entry_extension
+    from .structs.pack import Pack
+    p = Pack.from_bytes(payload)
+    p._read()
+    return p.pack_name, [pack_entry_extension(e) for e in p.file_entries]
+
+
+def _texture_extension(data):
+    return "dds" if data[:4] == b"DDS " else "tga"
+
+
+# ------------------------------------------------------------- adapters
+class UdasAdapter:
+    kind = "udas"
+
+    def apply(self, payload, ops):
+        """ops: [(index, op, data, ext)] already de-conflicted."""
+        entries = udas_entries(payload)
+        count = len(entries)
+        appends = sorted((i, data, ext) for i, op, data, ext in ops if op == "append")
+        for index, op, data, ext in ops:
+            if op == "replace":
+                if index >= count:
+                    raise ArcError(f"entry {index} does not exist (the container holds {count})")
+                entries[index] = (entries[index][0], data)
+        expected = list(range(count, count + len(appends)))
+        if [i for i, _, _ in appends] != expected:
+            raise ArcError(f"appended entries must be numbered {expected}, got "
+                           f"{[i for i, _, _ in appends]}")
+        entries.extend((ext.upper()[:4], data) for _i, data, ext in appends)
+        return rebuild_udas(payload, entries)
+
+
+class PackAdapter:
+    kind = "pack"
+
+    def apply(self, payload, ops):
+        from .archive import _rebuild_pack
+        pack_id, extensions = pack_info(payload)
+        count = len(extensions)
+        repl = {}
+        for index, op, data, _ext in ops:
+            if op == "replace":
+                if index >= count:
+                    raise ArcError(f"texture {index} does not exist (the pack holds {count})")
+                repl[f"{pack_id:08x}_{index:03d}.{extensions[index]}"] = data
+            else:
+                repl[f"{pack_id:08x}_{index:03d}.{_texture_extension(data)}"] = data
+        return _rebuild_pack(payload, repl)
+
+
+class FileAdapter:
+    kind = "file"
+
+    def apply(self, payload, ops):
+        (_index, _op, data, _ext), = ops
+        return data
+
+
+ADAPTERS = {a.kind: a for a in (UdasAdapter(), PackAdapter(), FileAdapter())}
+
+
+# ------------------------------------------------------------- build
+def build_from_exports(meta, archive_rel, exported, game, contexts=()):
+    """A CharacterArc from what albam exported for one model archive.
+
+    `exported` is [(display name, bytes)] as albam names them: entries of the
+    archive as "<stem>_NNN.<ext>", pack textures as "<packid>_NNN.<ext>".
+    Only what differs from the install is bound - an entry exported unedited
+    produces no binding. A texture goes into every copy of its pack (HD and
+    SD), which is what the game picks between.
+    """
+    arc = CharacterArc(meta=dict(meta))
+    stem = os.path.basename(archive_rel).split(".")[0].lower()
+    payload = game.payload(archive_rel)
+    entries = udas_entries(payload)
+    base = sha256_hex(payload)
+    contexts = list(contexts)
+
+    for name, data in exported:
+        file_stem, _, ext = name.rpartition(".")
+        owner, _, digits = file_stem.rpartition("_")
+        if not digits.isdigit():
+            raise ArcError(f"{name}: not a numbered entry name")
+        index = int(digits)
+        if owner.lower() == stem:
+            target = make_target("udas", archive_rel, index)
+            if index < len(entries):
+                if entries[index][1] == data:
+                    continue
+                arc.bind(target, "replace", data, contexts=contexts, base_sha256=base, label=name)
+            else:
+                arc.bind(target, "append", data, contexts=contexts, base_sha256=base,
+                         ext=ext.lower(), label=name)
+        elif re.fullmatch(r"[0-9a-f]{8}", owner.lower()):
+            pack_id = int(owner, 16)
+            copies = game.pack_files(pack_id)
+            if not copies:
+                raise ArcError(f"{name}: texture pack {owner} is not in the game folder")
+            for rel in copies:
+                pack_payload = game.payload(rel)
+                _pid, extensions = pack_info(pack_payload)
+                target = make_target("pack", rel, index)
+                op = "replace" if index < len(extensions) else "append"
+                arc.bind(target, op, data, contexts=contexts,
+                         base_sha256=sha256_hex(pack_payload), label=name)
+        else:
+            raise ArcError(f"{name}: belongs neither to {archive_rel} nor to a texture pack")
+    return arc
+
+
+# ------------------------------------------------------------- bake
+@dataclass
+class BakeReport:
+    outputs: dict = field(default_factory=dict)     # rel (no .lfs) -> bytes
+    warnings: list = field(default_factory=list)
+    conflicts: list = field(default_factory=list)
+    skipped: list = field(default_factory=list)
+
+
+def bake(arcs, game, check_base=True):
+    """Apply packages to the original game files, lowest priority first.
+
+    Returns a BakeReport whose `outputs` are the finished files, as loose
+    payloads named by their path relative to BIO4 without ".lfs" (the game
+    loads a loose file once its .lfs is out of the way). Packages touching
+    the same target: the later one wins and the clash is reported. Packages
+    appending textures to the same pack: later ones are renumbered after the
+    earlier ones' appends, and their .tpl blobs are rewritten to match.
+    """
+    report = BakeReport()
+    per_file = {}   # (kind, rel) -> {index_or_None: (op, data, ext, arc_name)}
+    append_shift = {}   # pack_id -> number of textures already appended
+
+    for order, arc in enumerate(arcs):
+        name = arc.meta.get("name") or arc.meta.get("id") or f"package {order}"
+        errors, warns = validate_arc(arc)
+        if errors:
+            raise ArcError(f"{name}: " + "; ".join(errors))
+        report.warnings.extend(f"{name}: {w}" for w in warns)
+
+        bindings = [b for b in arc.bindings if parse_target(b.target)[0] in ADAPTERS]
+        report.skipped.extend(f"{name}: {b.target}" for b in arc.bindings if b not in bindings)
+
+        # texture renumbering for packs this package appends to
+        remap = {}   # pack_id -> {old index: new index}
+        appended_here = {}
+        for b in bindings:
+            kind, rel, index = parse_target(b.target)
+            if kind == "pack" and b.op == "append":
+                pack_id, extensions = pack_info(game.payload(rel))
+                shift = append_shift.get(pack_id, 0)
+                remap.setdefault(pack_id, {})[index] = index + shift
+                appended_here[pack_id] = max(appended_here.get(pack_id, 0), index + 1 - len(extensions))
+        for pack_id, n in appended_here.items():
+            append_shift[pack_id] = append_shift.get(pack_id, 0) + n
+
+        for b in bindings:
+            kind, rel, index = parse_target(b.target)
+            original = game.payload(rel)
+            if check_base and b.base_sha256 and sha256_hex(original) != b.base_sha256:
+                raise ArcError(f"{name}: {rel} in this install is not the file the package was "
+                               f"made for (different game version, or already modified)")
+            data = arc.blobs[b.blob]
+            if kind == "pack" and b.op == "append":
+                pack_id, _ = pack_info(original)
+                index = remap[pack_id][index]
+            if kind == "udas" and _is_tpl(data) and any(remap.values()):
+                data = _remap_tpl(data, remap)
+            slot = per_file.setdefault((kind, rel), {})
+            key = index
+            if b.op == "append" and kind == "udas":
+                key = ("append", order, index)
+            if key in slot and slot[key][3] != name:
+                report.conflicts.append(f"{b.target}: {slot[key][3]} overridden by {name}")
+            slot[key] = (b.op, data, b.ext, name)
+
+    for (kind, rel), slot in per_file.items():
+        original = game.payload(rel)
+        ops = []
+        udas_count = len(udas_entries(original)) if kind == "udas" else 0
+        next_append = udas_count
+        for key, (op, data, ext, _name) in sorted(slot.items(), key=lambda kv: str(kv[0])):
+            if kind == "udas" and op == "append":
+                ops.append((next_append, op, data, ext))
+                next_append += 1
+            else:
+                ops.append((key, op, data, ext))
+        report.outputs[rel] = ADAPTERS[kind].apply(original, ops)
+    return report
+
+
+def _is_tpl(data):
+    return len(data) >= 12 and struct.unpack_from("<I", data)[0] in TPL_MAGICS
+
+
+def _remap_tpl(data, remap):
+    from .tpl_io import TplSlot, build_tpl, read_tpl
+    magic, slots = read_tpl(data)
+    changed = False
+    new_slots = []
+    for slot in slots:
+        mapping = remap.get(slot.pack_id, {})
+        if slot.texture_id in mapping and mapping[slot.texture_id] != slot.texture_id:
+            slot = TplSlot(slot.info, slot.pack_id, mapping[slot.texture_id])
+            changed = True
+        new_slots.append(slot)
+    return build_tpl(magic, new_slots) if changed else data
