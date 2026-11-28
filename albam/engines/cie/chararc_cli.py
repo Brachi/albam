@@ -18,6 +18,11 @@ def _bootstrap():
     which needs bpy - the same stub-package approach the research tools use."""
     here = os.path.dirname(os.path.abspath(__file__))
     albam_dir = os.path.dirname(os.path.dirname(here))
+    # Run as a script, this file's folder is sys.path[0] - and engines/cie
+    # holds an fs.py that would shadow the `fs` (PyFilesystem2) package the
+    # engine itself imports.
+    own = os.path.normcase(here)
+    sys.path[:] = [p for p in sys.path if os.path.normcase(os.path.abspath(p or ".")) != own]
     for name, path in (("albam", albam_dir), ("albam.lib", os.path.join(albam_dir, "lib")),
                        ("albam.engines", os.path.join(albam_dir, "engines")),
                        ("albam.engines.cie", here),
@@ -36,6 +41,7 @@ def _log(path, message):
 
 def cmd_fmm(arc_path, bio4, out_dir, log, screenshot=None):
     from albam.engines.cie import chararc
+    os.makedirs(os.path.dirname(os.path.abspath(log)), exist_ok=True)
     open(log, "w").close()
     try:
         _log(log, f"reading {arc_path}")
