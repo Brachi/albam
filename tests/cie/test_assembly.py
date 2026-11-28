@@ -1,0 +1,176 @@
+"""Whole-character workflow (albam.engines.cie.assembly) and the Fluffy Mod
+Manager output (chararc.write_fmm_mod).
+
+The grouping and FMM tests need no game data; the import tests use the
+install through --game-dir and the hashed archive dataset.
+"""
+import json
+import os
+from types import SimpleNamespace
+
+import bpy
+import pytest
+
+from albam.engines.cie import assembly, chararc
+from tests.cie.lfs_paths import resolve_archive_hashes
+from tests.cie.test_chararc import _build_udas, _tpl, PACK_ID
+from tests.cie.test_pack_operator import _clean_scene  # noqa: F401
+from tests.cie.test_pack_writer import FAKE_DDS, FAKE_TGA, _build_pack
+
+DATASETS_DIR = os.path.join(os.path.dirname(__file__), "datasets")
+with open(os.path.join(DATASETS_DIR, "bin_serialization_hashes.json")) as f:
+    DATASET = json.load(f)
+
+LEON_LIKE = [  # (entry, bone ids) as measured on Leon's pl00
+    ("p_000", list(range(119))),
+    ("p_002", [2, 3, 4] + list(range(26, 56))),
+    ("p_004", [0, 1, 2, 3, 4] + list(range(26, 56))),
+    ("p_014", [9, 10]), ("p_015", [9, 10]),
+    ("p_016", [15, 16]), ("p_017", [15, 16]),
+    ("p_008", [0]), ("p_108", [0, 1, 2, 3, 4, 5]),
+    ("p_006", list(range(117))),
+]
+
+
+def pytest_generate_tests(metafunc):
+    if "local_app_id" in metafunc.fixturenames and "local_archive_path_hash" in metafunc.fixturenames:
+        metafunc.parametrize(("local_app_id", "local_archive_path_hash"),
+                             [(d["app_id"], d["archive_path_hash"]) for d in DATASET],
+                             ids=[f"{d['app_id']}-{d['archive_path_hash']}" for d in DATASET],
+                             scope="session")
+
+
+# ----------------------------------------------------------- grouping
+def test_parts_are_grouped_like_an_mt_framework_character():
+    plan = assembly.plan_parts([(SimpleNamespace(display_name=n), ids) for n, ids in LEON_LIKE])
+    groups = {v.display_name: g for v, g, _ids, _alt in plan}
+    assert groups["p_000"] == groups["p_006"] == "body"
+    assert groups["p_002"] == groups["p_004"] == "head"
+    assert {groups[n] for n in ("p_014", "p_015", "p_016", "p_017")} == {"hands"}
+    assert groups["p_008"] == groups["p_108"] == "accessories"
+
+
+def test_the_full_skeleton_is_imported_first_and_extra_hand_poses_are_alternates():
+    plan = assembly.plan_parts([(SimpleNamespace(display_name=n), ids) for n, ids in LEON_LIKE])
+    assert plan[0][0].display_name == "p_000"
+    alternates = sorted(v.display_name for v, _g, _i, alt in plan if alt)
+    assert alternates == ["p_015", "p_017"]
+
+
+# ----------------------------------------------------------- Fluffy Mod Manager
+@pytest.fixture
+def game(tmp_path):
+    bio4 = tmp_path / "BIO4"
+    (bio4 / "Em").mkdir(parents=True)
+    (bio4 / "ImagePackHD").mkdir()
+    (bio4 / "Em" / "pl00.udas").write_bytes(_build_udas([("BIN", b"MESH0..." * 10), ("TPL", _tpl(0, 1))]))
+    (bio4 / "ImagePackHD" / "01000000.pack.yz2").write_bytes(
+        _build_pack(PACK_ID, [(FAKE_DDS, 1), (FAKE_TGA, 0)]))
+    return chararc.GameFiles(str(bio4))
+
+
+def test_a_fluffy_mod_mirrors_the_install_s_file_names(game, tmp_path):
+    """A file the install ships loose is written loose; FMM overwrites by name."""
+    outputs = {"Em/pl00.udas": b"new udas", "ImagePackHD/01000000.pack.yz2": b"new pack"}
+    out = tmp_path / "mods" / "Leon mod"
+    written = chararc.write_fmm_mod(outputs, game, {"name": "Leon mod", "version": "1.0",
+                                                    "author": "me", "description": "two\nlines"},
+                                    str(out))
+    assert sorted(written) == ["BIO4/Em/pl00.udas", "BIO4/ImagePackHD/01000000.pack.yz2"]
+    assert (out / "BIO4" / "Em" / "pl00.udas").read_bytes() == b"new udas"
+    ini = (out / "modinfo.ini").read_text(encoding="utf-8")
+    assert "name=Leon mod" in ini and "author=me" in ini and "description=two lines" in ini
+
+
+def test_a_fluffy_mod_compresses_what_the_install_ships_compressed(game, tmp_path):
+    from albam.engines.cie.lfs_decompress import xcompress_compress_re4hd, xcompress_decompress_re4hd
+    from albam.engines.cie.structs.lfs import Lfs
+    em = os.path.join(game.bio4, "Em")
+    original = open(os.path.join(em, "pl00.udas"), "rb").read()
+    with open(os.path.join(em, "pl00.udas.lfs"), "wb") as f:
+        f.write(xcompress_compress_re4hd(original))
+    os.remove(os.path.join(em, "pl00.udas"))
+    out = tmp_path / "Leon mod"
+    payload = b"edited udas payload " * 50
+    written = chararc.write_fmm_mod({"Em/pl00.udas": payload}, game, {"name": "x"}, str(out))
+    assert written == ["BIO4/Em/pl00.udas.lfs"]
+    lfs = Lfs.from_file(str(out / "BIO4" / "Em" / "pl00.udas.lfs"))
+    lfs._read()
+    assert bytes(xcompress_decompress_re4hd(lfs.chunks)) == payload
+
+
+# ----------------------------------------------------------- real install
+def _mount(local_app_id, archive_path):
+    vfs = bpy.context.scene.albam.vfs
+    bpy.context.scene.albam.apps.app_selected = local_app_id
+    root = vfs.add_real_file(local_app_id, archive_path)
+    vfs.file_list_selected_index = vfs.file_list.find(root.name)
+    return root
+
+
+def _remove_assemblies():
+    for col in list(bpy.data.collections):
+        if col.get(assembly.ASSEMBLY_PROPERTY) or col.get(assembly.GROUP_PROPERTY):
+            bpy.data.collections.remove(col)
+
+
+def test_importing_a_whole_character_brings_every_mesh_part_once(
+        game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
+    archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
+    root = _mount(local_app_id, archive_path)
+    expected = sum(1 for vf in bpy.context.scene.albam.vfs.file_list
+                   if vf.tree_node.root_id == root.name and not vf.is_root and
+                   vf.display_name.lower().endswith(".bin") and assembly.is_mesh_bin(vf.get_bytes()))
+    try:
+        col, by_group = assembly.import_character(bpy.context, root)
+        assets = assembly.assembly_assets(col)
+        assert len(assets) == expected == sum(len(v) for v in by_group.values())
+        assert len({a.albam_asset.relative_path for a in assets}) == expected
+        assert all(assembly.is_unedited(a) for a in assets)
+    finally:
+        _remove_assemblies()
+
+
+def test_a_whole_character_export_packages_only_the_edited_part(
+        game_root, local_app_id, local_archive_path_hash, _clean_scene, tmp_path):  # noqa: F811
+    from albam.engines.cie.chararc_ui import export_whole_character
+    archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
+    if chararc.bio4_relative(archive_path)[0] is None:
+        pytest.skip("this dataset's archive is not inside a BIO4 folder")
+    root = _mount(local_app_id, archive_path)
+    try:
+        col, _ = assembly.import_character(bpy.context, root)
+        assets = assembly.assembly_assets(col)
+        edited = assets[-1]
+        for m in assembly.asset_meshes(edited):
+            for v in m.data.vertices:
+                v.co.z += 0.01
+        assert not assembly.is_unedited(edited)
+        files, skipped = export_whole_character(col)
+        names = [n for n, _ in files if n.lower().endswith(".bin")]
+        assert names == [os.path.basename(edited.albam_asset.relative_path)]
+        assert len(skipped) == len(assets) - 1
+    finally:
+        _remove_assemblies()
+
+
+def test_a_new_mesh_attached_to_a_part_exports_with_it(
+        game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
+    archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
+    root = _mount(local_app_id, archive_path)
+    try:
+        col, _ = assembly.import_character(bpy.context, root)
+        part = next(a for a in assembly.assembly_assets(col) if assembly.asset_meshes(a))
+        part_mesh = assembly.asset_meshes(part)[0]
+        mesh = bpy.data.meshes.new("albam-test-attach")
+        mesh.from_pydata([(0, 0, 0), (0.1, 0, 0), (0, 0.1, 0)], [], [(0, 1, 2)])
+        new = bpy.data.objects.new("albam-test-attach", mesh)
+        bpy.context.scene.collection.objects.link(new)
+        assembly.attach_mesh_to_part(new, part_mesh)
+        assert new.parent == part and new in assembly.asset_meshes(part)
+        assert new.vertex_groups and new.data.materials
+        assert any(m.type == "ARMATURE" for m in new.modifiers) == any(
+            m.type == "ARMATURE" for m in part_mesh.modifiers)
+        assert not assembly.is_unedited(part)
+    finally:
+        _remove_assemblies()

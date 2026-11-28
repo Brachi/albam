@@ -1,0 +1,428 @@
+"""Whole-character workflow for RE4 UHD in Blender.
+
+A character archive (Em/plXX.udas) holds its model as many separate .bin
+entries, and the game needs them separate: the face carries the facial bones,
+the hands come as several poses the game swaps between, accessories are
+toggled. Importing them one by one is tedious, so this module imports a
+character in one go - every part on one shared armature - and organises the
+parts the way an MT Framework character feels in albam: Head & hair, Body,
+Hands, Accessories. Each part stays its own asset, so export still writes
+each entry back where it came from.
+
+Editing a group "as one" uses Blender's own multi-object edit mode (every
+mesh of the group enters Edit Mode together), which keeps each part's
+custom normals, shape keys and properties intact - nothing is merged.
+"""
+import array
+import hashlib
+import struct
+
+import bpy
+
+from ...registry import blender_registry
+from ...blender_ui.error_handling import handle_operator_exception
+
+APP_ID = "re4uhd"
+FINGERPRINT_PROPERTY = "cie.import_fingerprint"
+GROUP_PROPERTY = "cie.group"
+ASSEMBLY_PROPERTY = "cie.assembly"
+
+GROUPS = (
+    ("head", "Head & hair"),
+    ("body", "Body"),
+    ("hands", "Hands"),
+    ("accessories", "Accessories"),
+)
+GROUP_LABELS = dict(GROUPS)
+ALT_POSES = "alternate poses"
+# Leon's family of skeletons numbers the facial bones 26..85 (measured on
+# pl00/08/09/10/19: the head, face and hair parts are the only ones that use
+# them). Other characters may number differently; a part that is misfiled
+# only lands in another collection, it exports the same.
+FACE_BONES = range(26, 86)
+
+
+# --------------------------------------------------------------- pure logic
+def classify_part(bone_ids, full_skeleton_size):
+    """Which group a part belongs to, from the bone ids its table names."""
+    ids = set(bone_ids)
+    n = len(ids)
+    if full_skeleton_size and n >= 0.8 * full_skeleton_size:
+        return "body"
+    if any(b in FACE_BONES for b in ids) and n <= 60:
+        return "head"
+    if n == 2 and 0 not in ids:
+        return "hands"
+    return "accessories"
+
+
+def bin_bone_ids(bin_bytes):
+    from .structs.re4_uhd_bin import Re4UhdBin
+    parsed = Re4UhdBin.from_bytes(bin_bytes)
+    parsed._read()
+    return [bone.bone_id for bone in parsed.bones]
+
+
+def is_mesh_bin(data):
+    return len(data) >= 0x60 and struct.unpack_from("<I", data, 0x20)[0] & 0x80000000
+
+
+def plan_parts(entries):
+    """[(vfile-like, group, bone_ids, is_alternate_pose)] in import order.
+
+    `entries` is [(vfile-like, bone_ids)]. The part with the most bones is
+    imported first, so the shared armature it creates covers every bone the
+    later parts weight to. Hands sharing one bone set are poses of one hand:
+    the first stays visible, the others are flagged alternate.
+    """
+    full = max((len(set(ids)) for _v, ids in entries), default=0)
+    ordered = sorted(entries, key=lambda e: (-len(set(e[1])), getattr(e[0], "display_name", "")))
+    seen_hand_sets = set()
+    plan = []
+    for vfile, ids in ordered:
+        group = classify_part(ids, full)
+        alternate = False
+        if group == "hands":
+            key = tuple(sorted(set(ids)))
+            alternate = key in seen_hand_sets
+            seen_hand_sets.add(key)
+        plan.append((vfile, group, ids, alternate))
+    return plan
+
+
+# --------------------------------------------------------------- blender side
+def asset_meshes(asset_obj):
+    if asset_obj.type == "MESH":
+        return [asset_obj]
+    return sorted((c for c in asset_obj.children_recursive if c.type == "MESH"), key=lambda o: o.name)
+
+
+def fingerprint(asset_obj):
+    """A hash of what a part's export is built from: geometry, UVs, weights,
+    material/image bindings and placement. Equal before and after means the
+    part was not edited, so a whole-character export can leave it out."""
+    h = hashlib.sha1()
+    for obj in asset_meshes(asset_obj):
+        me = obj.data
+        h.update(obj.name.encode())
+        h.update(struct.pack("16f", *[v for row in obj.matrix_local for v in row]))
+        co = array.array("f", [0.0]) * (len(me.vertices) * 3)
+        me.vertices.foreach_get("co", co)
+        h.update(co.tobytes())
+        loops = array.array("i", [0]) * len(me.loops)
+        me.loops.foreach_get("vertex_index", loops)
+        h.update(loops.tobytes())
+        mats = array.array("i", [0]) * len(me.polygons)
+        me.polygons.foreach_get("material_index", mats)
+        h.update(mats.tobytes())
+        for layer in me.uv_layers:
+            uv = array.array("f", [0.0]) * (len(me.loops) * 2)
+            layer.data.foreach_get("uv", uv)
+            h.update(uv.tobytes())
+        names = [g.name for g in obj.vertex_groups]
+        for v in me.vertices:
+            for g in v.groups:
+                h.update(struct.pack("<If", g.group, round(g.weight, 5)))
+        h.update(repr(names).encode())
+        for slot in obj.material_slots:
+            mat = slot.material
+            h.update((mat.name if mat else "-").encode())
+            if mat and mat.node_tree:
+                for node in mat.node_tree.nodes:
+                    image = getattr(node, "image", None)
+                    if image is not None:
+                        h.update(image.name.encode())
+        if me.shape_keys:
+            for key in me.shape_keys.key_blocks:
+                kco = array.array("f", [0.0]) * (len(key.data) * 3)
+                key.data.foreach_get("co", kco)
+                h.update(key.name.encode() + kco.tobytes())
+    return h.hexdigest()
+
+
+def is_unedited(asset_obj):
+    stored = asset_obj.get(FINGERPRINT_PROPERTY)
+    return bool(stored) and stored == fingerprint(asset_obj)
+
+
+def _move_to_collection(obj, collection):
+    for c in list(obj.users_collection):
+        c.objects.unlink(obj)
+    collection.objects.link(obj)
+
+
+def _layer_collection(layer, collection):
+    if layer.collection == collection:
+        return layer
+    for child in layer.children:
+        found = _layer_collection(child, collection)
+        if found:
+            return found
+    return None
+
+
+def import_character(context, root):
+    """Import every mesh part of the archive `root` (a VFS root item) and
+    organise it. Returns (assembly collection, {group: [asset objects]})."""
+    from .chararc import bio4_relative, catalog_lookup, load_catalog
+
+    vfs = context.scene.albam.vfs
+    entries = []
+    for vf in vfs.file_list:
+        if vf.tree_node.root_id != root.name or vf.is_root:
+            continue
+        if not vf.display_name.lower().endswith(".bin"):
+            continue
+        data = vf.get_bytes()
+        if is_mesh_bin(data):
+            entries.append((vf, bin_bone_ids(data)))
+    if not entries:
+        raise ValueError(f"{root.display_name} holds no mesh .bin to import")
+
+    stem = root.display_name.split(".")[0]
+    _bio4, rel = bio4_relative(root.absolute_path or "")
+    char_id, target = catalog_lookup(rel or "")
+    title = stem
+    if char_id:
+        display = load_catalog()["characters"][char_id]["display"]
+        costume = (target or {}).get("id", "").split(".")[-1]
+        title = f"{stem} - {display}" + (f" ({costume})" if costume else "")
+
+    assembly = bpy.data.collections.new(title)
+    assembly[ASSEMBLY_PROPERTY] = root.display_name
+    context.scene.collection.children.link(assembly)
+    group_cols = {}
+    for key, label in GROUPS:
+        col = bpy.data.collections.new(f"{stem} {label}")
+        col[GROUP_PROPERTY] = key
+        assembly.children.link(col)
+        group_cols[key] = col
+    alt_col = bpy.data.collections.new(f"{stem} {GROUP_LABELS['hands']} - {ALT_POSES}")
+    alt_col[GROUP_PROPERTY] = "hands"
+    group_cols["hands"].children.link(alt_col)
+
+    import_function = blender_registry.import_registry[(APP_ID, "bin")]
+    export_function = blender_registry.export_registry.get((APP_ID, "bin"))
+    asset_type = blender_registry.albam_asset_types.get((APP_ID, "bin"), "")
+    by_group = {key: [] for key, _ in GROUPS}
+    skeleton = None
+    for vfile, group, _ids, alternate in plan_parts(entries):
+        before = set(bpy.data.objects)
+        vfs.file_list_selected_index = vfs.file_list.find(vfile.name)
+        asset = import_function(vfile, context)
+        asset.albam_asset.original_bytes = vfile.get_bytes()
+        asset.albam_asset.app_id = vfile.app_id
+        asset.albam_asset.relative_path = vfile.relative_path
+        asset.albam_asset.extension = vfile.extension
+        asset.albam_asset.asset_type = asset_type
+        if export_function:
+            item = context.scene.albam.exportable.file_list.add()
+            item.bl_object = asset
+        new_objects = set(bpy.data.objects) - before
+        if asset.type == "ARMATURE" and skeleton is None:
+            skeleton = asset
+            _move_to_collection(asset, assembly)
+            new_objects.discard(asset)
+        target_col = alt_col if alternate else group_cols[group]
+        for obj in new_objects:
+            if obj.type == "ARMATURE" and obj is not asset:
+                continue
+            _move_to_collection(obj, target_col)
+        asset[GROUP_PROPERTY] = group
+        asset[FINGERPRINT_PROPERTY] = fingerprint(asset)
+        by_group[group].append(asset)
+
+    layer = _layer_collection(context.view_layer.layer_collection, alt_col)
+    if layer:
+        layer.hide_viewport = True      # the eye icon: poses stay exportable
+    for key, col in group_cols.items():
+        if not col.objects and not col.children:
+            bpy.data.collections.remove(col)
+    if not alt_col.objects:
+        bpy.data.collections.remove(alt_col)
+    return assembly, by_group
+
+
+def assembly_of(obj):
+    """The assembly collection an object belongs to, or None."""
+    for col in bpy.data.collections:
+        if col.get(ASSEMBLY_PROPERTY) and obj.name in col.all_objects:
+            return col
+    return None
+
+
+def assembly_assets(assembly):
+    """Every part asset object of an assembly (armature or empties)."""
+    return [o for o in assembly.all_objects
+            if o.get(GROUP_PROPERTY) and o.albam_asset.app_id == APP_ID]
+
+
+# --------------------------------------------------------------- operators
+def _selected_root(context):
+    vfs = context.scene.albam.vfs
+    if not vfs.file_list or vfs.file_list_selected_index >= len(vfs.file_list):
+        return None
+    item = vfs.file_list[vfs.file_list_selected_index]
+    if not item.is_archive:
+        item = vfs.file_list[item.tree_node_ancestors[0].node_id]
+    return item
+
+
+@blender_registry.register_blender_type
+class ALBAM_OT_ImportCharacter(bpy.types.Operator):
+    """Import every part of the selected RE4 UHD character archive at once,
+    grouped into Head & hair, Body, Hands and Accessories"""
+    bl_idname = "albam.import_character"
+    bl_label = "Import whole character"
+
+    @classmethod
+    def poll(cls, context):
+        root = _selected_root(context)
+        return bool(root and root.app_id == APP_ID and root.display_name.lower().split(".")[1:2] == ["udas"])
+
+    def execute(self, context):
+        try:
+            assembly, by_group = import_character(context, _selected_root(context))
+        except Exception:
+            handle_operator_exception(self, "Import whole character failed")
+            return {"CANCELLED"}
+        counts = ", ".join(f"{GROUP_LABELS[k]} {len(v)}" for k, v in by_group.items() if v)
+        self.report({"INFO"}, f"Imported {assembly.name}: {counts}")
+        return {"FINISHED"}
+
+
+def _group_items(self, context):
+    return [(key, label, "") for key, label in GROUPS]
+
+
+@blender_registry.register_blender_type
+class ALBAM_OT_EditCharacterGroup(bpy.types.Operator):
+    """Select every mesh of one group of the active character (e.g. head,
+    face and hair) and enter Edit Mode on all of them together"""
+    bl_idname = "albam.edit_character_group"
+    bl_label = "Edit group together"
+    bl_options = {"REGISTER", "UNDO"}
+
+    group: bpy.props.EnumProperty(name="Group", items=_group_items)  # noqa: F821
+    enter_edit_mode: bpy.props.BoolProperty(name="Enter Edit Mode", default=True)  # noqa: F821
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        return bool(obj and assembly_of(obj)) or any(c.get(ASSEMBLY_PROPERTY) for c in bpy.data.collections)
+
+    def execute(self, context):
+        obj = context.active_object
+        assembly = assembly_of(obj) if obj else None
+        if assembly is None:
+            assembly = next(c for c in bpy.data.collections if c.get(ASSEMBLY_PROPERTY))
+        meshes = [m for a in assembly_assets(assembly) if a.get(GROUP_PROPERTY) == self.group
+                  for m in asset_meshes(a) if m.visible_get()]
+        if not meshes:
+            self.report({"WARNING"}, f"No visible meshes in {GROUP_LABELS[self.group]}")
+            return {"CANCELLED"}
+        if context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        for o in context.selected_objects:
+            o.select_set(False)
+        for m in meshes:
+            m.select_set(True)
+        context.view_layer.objects.active = meshes[0]
+        if self.enter_edit_mode:
+            bpy.ops.object.mode_set(mode="EDIT")
+        self.report({"INFO"}, f"{GROUP_LABELS[self.group]}: {len(meshes)} meshes")
+        return {"FINISHED"}
+
+
+def attach_mesh_to_part(new_obj, part_mesh):
+    """Make a mesh the user made part of an imported character part: parented
+    to the part's asset, deformed by the shared armature, rigidly weighted to
+    the bone the part leans on most when it has no weights of its own, and
+    given the part's first material when it has none. Exported with the part
+    from then on."""
+    asset = part_mesh.parent
+    if asset is None or not asset.get(GROUP_PROPERTY):
+        raise ValueError(f"{part_mesh.name} is not a part of an imported character")
+    arm_mod = next((m for m in part_mesh.modifiers if m.type == "ARMATURE"), None)
+    world = new_obj.matrix_world.copy()
+    new_obj.parent = asset
+    new_obj.matrix_world = world
+    for col in list(new_obj.users_collection):
+        col.objects.unlink(new_obj)
+    for col in part_mesh.users_collection:
+        col.objects.link(new_obj)
+    if arm_mod and not any(m.type == "ARMATURE" for m in new_obj.modifiers):
+        mod = new_obj.modifiers.new("Armature", "ARMATURE")
+        mod.object = arm_mod.object
+        mod.use_vertex_groups = True
+    if not new_obj.vertex_groups:
+        totals = {}
+        for v in part_mesh.data.vertices:
+            for g in v.groups:
+                name = part_mesh.vertex_groups[g.group].name
+                totals[name] = totals.get(name, 0.0) + g.weight
+        if totals:
+            bone = max(totals, key=totals.get)
+            vg = new_obj.vertex_groups.new(name=bone)
+            vg.add(list(range(len(new_obj.data.vertices))), 1.0, "REPLACE")
+    if not new_obj.data.materials and part_mesh.data.materials:
+        new_obj.data.materials.append(part_mesh.data.materials[0])
+    return asset
+
+
+@blender_registry.register_blender_type
+class ALBAM_OT_AttachMeshToPart(bpy.types.Operator):
+    """Attach the selected new mesh to the active character part (select the
+    new mesh, then the part last): it follows the part's armature, takes a
+    material and a bone weight if it has none, and is exported with the part"""
+    bl_idname = "albam.attach_mesh_to_part"
+    bl_label = "Attach mesh to part"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        part = context.active_object
+        others = [o for o in context.selected_objects if o is not part and o.type == "MESH"]
+        return bool(part and part.type == "MESH" and part.parent and part.parent.get(GROUP_PROPERTY)
+                    and others)
+
+    def execute(self, context):
+        part = context.active_object
+        attached = []
+        try:
+            for obj in context.selected_objects:
+                if obj is part or obj.type != "MESH":
+                    continue
+                attach_mesh_to_part(obj, part)
+                attached.append(obj.name)
+        except Exception:
+            handle_operator_exception(self, "Attach mesh failed")
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"Attached {', '.join(attached)} to {part.parent.name}")
+        return {"FINISHED"}
+
+
+@blender_registry.register_blender_type
+class ALBAM_PT_RE4Character(bpy.types.Panel):
+    bl_category = "Albam [Beta]"
+    bl_idname = "ALBAM_PT_RE4Character"
+    bl_label = "RE4 UHD Character"
+    bl_region_type = "UI"
+    bl_space_type = "VIEW_3D"
+
+    @classmethod
+    def poll(cls, context):
+        return context.scene.albam.apps.app_selected == APP_ID
+
+    def draw(self, context):
+        layout = self.layout
+        col = layout.column(align=True)
+        col.operator("albam.import_character", icon="ARMATURE_DATA")
+        layout.label(text="Edit together:")
+        row = layout.row(align=True)
+        for key, label in GROUPS:
+            op = row.operator("albam.edit_character_group", text=label)
+            op.group = key
+        layout.operator("albam.attach_mesh_to_part", icon="LINKED")
+        layout.separator()
+        layout.operator("albam.export_character_arc", icon="OUTLINER_OB_ARMATURE")

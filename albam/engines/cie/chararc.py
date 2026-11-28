@@ -589,6 +589,52 @@ def bake(arcs, game, check_base=True):
     return report
 
 
+# ------------------------------------------------------------- Fluffy Mod Manager
+def fmm_modinfo(meta, screenshot=None):
+    """modinfo.ini text in Fluffy Mod Manager's key=value form."""
+    lines = [f"name={meta.get('name', '')}",
+             f"version={meta.get('version', '')}",
+             f"description={(meta.get('description') or '').replace(chr(10), ' ')}",
+             f"author={meta.get('author', '')}"]
+    if screenshot:
+        lines.append(f"screenshot={screenshot}")
+    return "\n".join(lines) + "\n"
+
+
+def write_fmm_mod(outputs, game, meta, out_dir, screenshot_path=None, compress=True, progress=None):
+    """A Fluffy Mod Manager mod folder from baked `outputs` ({rel: payload}).
+
+    FMM installs by overwriting game files (keeping backups), with paths
+    relative to the game root - so every file is written under BIO4/ with the
+    exact name the install has: X.lfs when the shipped file is compressed
+    (the game prefers it over a loose X, see the E1 trace), plain X when it
+    ships loose. Returns [written relative paths].
+    """
+    from .lfs_decompress import xcompress_compress_re4hd
+    os.makedirs(out_dir, exist_ok=True)
+    written = []
+    for n, (rel, payload) in enumerate(sorted(outputs.items())):
+        shipped = game.locate(rel)
+        as_lfs = shipped is None or shipped.lower().endswith(".lfs")
+        data = xcompress_compress_re4hd(payload, compress=compress) if as_lfs else payload
+        rel_out = "BIO4/" + rel + (".lfs" if as_lfs else "")
+        path = os.path.join(out_dir, *rel_out.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+        written.append(rel_out)
+        if progress:
+            progress(n + 1, len(outputs), rel_out)
+    screenshot = None
+    if screenshot_path and os.path.isfile(screenshot_path):
+        screenshot = "screenshot" + os.path.splitext(screenshot_path)[1].lower()
+        with open(screenshot_path, "rb") as src, open(os.path.join(out_dir, screenshot), "wb") as dst:
+            dst.write(src.read())
+    with open(os.path.join(out_dir, "modinfo.ini"), "w", encoding="utf-8", newline="\r\n") as f:
+        f.write(fmm_modinfo(meta, screenshot))
+    return written
+
+
 def _is_tpl(data):
     return len(data) >= 12 and struct.unpack_from("<I", data)[0] in TPL_MAGICS
 
