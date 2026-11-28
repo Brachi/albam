@@ -255,16 +255,25 @@ VERTEX_FORMATS_BRIDGE = (
     0xb0983013,
 )
 
-# Apps whose vertex normals, tangents and occlusion are IEF_S8N - signed 8-bit
-# normalized - instead of the unsigned U8N the older games use. DMC4SE's own
-# shader package says so for every one of its input layouts, e.g. IASkinTB4wt:
+# The one game whose normals are stored signed.
 #
-#     Normal    IEF_S8N x3 @ 8      Occlusion IEF_S8N x1 @ 11
-#     Tangent   IEF_S8N x4 @ 12
+# The vertex *structures* are the same everywhere: the shader packages of re0, re1,
+# re6, rev1, rev2 and DMC4SE describe their input layouts identically (110 of 110
+# layouts byte-identical), every one of them declaring the normal as IEF_S8N, and
+# the ksy structs already read exactly those bytes. What differs is the *content*:
+# only DMC4SE's bytes actually are signed 8-bit normalized. Scored against the
+# meshes' own geometry, from the real data in tests/data and the game install:
 #
-# Reading those bytes as unsigned ((v / 255) * 2 - 1) gives a value of the wrong
-# sign and half the magnitude; decoded as signed they line up with the mesh's own
-# geometry at 0.99 instead of -0.33. Export has to encode them back the same way.
+#     DMC4SE   unsigned -0.33    signed +0.99
+#     re1      unsigned +0.92    signed -0.43
+#     rev2     unsigned +1.00    signed -0.58
+#     dd       unsigned +0.07    signed -0.15   (neither - its own layout work)
+#
+# So the declaration is what the shader is told, not proof of what a game's
+# exporter wrote, and the convention has to be measured per game. Reading DMC4SE's
+# bytes as unsigned gives a value of the wrong sign and half the magnitude; export
+# encodes them back the same way. Every other game keeps the unsigned decode, and
+# any new one has to be checked against its own geometry before being added here.
 VERTEX_NORMALS_SIGNED_APPS = {"dmc4se"}
 
 # Angle above which an edge is hard when a mesh has no usable stored normals.
