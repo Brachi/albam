@@ -153,6 +153,35 @@ def test_replacing_the_main_part_keeps_its_whole_bone_table(
         _cleanup()
 
 
+def test_replacing_a_whole_group_hides_the_group_s_other_parts(
+        game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
+    archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
+    try:
+        col = _import(local_app_id, archive_path)
+        by_group = {}
+        for a in assembly.assembly_assets(col):
+            by_group.setdefault(a.get(assembly.GROUP_PROPERTY), []).append(a)
+        group, parts = max(by_group.items(), key=lambda kv: len(kv[1]))
+        if len(parts) < 2:
+            # A model with one part per group (not every dataset archive is a
+            # multi-part character): replacing a whole group is replacing the
+            # part, which test_replacing_the_main_part_... already covers.
+            return
+        target = parts[0]
+        new = _grid("albam-test-group", n=6)
+        new.matrix_world = assembly.asset_meshes(target)[0].matrix_world.copy()
+        report = replace.replace_part([new], target, whole_group=True)
+        assert new in assembly.asset_meshes(target)
+        assert sorted(report["hidden"]) == sorted(p.name for p in parts if p is not target)
+        for other in parts[1:]:
+            assert other.get(replace.HIDDEN_PROPERTY)
+            assert [len(m.data.vertices) for m in assembly.asset_meshes(other)] == [3]
+        others = [a for g, ps in by_group.items() if g != group for a in ps]
+        assert not any(a.get(replace.HIDDEN_PROPERTY) for a in others), "other groups untouched"
+    finally:
+        _cleanup()
+
+
 def test_a_hidden_part_exports_as_one_invisible_triangle(
         game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
     from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin

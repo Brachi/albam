@@ -291,11 +291,36 @@ def corner_estimate(objs):
     return sum(len(o.data.loops) for o in objs)
 
 
-def replace_part(new_objs, part_asset, sources=None, transfer=True, convert=True, fit=True):
+def group_parts(part_asset, groups=None):
+    """Every part asset of the same character in `groups` (default: the
+    part's own group), alternate hand poses included."""
+    assembly = assembly_of(part_asset)
+    if assembly is None:
+        return [part_asset]
+    wanted = set(groups) if groups else {part_asset.get(GROUP_PROPERTY)}
+    return [a for a in assembly_assets(assembly) if a.get(GROUP_PROPERTY) in wanted]
+
+
+def replace_part(new_objs, part_asset, sources=None, transfer=True, convert=True, fit=True,
+                 whole_group=False, extra_groups=()):
     """Make `new_objs` the model of `part_asset`: weights transferred from the
     original character, materials converted, the part's original meshes
-    removed, weights fitted to the game's budget. Returns a report dict."""
+    removed, weights fitted to the game's budget.
+
+    With `whole_group`, the new model stands for the whole group the part is
+    in (Leon's head, face and hair; or the body), plus any `extra_groups`
+    ("hands" for a body that has its own hands): it goes into `part_asset`
+    and every other part of those groups is hidden. Weights still
+    come from all of the original surfaces, so a new head takes the facial
+    bones from the original face. Returns a report dict."""
     from .assembly import attach_mesh_to_part
+    hide_after = []
+    if whole_group:
+        # The part the user picked receives the model (its material is the
+        # template, so picking the head rather than the hair keeps hair
+        # transparency settings off a head); the rest of the group goes.
+        parts = group_parts(part_asset, [part_asset.get(GROUP_PROPERTY), *extra_groups])
+        hide_after = [p for p in parts if p is not part_asset and not p.get(HIDDEN_PROPERTY)]
     originals = asset_meshes(part_asset)
     if not originals:
         raise ValueError(f"{part_asset.name} has no mesh to replace")
@@ -320,6 +345,9 @@ def replace_part(new_objs, part_asset, sources=None, transfer=True, convert=True
         report["step"], report["weight_maps"], report["influences"] = fit_weights(part_meshes)
     report["corners"] = corner_estimate(part_meshes)
     report["over_corner_limit"] = report["corners"] > MAX_CORNERS
+    for other in hide_after:
+        hide_part(other)
+    report["hidden"] = [p.name for p in hide_after]
     return report
 
 
@@ -338,6 +366,14 @@ class ALBAM_OT_ReplacePart(bpy.types.Operator):
     bl_label = "Replace part with selection"
     bl_options = {"REGISTER", "UNDO"}
 
+    whole_group: bpy.props.BoolProperty(  # noqa: F821
+        name="Replace whole group", default=True,
+        description="The new model stands for the part's whole group (e.g. head + face + hair): "
+                    "it goes into the group's main part and the group's other parts are hidden")
+    with_hands: bpy.props.BoolProperty(  # noqa: F821
+        name="Body includes hands", default=False,
+        description="When replacing the body group, also hide the hand parts (every pose) - "
+                    "for a body that has its own hands (they will not do finger poses)")
     transfer: bpy.props.BoolProperty(name="Transfer weights from the original", default=True)  # noqa: F821
     convert: bpy.props.BoolProperty(name="Convert materials to RE4", default=True)  # noqa: F821
     fit: bpy.props.BoolProperty(name="Fit weights to the game's limits", default=True)  # noqa: F821
@@ -351,14 +387,18 @@ class ALBAM_OT_ReplacePart(bpy.types.Operator):
     def execute(self, context):
         part = context.active_object
         new_objs = [o for o in context.selected_objects if o is not part and o.type == "MESH"]
+        asset = _part_of(part)
+        extra = ("hands",) if self.with_hands and asset.get(GROUP_PROPERTY) == "body" else ()
         try:
-            report = replace_part(new_objs, _part_of(part), transfer=self.transfer,
-                                  convert=self.convert, fit=self.fit)
+            report = replace_part(new_objs, asset, transfer=self.transfer, convert=self.convert,
+                                  fit=self.fit, whole_group=self.whole_group, extra_groups=extra)
         except Exception:
             handle_operator_exception(self, "Replace part failed")
             return {"CANCELLED"}
         msg = (f"{report['part']}: {report.get('weighted', 0)} vertices weighted, "
                f"{report.get('materials', 0)} materials converted")
+        if report.get("hidden"):
+            msg += f", {len(report['hidden'])} other parts hidden"
         if "weight_maps" in report:
             msg += (f", {report['weight_maps']} weight combinations "
                     f"(step {report['step']}%, {report['influences']} bones/vertex)")
