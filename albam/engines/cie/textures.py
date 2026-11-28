@@ -328,6 +328,11 @@ def _create_blender_image_from_tex(tpl):
     name = _image_name(app_id, texture_name, tpl["tpl_index"])
     bl_image = bpy.data.images.get(name)
     if bl_image:
+        # Shared with a model imported before this one. Record that this
+        # .tpl holds it too, or exporting this model would take its own
+        # texture for a foreign one and append a duplicate slot (#395).
+        custom_properties = bl_image.albam_custom_properties.get_custom_properties_for_appid(app_id)
+        record_tpl_slot(custom_properties, tpl["tpl_name"], tpl["tpl_index"])
         return bl_image
 
     # Dimensions come from the packed file's own header once Blender reads it;
@@ -343,9 +348,52 @@ def _create_blender_image_from_tex(tpl):
     custom_properties.tpl_id = tpl["tpl_name"]
     custom_properties.pack_id = tpl["pack_name"]
     custom_properties.tpl_index = tpl["tpl_index"]
+    record_tpl_slot(custom_properties, tpl["tpl_name"], tpl["tpl_index"])
     custom_properties.pack_entry = texture_name
     custom_properties.source_crc = _crc(data)
     return bl_image
+
+
+# An image can be shared by several .tpl files (one pack serves a whole
+# character archive), so `tpl_id` / `tpl_index` - the first importer's - are
+# not the whole story. `tpl_slots` lists every (.tpl, slot) pair the image was
+# imported under, as "name=slot" joined by TPL_SLOTS_SEPARATOR.
+TPL_SLOTS_SEPARATOR = ";"
+
+
+def _parse_tpl_slots(value):
+    slots = {}
+    for item in (value or "").split(TPL_SLOTS_SEPARATOR):
+        name, sep, index = item.rpartition("=")
+        if sep and name and index.lstrip("-").isdigit():
+            slots[name] = int(index)
+    return slots
+
+
+def record_tpl_slot(custom_properties, tpl_name, tpl_index):
+    """Note that `tpl_name` holds this image at `tpl_index`."""
+    if not tpl_name or tpl_index < 0:
+        return
+    slots = _parse_tpl_slots(custom_properties.tpl_slots)
+    if slots.get(tpl_name) == tpl_index:
+        return
+    slots.setdefault(tpl_name, tpl_index)
+    custom_properties.tpl_slots = TPL_SLOTS_SEPARATOR.join(
+        f"{name}={index}" for name, index in slots.items())
+
+
+def tpl_slot_for(custom_properties, tpl_id):
+    """The slot `tpl_id` holds this image at, or None if it isn't one of its
+    .tpl files. Falls back to the single tpl_id/tpl_index pair older scenes
+    recorded before tpl_slots existed."""
+    if not tpl_id:
+        return None
+    slots = _parse_tpl_slots(custom_properties.tpl_slots)
+    if tpl_id in slots:
+        return slots[tpl_id]
+    if custom_properties.tpl_id == tpl_id and custom_properties.tpl_index >= 0:
+        return custom_properties.tpl_index
+    return None
 
 
 @blender_registry.register_custom_properties_image("tex_cie", ("re4uhd",))
@@ -356,6 +404,8 @@ class TexCIECustomProperties(bpy.types.PropertyGroup):
     # Which slot of that .tpl this image came from; -1 for an image albam
     # didn't import (one the user brought in themselves).
     tpl_index: bpy.props.IntProperty(default=-1)
+    # Every (.tpl, slot) the image was imported under - see record_tpl_slot.
+    tpl_slots: bpy.props.StringProperty(default="")
     # The pack entry the image's bytes came from ("44000002_007.dds"), and a
     # CRC-32 of those bytes - what tells an image edited since import from
     # one left alone (see TextureExport). 0 when the scene has neither
@@ -376,7 +426,7 @@ class TexCIECustomProperties(bpy.types.PropertyGroup):
 
     # XXX copy paste in mesh, material
     # Set by the importer from the .tpl entry, not present on it.
-    _NOT_ON_SOURCE = ("tpl_id", "pack_id", "tpl_index", "pack_entry", "source_crc")
+    _NOT_ON_SOURCE = ("tpl_id", "pack_id", "tpl_index", "tpl_slots", "pack_entry", "source_crc")
 
     def set_from_source(self, mesh):
         # XXX assume only properties are part of annotations
@@ -470,6 +520,25 @@ def build_tpl(magic, slots):
         out += struct.pack("<2I", slot.pack_id, slot.texture_id)
     out += b"\x00" * (-len(out) % TPL_ALIGNMENT)
     return bytes(out)
+
+
+# A tpl_info laid out field by field (see structs/tpl.ksy): height, width,
+# pixel_format_type, id_offset, wrap_s, wrap_t, min_filter, mag_filter,
+# lod_bias, enable_lod, min_lod, max_lod, is_compressed.
+TPL_INFO_FORMAT = "<2H6If4B"
+assert struct.calcsize(TPL_INFO_FORMAT) == TPL_INFO_SIZE
+
+
+def _info_from_properties(custom_properties):
+    """A tpl_info built from the slot values an image recorded on import
+    (TexCIECustomProperties.set_from_source). The size is set afterwards by
+    _with_size and the id offset by build_tpl."""
+    cp = custom_properties
+    return struct.pack(
+        TPL_INFO_FORMAT, 0, 0, cp.pixel_format_type & 0xFFFFFFFF, 0,
+        cp.wrap_s & 0xFFFFFFFF, cp.wrap_t & 0xFFFFFFFF,
+        cp.min_filter & 0xFFFFFFFF, cp.mag_filter & 0xFFFFFFFF, cp.lod_bias,
+        cp.enable_lod & 0xFF, cp.min_lod & 0xFF, cp.max_lod & 0xFF, cp.is_compressed & 0xFF)
 
 
 def _with_size(info, width, height):
@@ -612,11 +681,15 @@ class TextureExport:
             imported = custom_properties.tpl_index >= 0 and custom_properties.pack_entry
             if imported and _image_was_edited(bl_image, custom_properties):
                 self._replace_pack_entry(bl_image, custom_properties)
-            # A slot with no .tpl recorded beside it is taken to be one of
-            # this model's: nothing says otherwise.
-            own = custom_properties.tpl_id in ("", self._tpl_id)
-            if custom_properties.tpl_index >= 0 and own:
-                self.slots[bl_image.name] = custom_properties.tpl_index
+            # One of this model's own textures if this model's .tpl is among
+            # the ones the image was imported under (#395: a shared image
+            # used to remember only the first). A slot with no .tpl recorded
+            # at all is taken to be this model's: nothing says otherwise.
+            own_slot = tpl_slot_for(custom_properties, self._tpl_id)
+            if own_slot is None and not custom_properties.tpl_id and custom_properties.tpl_index >= 0:
+                own_slot = custom_properties.tpl_index
+            if own_slot is not None:
+                self.slots[bl_image.name] = own_slot
             else:
                 pending.append((bl_material, field, bl_image, custom_properties))
 
@@ -630,8 +703,10 @@ class TextureExport:
         for _, _, bl_image in bindings:
             custom_properties = bl_image.albam_custom_properties.get_custom_properties_for_appid(
                 self.app_id)
+            names = set(_parse_tpl_slots(custom_properties.tpl_slots))
             if custom_properties.tpl_index >= 0 and custom_properties.tpl_id:
-                counts[custom_properties.tpl_id] += 1
+                names.add(custom_properties.tpl_id)
+            counts.update(names)
         return counts.most_common(1)[0][0] if counts else ""
 
     def _pack(self, pack_id):
@@ -741,14 +816,18 @@ class TextureExport:
                 template = slots[carried_slot]
             _, template_bytes = self._pack(template.pack_id)[template.texture_id]
 
+            info = template.info
             if custom_properties.pack_entry:
                 # Imported from another .tpl: the texture is already in a
                 # pack - rewritten there above if it was edited - and only
-                # needs a slot here.
+                # needs a slot here. Its slot info (format, wrap, filtering)
+                # is its own, which the image recorded on import - not the
+                # template's, which describes some other texture (#395).
                 name = custom_properties.pack_entry
                 pack_id = int(custom_properties.pack_id, 16)
                 texture_id = _texture_index(name)
                 data = self._replaced.get(name) or self._pack(pack_id)[texture_id][1]
+                info = _info_from_properties(custom_properties)
             else:
                 data, extension = _encode_like(bl_image, template_bytes)
                 pack_id, texture_id = target_pack, next_texture_id
@@ -758,7 +837,7 @@ class TextureExport:
                     data_bytes=data))
 
             width, height = _dds_size(data) if data[:4] == b"DDS " else _tga_size(data)
-            slots.append(TplSlot(_with_size(template.info, width, height), pack_id, texture_id))
+            slots.append(TplSlot(_with_size(info, width, height), pack_id, texture_id))
             self.slots[bl_image.name] = len(slots) - 1
 
         if len(slots) > TPL_MAX_SLOTS:

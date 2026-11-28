@@ -5,11 +5,12 @@ from mathutils import Vector
 import math
 import re
 import struct
+import warnings
 from ...registry import blender_registry
 from ...vfs import VirtualFile, VirtualFileData
 from ...lib.blender import material_uses_nodes
 from ...lib.misc import chunks
-from ...exceptions import AlbamCheckFailure
+from ...exceptions import AlbamCheckFailure, AlbamExportWarning
 from .structs.re4_uhd_bin import Re4UhdBin
 from .material import build_blender_materials
 from .textures import TextureExport
@@ -1837,6 +1838,9 @@ def export_bin(bl_obj):
             solution="Reduce the polygon count, or split the model across several meshes",
         )
 
+    if armature:
+        _warn_weight_map_budget(bl_obj.name, len(weight_table))
+
     dst_bin = Re4UhdBin()
     dst_bin.header = _serialize_header(dst_bin, bl_mesh_objs[0])
     dst_bin.bones = (
@@ -1856,6 +1860,7 @@ def export_bin(bl_obj):
     textures = _texture_export(bl_obj, bl_mesh_objs, [m for m, _ in groups], app_id)
     if textures.num_slots is not None:
         dst_bin.header.num_tpl = max(dst_bin.header.num_tpl, textures.num_slots)
+        _propagate_num_tpl(bl_mesh_objs[0], textures.num_slots, app_id)
     dst_bin.materials = [
         _serialize_material(dst_bin, bl_material, strip_lengths, app_id, textures.slots)
         for bl_material, strip_lengths in groups]
@@ -1883,6 +1888,60 @@ def export_bin(bl_obj):
 
     data_bytes = _layout_and_write(dst_bin, num_vertices)
     return [VirtualFileData(app_id, asset.relative_path, data_bytes=data_bytes)] + textures.vfiles
+
+
+# The most distinct weight maps (bone/weight combinations) a shipped model
+# carries: measured over all 2726 mesh .bin files of an install's
+# Em/*.udas.lfs archives, the maximum is exactly 255 and none exceed it. The
+# format can store more (num_weights2), but the unpatched game is reported
+# to crash past this; memory patches (re4_tweaks-era DLLs) lift it.
+SHIPPED_MAX_WEIGHT_MAPS = 255
+
+
+def _warn_weight_map_budget(name, count):
+    """Warn - not refuse - when a model needs more weight maps than any
+    shipped one: it may still be wanted by someone running a memory patch."""
+    if count <= SHIPPED_MAX_WEIGHT_MAPS:
+        return
+    warnings.warn(
+        f"{name} uses {count} distinct bone-weight combinations; no model the game "
+        f"ships uses more than {SHIPPED_MAX_WEIGHT_MAPS}, and the unpatched game is "
+        f"reported to crash past that. Reduce it (fewer influences per vertex, "
+        f"quantize weights, or split the mesh) unless you run a memory patch.",
+        AlbamExportWarning,
+    )
+
+
+def _propagate_num_tpl(bl_mesh_ob, num_slots, app_id):
+    """Raise the recorded slot count of every model sharing this one's .tpl.
+
+    A .tpl that gained slots is one file shared by all the models that
+    address it, and each of them states the count in its own header. Only
+    raising it on the model that added the texture left its siblings with the
+    old count, which can make choose_tpl pair them with the wrong .tpl on
+    re-import (#395). Siblings exported after this one now write the new
+    count; one exported before it in the same session needs exporting again,
+    which is what the returned names are for.
+    """
+    own = bl_mesh_ob.data.albam_custom_properties.get_custom_properties_for_appid(app_id)
+    tpl_id = own.tpl_id
+    own.num_tpl = max(own.num_tpl, num_slots)
+    raised = []
+    if not tpl_id:
+        return raised
+    for mesh in bpy.data.meshes:
+        if mesh == bl_mesh_ob.data or not getattr(mesh, "albam_custom_properties", None):
+            continue
+        try:
+            props = mesh.albam_custom_properties.get_custom_properties_for_appid(app_id)
+        except Exception:
+            continue
+        if getattr(props, "tpl_id", "") == tpl_id and props.num_tpl < num_slots:
+            props.num_tpl = num_slots
+            raised.append(mesh.name)
+    if raised:
+        print(f"[re4uhd] {tpl_id} now has {num_slots} slots; raised num_tpl on {raised}")
+    return raised
 
 
 def _serialize_header(dst_bin, bl_mesh_ob):
