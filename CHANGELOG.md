@@ -13,9 +13,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Import support for Devil May Cry 4 Special Edition, as its own app: it is a
   later engine generation than the 2008 game albam already reads under "dmc4"
   (mod 210 with the materials in a separate .mrl, textures 158/159, version 7
-  archives). Vertex format ids are translated per app now, so a game that
-  numbers the same vertex declarations differently imports correctly instead of
-  quietly dropping every mesh.
+  archives). A vertex format id is now read as what it is - the hash of the input
+  layout's shader object in the upper 20 bits, that layout's index in the game's
+  own list in the lower 12 - so the parser keys on the layout, an index that
+  drifts between games cannot land on the wrong one, and export writes the target
+  game's own index. Previously such a file imported as an armature with every
+  mesh quietly dropped.
 - Devil May Cry 4 Special Edition's own shader data, taken from the game's
   AppShaderPackage.mfx: its $Globals is a 43-member, 384-byte layout now described as
   cb_globals_dmc4se and exposed as material properties (the earlier games' layouts are

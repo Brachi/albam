@@ -2,7 +2,7 @@ from binascii import crc32
 from collections import namedtuple, OrderedDict
 from contextlib import contextmanager
 import ctypes
-from functools import reduce
+from functools import lru_cache, reduce
 from itertools import chain
 from io import BytesIO
 from struct import pack, unpack
@@ -44,6 +44,7 @@ from ...registry import blender_registry
 from ...vfs import VirtualFileData, VirtualFile
 from ...exceptions import AlbamCheckFailure, AlbamExportWarning
 from .bone import get_anim_retarget, get_mirror, set_anim_retarget, set_mirror
+from .defines import get_shader_objects
 from .material import (
     build_blender_materials,
     serialize_materials_data,
@@ -316,76 +317,100 @@ VERSIONS_USE_TRISTRIPS = {153, 156, 212}
 # num_indices * 2 rather than (num_indices * 2) - 2.
 VERSIONS_MOD_21 = {210, 211, 212}
 
-# A game can number the very same vertex declaration differently from the id
-# albam keys its tables on. Devil May Cry 4 Special Edition does: every 32-bit
-# format it writes is one higher than the rest of the 21x family - 0xA8FAB019
-# where RE6/REV2/UMVC3 write 0xA8FAB018, 0x0CB68016 where they write 0x0CB68015,
-# and so on for all 22 ids its retail data uses (verified over the whole
-# install: 6277 .mod, 144891 meshes). The layouts are unchanged - each mesh's
-# declared stride matches the base format's class byte for byte - so only the id
-# needs translating.
+# A vertex format id packs two things into 32 bits:
 #
-# Declaring that per app, instead of special-casing a format version, is what
-# keeps the next game honest: one that renumbers says so here and is translated,
-# one that does not is left alone, and a file whose ids nothing can decode now
-# fails loudly instead of importing as an armature with every mesh dropped
-# (mod-21.ksy's vertex switch has no else branch, so an unknown id parses to an
-# empty vertex list rather than an error).
+#     (hash of the input layout's shader object name << 12) | its index in the
+#     game's own mfx list
 #
-# Values mean "id in the file = id albam uses + offset". A game that renumbers
-# non-uniformly would need an explicit id -> id table here instead; none does.
-VERTEX_FORMAT_ID_OFFSETS = {
-    "dmc4se": 1,
-}
+# The hash names the declaration - IASkinTB4wt, IANonSkinB, IASkinBridge8wt - and
+# that is what decides the vertex fields albam decodes. The index is only a
+# position in a list, and it drifts: DMC4SE's list carries one input layout that
+# the games albam's ids were taken from did not, which moves every one of the 40
+# layouts albam knows exactly one index later - hence its files say 0xA8FAB019
+# where albam's tables say 0xA8FAB018. Keying on the hash means list order cannot
+# land on the wrong layout, whether a game shifts it by one or by fifty - and
+# mod-21.ksy switches on the hash for the same reason.
+VERTEX_FORMAT_INDEX_BITS = 12
+VERTEX_FORMAT_HASH_SHIFT = VERTEX_FORMAT_INDEX_BITS
+VERTEX_FORMAT_INDEX_MASK = (1 << VERTEX_FORMAT_INDEX_BITS) - 1
 
 # Formats mod-21.ksy parses that VERTEX_FORMATS_MAPPER deliberately omits: the
-# two shape-key ones are unimplemented. They do import, so the unknown-format
-# check below must not treat them as unknown.
+# two shape-key ones are unimplemented. They do import, so the lookup below has
+# to resolve them.
 VERTEX_FORMATS_IMPORT_ONLY = {0x4325a03e, 0x2f55c03d}
 
+# hash -> the id albam's tables are keyed on, built from those tables so the two
+# cannot disagree. The 0x0-0x5 export aliases share hash 0 and are skipped.
+VERTEX_FORMAT_HASH_TO_ID = {
+    vertex_format >> VERTEX_FORMAT_HASH_SHIFT: vertex_format
+    for vertex_format in (*VERTEX_FORMATS_MAPPER, *VERTEX_FORMATS_IMPORT_ONLY)
+    if vertex_format >> VERTEX_FORMAT_HASH_SHIFT
+}
 
-def _to_canonical_vertex_format(app_id, vertex_format):
+
+@lru_cache(maxsize=None)
+def _vertex_format_indices(app_id):
+    """hash -> the index `app_id`'s own mfx gives that input layout.
+
+    The per-game half of the id, straight out of defines/shader-objects.json
+    (written by scripts/dump_mfx.py). Empty for a game whose mfx albam has never
+    seen; its files then keep albam's index, which is what happened before the
+    per-game half was read at all.
+    """
+    indices = {}
+    for data in get_shader_objects().values():
+        index = data["apps"].get(app_id, {}).get("shader_object_index")
+        if index is not None:
+            indices[data["hash"]] = index
+    return indices
+
+
+def _to_canonical_vertex_format(vertex_format):
     """The id albam's tables are keyed on, from an id a file carries."""
-    return vertex_format - VERTEX_FORMAT_ID_OFFSETS.get(app_id, 0)
+    return VERTEX_FORMAT_HASH_TO_ID.get(vertex_format >> VERTEX_FORMAT_HASH_SHIFT)
 
 
 def _to_file_vertex_format(app_id, vertex_format):
-    """The id a file for `app_id` carries, from the id albam keys on."""
-    return vertex_format + VERTEX_FORMAT_ID_OFFSETS.get(app_id, 0)
+    """The id `app_id` reads, from the id albam keys on: same hash, its index."""
+    fmt_hash = vertex_format >> VERTEX_FORMAT_HASH_SHIFT
+    index = _vertex_format_indices(app_id).get(fmt_hash)
+    if index is None:
+        return vertex_format
+    return (fmt_hash << VERTEX_FORMAT_HASH_SHIFT) | (index & VERTEX_FORMAT_INDEX_MASK)
 
 
 def _canonicalize_vertex_formats(app_id, mod):
-    """Translate the file's vertex format numbering to albam's, once, per import.
+    """Key every mesh's vertex format on albam's id, once, per import.
 
     Must run before anything reads `mesh.vertices`: the kaitai instance computes
-    and caches that list on first access, so an untranslated id would cache an
-    empty one and the mesh would be skipped for the rest of the import.
+    and caches that list on first access, so an id the ksy switch cannot match
+    would cache an empty one and the mesh would be skipped for the rest of the
+    import.
 
-    Raises for a format nothing here can decode, naming the id as the file
-    carries it: a silently mesh-less model is how a wrong or not-yet-supported
-    app id used to look, and it is indistinguishable from a model that really
-    has no geometry.
+    Raises for a layout albam has no vertex class for, naming the id as the file
+    carries it: a silently mesh-less model is how a wrong app id or an
+    unimplemented layout used to look, and it is indistinguishable from a model
+    that really has no geometry.
     """
     if mod.header.version not in VERSIONS_MOD_21 or not mod.header.num_meshes:
         return
     unknown = set()
     for mesh in mod.meshes_data.meshes:
         file_vertex_format = mesh.vertex_format
-        mesh.vertex_format = _to_canonical_vertex_format(app_id, file_vertex_format)
-        vertex_format = mesh.vertex_format
-        if vertex_format in VERTEX_FORMATS_MAPPER:
+        canonical = _to_canonical_vertex_format(file_vertex_format)
+        if canonical is None:
+            unknown.add(file_vertex_format)
             continue
-        if vertex_format in VERTEX_FORMATS_IMPORT_ONLY:
-            continue
-        unknown.add(file_vertex_format)
+        mesh.vertex_format = canonical
     if unknown:
         listed = ", ".join(hex(v) for v in sorted(unknown))
         raise AlbamCheckFailure(
             "This model uses a vertex format albam doesn't know",
-            details=f"Unrecognised vertex format(s): {listed} (app '{app_id}')",
-            solution=("Double check that the correct App is selected: some games number "
-                      "the same vertex format differently (Devil May Cry 4 Special Edition "
-                      "numbers them one higher than Resident Evil 6, for example)")
+            details=(f"Unrecognised vertex format(s): {listed} (app '{app_id}'); the "
+                     "upper 20 bits are an input-layout hash albam has no vertex class "
+                     "for, the low 12 only its index in this game's list"),
+            solution=("Double check that the correct App is selected. If it is, this "
+                      "game ships an input layout albam has not implemented yet")
         )
 
 
@@ -3081,10 +3106,10 @@ VERTEX_FORMATS_LABELS = {
     0x667b1019: "SkinTBN1wt",
     0xa8fab018: "SkinTB1wt",
     0x2f55c03d: "SkinOTB_4WT_4M",  # shape keys are not implemented yet
-    0xa320c016: "Bridge8wt",
-    0xcb68015: "Bridge4wt",
-    0xdb7da014: "Bridge2wt",
-    0xb0983013: "Bridge1wt",
+    0xa320c016: "SkinBridge8wt",
+    0xcb68015: "SkinBridge4wt",
+    0xdb7da014: "SkinBridge2wt",
+    0xb0983013: "SkinBridge1wt",
 }
 
 vertex_format_enum_items = [
