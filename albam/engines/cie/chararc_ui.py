@@ -48,6 +48,74 @@ def _selected_export_files(context):
     return files
 
 
+def export_files_for_archive(context, archive):
+    """Every exported file belonging to `archive`, across all the exports in
+    the export list, the latest export of each file winning.
+
+    Each Export adds its own entry to the list, and only the selected one
+    used to be packaged: Ada's body split over pl16_000 and pl16_010 was
+    exported part by part, and the package got one part and the original
+    .tpl - the grown .tpl with the new textures' slots was in the other
+    entry. Files belong to the archive by name: its entries
+    ("pl16_000.bin", "pl16_001.tpl") and its character's texture packs'
+    ("01000016_033.dds"). Returns [vfile] in export order."""
+    import re
+    stem = archive.display_name.split(".")[0].lower()
+    _bio4, rel = chararc.bio4_relative(archive.absolute_path or "")
+    _char, target = chararc.catalog_lookup(rel or "")
+    packs = {os.path.basename(p).split(".")[0].lower() for p in (target or {}).get("packs", [])}
+    exported = context.scene.albam.exported
+    roots = {item.name for item in exported.file_list if item.is_root}
+    latest = {}
+    for item in exported.file_list:
+        if item.is_expandable or item.is_root:
+            continue
+        try:
+            parent = item.tree_node_ancestors[0].node_id
+        except IndexError:
+            continue
+        if parent not in roots:
+            continue
+        name = (item.relative_path or item.display_name).replace("\\", "/").rsplit("/", 1)[-1].lower()
+        prefix = name.split("_", 1)[0]
+        ours = prefix == stem or (prefix in packs if packs else bool(re.fullmatch(r"[0-9a-f]{8}", prefix)))
+        if ours:
+            latest[name] = item          # list order is export order: later replaces earlier
+    return list(latest.values())
+
+
+def drop_unused_new_textures(exported, game):
+    """Leave out textures added to a pack (numbered past the game's last
+    one) that no exported .tpl names: left in the export list by an earlier
+    attempt, they would ride along unused - or, numbered with a gap, make
+    the package impossible to apply."""
+    from .tpl_io import read_tpl
+    named = set()
+    for name, data in exported:
+        if name.lower().endswith(".tpl"):
+            named.update((slot.pack_id, slot.texture_id) for slot in read_tpl(data)[1])
+    counts = {}
+    kept = []
+    for name, data in exported:
+        base = name.replace("\\", "/").rsplit("/", 1)[-1]
+        head, _, rest = base.partition("_")
+        digits = rest.split(".", 1)[0]
+        if len(head) == 8 and digits.isdigit():
+            try:
+                pack_id = int(head, 16)
+            except ValueError:
+                kept.append((name, data))
+                continue
+            if pack_id not in counts:
+                sizes = [len(chararc.pack_info(game.payload(r))[1]) for r in game.pack_files(pack_id)]
+                counts[pack_id] = min(sizes) if sizes else None
+            n = counts[pack_id]
+            if n is not None and int(digits) >= n and (pack_id, int(digits)) not in named:
+                continue
+        kept.append((name, data))
+    return kept
+
+
 def _assembly_for(archive):
     from .assembly import ASSEMBLY_PROPERTY
     if archive is None:
@@ -74,6 +142,9 @@ def export_whole_character(assembly):
     visible_only = bool(getattr(bpy.context.scene.albam.export_settings, "export_visible", False))
     # Head / Body / Hands objects (simple view) are written back into the
     # game's parts first; parts they did not change stay as they are.
+    # One consistent pass over every part: start from the game's .tpl files.
+    from .textures import reset_export_session
+    reset_export_session()
     sync_assembly(assembly, visible_only=visible_only)
     # A part edited past the 65535-corner limit of a .bin gives the rest of
     # its geometry to the other parts of its group.
@@ -146,7 +217,7 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
         archive = _selected_archive(context)
         if not (archive and archive.app_id == APP_ID and archive.absolute_path):
             return False
-        return bool(_assembly_for(archive) or _selected_export_files(context))
+        return bool(_assembly_for(archive) or export_files_for_archive(context, archive))
 
     def invoke(self, context, event):  # pragma: no cover
         archive = _selected_archive(context)
@@ -220,7 +291,8 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
             exported, skipped = export_whole_character(assembly)
         else:
             exported = [(item.relative_path or item.display_name, item.get_bytes())
-                        for item in _selected_export_files(context)]
+                        for item in export_files_for_archive(context, archive)]
+            exported = drop_unused_new_textures(exported, game)
         if rel.lower().endswith(".evd"):
             if not target or not target.get("cutscenes"):
                 raise chararc.ArcError(f"{rel} is not a cutscene of a character the catalog knows")

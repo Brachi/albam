@@ -455,3 +455,59 @@ def test_a_new_mesh_attached_to_a_part_exports_with_it(
         assert not assembly.is_unedited(part)
     finally:
         _remove_assemblies()
+
+
+def _new_image_on(mesh, name, color):
+    """Bind a new solid-colour image to the diffuse slot of `mesh`'s first RE4 material."""
+    from albam.engines.cie.replace import _shader_group
+    mat = mesh.data.materials[0].copy()
+    mesh.data.materials[0] = mat
+    img = bpy.data.images.new(name, 64, 64, alpha=True)
+    img.pixels[:] = list(color) * (64 * 64)
+    tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    mat.node_tree.links.new(tex.outputs["Color"], _shader_group(mat).inputs["Diffuse BM"])
+    return img
+
+
+def test_parts_sharing_a_tpl_exported_one_at_a_time_keep_each_other_s_textures(
+        game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
+    """Ada's body over pl16_000 and pl16_010, both with new textures, exported
+    part by part: each export started from the game's .tpl, both used slot 7
+    and pack entry 33 on, and the second overwrote the first."""
+    from albam.engines.cie import textures
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    from albam.engines.cie.tpl_io import read_tpl
+    archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
+    root = _mount(local_app_id, archive_path)
+    try:
+        col, by_group = assembly.import_character(bpy.context, root)
+
+        def tpl_of(a):
+            m = assembly.asset_meshes(a)[0]
+            return m.data.albam_custom_properties.get_custom_properties_for_appid("re4uhd").tpl_id
+        parts = [a for a in by_group.get("body", []) if assembly.asset_meshes(a) and tpl_of(a)]
+        pair = next(((a, b) for i, a in enumerate(parts) for b in parts[i + 1:] if tpl_of(a) == tpl_of(b)), None)
+        if pair is None:
+            return   # no two body parts share a .tpl here
+        textures.reset_export_session()
+        export = blender_registry_export()
+        a, b = pair
+        _new_image_on(assembly.asset_meshes(a)[0], "albam-test-new-a", (1, 0, 0, 1))
+        _new_image_on(assembly.asset_meshes(b)[0], "albam-test-new-b", (0, 0, 1, 1))
+        first = {(v.relative_path or "").lower(): v.data_bytes for v in export(a)}
+        second = {(v.relative_path or "").lower(): v.data_bytes for v in export(b)}
+        tpl_name = tpl_of(a).lower()
+        slots_a = read_tpl(first[tpl_name])[1]
+        slots_b = read_tpl(second[tpl_name])[1]
+        assert len(slots_b) == len(slots_a) + 1, "the second export kept the first one's slot"
+        kept = [(s.pack_id, s.texture_id) for s in slots_b[:len(slots_a)]]
+        assert kept == [(s.pack_id, s.texture_id) for s in slots_a]
+        new_entries = [n for n in second if n.endswith((".dds", ".tga"))]
+        assert len(new_entries) == 2 and len(set(new_entries)) == 2, new_entries
+        bin_a = Re4UhdBin.from_bytes(next(d for n, d in first.items() if n.endswith(".bin")))
+        bin_a._read()
+        assert max(m.diffuse_map for m in bin_a.materials) == len(slots_a) - 1
+    finally:
+        textures.reset_export_session()
+        _remove_assemblies()

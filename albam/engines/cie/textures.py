@@ -28,6 +28,18 @@ _PACK_DIRECTORIES = []
 # textures resolvable for a model re-imported from an export root, which has
 # no path on disk to find the pack from.
 _PACK_CACHE = {}
+# What exports of this Blender session added to each .tpl and pack - see
+# TextureExport._add_slots. Keyed by archive, .tpl name and the game .tpl's
+# crc, so a re-import of a different file starts afresh.
+_EXPORT_SESSION = {}
+_EXPORT_PACK_NEXT = {}
+
+
+def reset_export_session():
+    """Forget what earlier exports added: the next export starts from the
+    game's .tpl again (a whole-character export does, writing every part)."""
+    _EXPORT_SESSION.clear()
+    _EXPORT_PACK_NEXT.clear()
 
 
 def _texture_pack_archive(pack_name, model_root):
@@ -832,7 +844,34 @@ class TextureExport:
         target_pack = Counter(slot.pack_id for slot in slots).most_common(1)[0][0]
         next_texture_id = self._entry_count_on_disk(target_pack)
 
+        # Parts sharing this .tpl are exported one at a time (Ada's body over
+        # pl16_000 and pl16_010), each starting from the game's .tpl: both put
+        # their new textures in slot 7 on, as pack entries 33 on, and the
+        # last export overwrote the other's. What earlier exports of this
+        # session added is carried on: their slots stay, numbering goes on
+        # after them, and an image already added keeps its slot.
+        root = self._tpl_vfile.root_vfile if self._tpl_vfile else None
+        root_key = getattr(root, "absolute_path", "") or ""
+        state = _EXPORT_SESSION.setdefault(
+            (root_key, self._tpl_id, _crc(build_tpl(magic, slots))),
+            {"slots": list(slots), "images": {}, "entries": {}})
+        slots = list(state["slots"])
+        pack_key = (root_key, target_pack)
+        next_texture_id = max(next_texture_id, _EXPORT_PACK_NEXT.get(pack_key, 0))
+
         for bl_material, field, bl_image, custom_properties in pending:
+            if bl_image.name in state["images"]:
+                index, entry = state["images"][bl_image.name]
+                self.slots[bl_image.name] = index
+                if entry:   # re-encoded: the image may have been repainted since
+                    template = slots[index]
+                    old = state["entries"][entry]
+                    if field == "bump_map":
+                        data, _ext = _encode_keeping_alpha(bl_image, old)
+                    else:
+                        data, _ext = _encode_like(bl_image, old)
+                    state["entries"][entry] = data
+                continue
             template = slots[0]
             carried_slot = carried.get((bl_material.name, field))
             if carried_slot is not None and carried_slot < original_count:
@@ -860,13 +899,14 @@ class TextureExport:
                     data, extension = _encode_like(bl_image, template_bytes)
                 pack_id, texture_id = target_pack, next_texture_id
                 next_texture_id += 1
-                self.vfiles.append(VirtualFileData(
-                    self.app_id, pack_entry_name(pack_id, texture_id, extension),
-                    data_bytes=data))
+                entry_name = pack_entry_name(pack_id, texture_id, extension)
+                state["entries"][entry_name] = data
 
             width, height = _dds_size(data) if data[:4] == b"DDS " else _tga_size(data)
             slots.append(TplSlot(_with_size(info, width, height), pack_id, texture_id))
             self.slots[bl_image.name] = len(slots) - 1
+            state["images"][bl_image.name] = (
+                len(slots) - 1, None if custom_properties.pack_entry else entry_name)
 
         if len(slots) > TPL_MAX_SLOTS:
             raise AlbamCheckFailure(
@@ -876,5 +916,11 @@ class TextureExport:
                 solution="Use fewer distinct new images",
             )
         self.num_slots = len(slots)
+        state["slots"] = slots
+        _EXPORT_PACK_NEXT[pack_key] = next_texture_id
+        # Every texture this session added to the pack, so this export alone
+        # carries everything its .tpl names.
+        for entry_name, data in state["entries"].items():
+            self.vfiles.append(VirtualFileData(self.app_id, entry_name, data_bytes=data))
         self.vfiles.append(VirtualFileData(
             self.app_id, self._tpl_id, data_bytes=build_tpl(magic, slots)))
