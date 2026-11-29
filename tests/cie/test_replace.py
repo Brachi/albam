@@ -146,6 +146,65 @@ def test_autoset_reports_re4_materials_new_textures_and_foreign_weights(made):
         bpy.data.node_groups.remove(group)
 
 
+def test_autoset_gives_a_normal_mapped_material_the_shine_leon_s_use(made):
+    """A copy of Leon's face material (no shine) with a normal map added: in
+    game the normal map barely showed - RE4 shows it through specular
+    highlights. Autoset copies the shine of a material with normal + shine."""
+    from albam.engines.cie.replace import autoset_message, autoset_re4
+    group = bpy.data.node_groups.new("RE4UHD shader", "ShaderNodeTree")
+    for name in ("Diffuse BM", "Normal NM"):
+        group.interface.new_socket(name, in_out="INPUT", socket_type="NodeSocketColor")
+
+    def re4_material(name, normal=None):
+        mat = bpy.data.materials.new(name)
+        mat.use_nodes = True
+        node = mat.node_tree.nodes.new("ShaderNodeGroup")
+        node.node_tree = group
+        if normal is not None:
+            tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
+            tex.image = normal
+            mat.node_tree.links.new(tex.outputs["Color"], node.inputs["Normal NM"])
+        return mat
+
+    jacket = re4_material("albam-test-jacket")
+    jp = jacket.albam_custom_properties.get_custom_properties_for_appid("re4uhd")
+    jp.material_flag, jp.bump_map, jp.generic_specular_map = 0x03, 4, 0
+    jp.intensity_specular_r = jp.intensity_specular_g = jp.intensity_specular_b = 20
+    jp.specular_scale = 45
+    nrm = bpy.data.images.new("albam-test-mask-normal.png", 4, 4)
+    mask = re4_material("albam-test-mask", normal=nrm)
+    plain = re4_material("albam-test-plain")          # no normal map: left alone
+    obj = _grid("albam-test-shine")
+    made.append(obj)
+    obj.data.materials.append(mask)
+    obj.data.materials.append(plain)
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    obj.select_set(True)
+    try:
+        # Other tests may leave Leon's real materials loaded; then the most
+        # common of them wins, which is what a user's scene has anyway.
+        donor = replace.specular_donor_values()
+        if not any(replace.is_re4_material(m) for m in bpy.data.materials if m not in (jacket, mask, plain)):
+            assert donor == (0, 20, 20, 20, 45)   # only the jacket to copy from
+        summary = autoset_re4(bpy.context)
+        mp = mask.albam_custom_properties.get_custom_properties_for_appid("re4uhd")
+        assert mp.material_flag & 0x02
+        assert tuple(getattr(mp, f) for f in replace.SPECULAR_FIELDS) == donor
+        pp = plain.albam_custom_properties.get_custom_properties_for_appid("re4uhd")
+        assert pp.generic_specular_map == 255 and pp.material_flag == 0
+        assert summary["shine_added"] == ["albam-test-mask"]
+        assert "Shine" in autoset_message(summary)
+        mp.intensity_specular_r = 99                   # the user's own value is kept on re-run
+        autoset_re4(bpy.context)
+        assert mp.intensity_specular_r == 99
+    finally:
+        for m in (jacket, mask, plain):
+            bpy.data.materials.remove(m)
+        bpy.data.images.remove(nrm)
+        bpy.data.node_groups.remove(group)
+
+
 # ----------------------------------------------------------- real character
 def _import(local_app_id, archive_path):
     vfs = bpy.context.scene.albam.vfs

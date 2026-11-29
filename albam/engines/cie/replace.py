@@ -638,6 +638,50 @@ def prepare_new_image(image, template_image, tpl_id):
     dst.source_crc = 0
 
 
+SPECULAR_FIELDS = ("generic_specular_map", "intensity_specular_r", "intensity_specular_g",
+                   "intensity_specular_b", "specular_scale")
+FLAG_BUMP, FLAG_GENERIC_SPECULAR = 0x01, 0x02
+# Leon's jacket (pl00_000), the most common normal + shine setting he has:
+# used when no imported material has one to copy.
+DEFAULT_SPECULAR = (0, 51, 51, 51, 50)
+
+
+def _material_props(mat):
+    return mat.albam_custom_properties.get_custom_properties_for_appid(APP_ID)
+
+
+def specular_donor_values():
+    """The shine (generic specular map, intensity, tiling) materials with a
+    normal map use in the imported game models: the most common setting
+    among RE4 materials that bind both. In RE4 a normal map shows almost only
+    through specular highlights, so a normal map without shine is invisible."""
+    from collections import Counter
+    seen = Counter()
+    for mat in bpy.data.materials:
+        if not is_re4_material(mat):
+            continue
+        props = _material_props(mat)
+        both = FLAG_BUMP | FLAG_GENERIC_SPECULAR
+        if props.material_flag & both == both and props.generic_specular_map != 255 \
+                and props.bump_map != 255:
+            seen[tuple(getattr(props, f) for f in SPECULAR_FIELDS)] += 1
+    return seen.most_common(1)[0][0] if seen else DEFAULT_SPECULAR
+
+
+def give_normal_mapped_shine(mat, values):
+    """Give `mat` the shine `values` if it binds a normal map but has none;
+    True if it did. A material that already shines keeps its own."""
+    if _slot_image(mat, "Normal NM") is None:
+        return False
+    props = _material_props(mat)
+    if props.generic_specular_map != 255:
+        return False
+    for field, value in zip(SPECULAR_FIELDS, values):
+        setattr(props, field, value)
+    props.material_flag |= FLAG_GENERIC_SPECULAR
+    return True
+
+
 def autoset_re4(context):
     """The RE4 UHD behaviour of "Autoset texture params": get the selected
     meshes ready to export and say what was done.
@@ -651,7 +695,10 @@ def autoset_re4(context):
     - a mesh parented to an imported model but missing its RE4 header values
       (vertex scale, .tpl) gets them from that model's own mesh;
     - weights that name no RE4 bone are reported: the game reads bones by
-      number, and such a vertex would be pinned to bone 0.
+      number, and such a vertex would be pinned to bone 0;
+    - a material with a normal map but no shine gets the shine Leon's own
+      normal-mapped materials use (specular_donor_values): without it the
+      normal map barely shows in game.
     Returns a summary dict.
     """
     from .assembly import GROUP_OBJECT_PROPERTY, copy_part_properties
@@ -660,7 +707,8 @@ def autoset_re4(context):
         objs = {c for o in context.selected_objects for c in o.children_recursive if c.type == "MESH"}
     fallback = next((m for m in bpy.data.materials if is_re4_material(m)), None)
     summary = {"meshes": len(objs), "converted": 0, "already_re4": 0, "new_textures": set(),
-               "header_filled": [], "foreign_weights": {}, "unweighted": {}}
+               "header_filled": [], "foreign_weights": {}, "unweighted": {}, "shine_added": set()}
+    shine = specular_donor_values()
     for obj in objs:
         asset = None if obj.get(GROUP_OBJECT_PROPERTY) else _re4_asset_of(obj)
         siblings = [m for m in (asset_meshes(asset) if asset else []) if m is not obj]
@@ -692,6 +740,9 @@ def autoset_re4(context):
                                        .get_custom_properties_for_appid(APP_ID).pack_entry), None)
                 prepare_new_image(image, template_image, props.tpl_id)
                 summary["new_textures"].add(image.name)
+            if slot.material is not None and is_re4_material(slot.material) and \
+                    give_normal_mapped_shine(slot.material, shine):
+                summary["shine_added"].add(slot.material.name)
 
         names = {g.index: g.name for g in obj.vertex_groups}
         foreign = {names[g.group] for v in obj.data.vertices for g in v.groups
@@ -703,6 +754,7 @@ def autoset_re4(context):
         if unweighted and not obj.get(GROUP_OBJECT_PROPERTY):
             summary["unweighted"][obj.name] = unweighted
     summary["new_textures"] = sorted(summary["new_textures"])
+    summary["shine_added"] = sorted(summary["shine_added"])
     return summary
 
 
@@ -712,6 +764,9 @@ def autoset_message(summary):
              f"Materials: {summary['already_re4']} already RE4, {summary['converted']} converted.",
              f"New textures (added to the character's pack on export): {len(summary['new_textures'])}"
              + (f" - {', '.join(summary['new_textures'][:4])}" if summary["new_textures"] else "")]
+    if summary.get("shine_added"):
+        lines.append(f"Shine (specular) added so the normal map shows in game: "
+                     f"{', '.join(summary['shine_added'][:4])}")
     if summary["header_filled"]:
         lines.append(f"RE4 mesh properties filled in on: {', '.join(summary['header_filled'])}")
     for name, groups in summary["foreign_weights"].items():
