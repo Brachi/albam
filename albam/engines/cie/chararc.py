@@ -716,7 +716,7 @@ def _check_meshes(outputs, game):
     table came out empty (Leon's first replaced body crashed on a shrunk
     one; an export of Ada's body wrote none at all), or one whose materials
     address more texture slots than any .tpl of its archive has - the slot
-    count (num_tpl) is how a part and its .tpl are paired."""
+    count a part states (num_tpl) is not checked: the game does not read it."""
     from .tpl_io import read_tpl
     from .structs.re4_uhd_bin import Re4UhdBin
     for rel, payload in outputs.items():
@@ -759,11 +759,10 @@ def _check_meshes(outputs, game):
                 raise ArcError(
                     f"{name} uses texture slot {max(used)}, but the largest .tpl of the archive has "
                     f"{max(tpl_sizes)} slots: it would crash the game.")
-            num_tpl = getattr(b.header, "num_tpl", None)
-            if num_tpl and tpl_sizes and num_tpl not in tpl_sizes and num_tpl != getattr(o.header, "num_tpl", None):
-                raise ArcError(
-                    f"{name} says it uses a .tpl of {num_tpl} slots, and the archive has none that "
-                    f"size: its textures would not be found in game.")
+            # num_tpl (the slot count a part states) is not checked: only
+            # albam's import reads it, to pair a part with its .tpl. The game
+            # does not - Leon's face ran stating 3 slots of a .tpl grown to 5,
+            # and parts exported one at a time state the count as it was then.
 
 
 def _check_tpl_slots(outputs, game):
