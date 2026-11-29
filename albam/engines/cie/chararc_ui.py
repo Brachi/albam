@@ -333,11 +333,13 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
                                       compress=self.compress_fmm)
                 message += f"; Fluffy mod: {fmm_dir}"
                 for rel_heavy, size in chararc.heavy_models(baked.outputs):
-                    warning = (f"WARNING: {rel_heavy} is {size:.1f} MB - the largest player model the "
-                               f"game ships is {chararc.LARGEST_SHIPPED_MODEL_MB} MB, and the unpatched "
-                               f"game crashes loading a much heavier one (modders report about 20k "
-                               f"triangles per character without a memory patch). Reduce the polygon "
-                               f"count (Decimate) unless you use a memory patch")
+                    budget = chararc.geometry_budget(rel_heavy, baked.outputs[rel_heavy], game)
+                    keep = (f" - keep about {budget[0] * 100:.0f}% of the edited parts' geometry "
+                            f"(Decimate)" if budget else "")
+                    warning = (f"WARNING: {rel_heavy} is {size:.2f} MB; models up to "
+                               f"{chararc.TESTED_SAFE_MODEL_MB} MB loaded in game and "
+                               f"{chararc.CRASHED_MODEL_MB} MB crashed on load{keep}. "
+                               f"Memory patches made by modders raise the limit")
                     print(f"[re4uhd] {warning}")
                     message += "; " + warning
             else:

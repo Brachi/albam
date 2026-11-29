@@ -711,25 +711,45 @@ def bake(arcs, game, check_base=True):
     return report
 
 
-# The heaviest player model archive the game ships (Em/pl0b.udas, Ada in The
-# Mercenaries), decompressed. Ada's Separate Ways model replaced with a
-# ~94k-corner body came to 5.0 MB and the game crashed on load: the engine
-# keeps a fixed memory budget per character (modders report about 20k
-# triangles without a memory patch, 40-55k with one).
+# What a character's model archive (decompressed) may weigh. Measured in game
+# on Ada's Separate Ways model (pl16) with a new body, decimated to three
+# sizes: 2.04 MB loaded, 2.58 MB and 3.19 MB crashed on load, 5.02 MB too.
+# The heaviest the game ships is 1.90 MB (pl0b). The engine keeps a fixed
+# memory budget per character; modders report memory patches that raise it.
 LARGEST_SHIPPED_MODEL_MB = 1.9
-HEAVY_MODEL_MARGIN_MB = 0.3
+TESTED_SAFE_MODEL_MB = 2.04
+CRASHED_MODEL_MB = 2.58
 
 
 def heavy_models(outputs):
-    """[(rel, MB)] for model archives in `outputs` well over the heaviest
-    the game ships - a warning, not a refusal: memory patches exist."""
+    """[(rel, MB)] for model archives in `outputs` heavier than the
+    heaviest measured to load - a warning, not a refusal: memory patches
+    exist."""
     heavy = []
     for rel, payload in outputs.items():
         if rel.lower().startswith("em/") and rel.lower().endswith(".udas"):
             size = len(payload) / (1024 * 1024)
-            if size > LARGEST_SHIPPED_MODEL_MB + HEAVY_MODEL_MARGIN_MB:
+            if size > TESTED_SAFE_MODEL_MB + 0.05:
                 heavy.append((rel, size))
     return heavy
+
+
+def geometry_budget(rel, payload, game):
+    """How much of the edited parts' geometry to keep for `payload` (an
+    edited model archive) to weigh what loaded in game: (fraction kept of
+    the edited parts' bytes, MB those parts take now). None when it fits
+    or nothing was edited."""
+    size = len(payload) / (1024 * 1024)
+    if size <= TESTED_SAFE_MODEL_MB:
+        return None
+    original = udas_entries(game.payload(rel))
+    edited = sum(len(d) for i, (e, d) in enumerate(udas_entries(payload))
+                 if i >= len(original) or original[i][1] != d)
+    if not edited:
+        return None
+    edited_mb = edited / (1024 * 1024)
+    room = TESTED_SAFE_MODEL_MB - (size - edited_mb)
+    return max(room, 0.0) / edited_mb, edited_mb
 
 
 def _check_meshes(outputs, game):
