@@ -348,6 +348,93 @@ def test_parts_the_catalog_knows_import_with_its_tpl(
         _remove_assemblies()
 
 
+def _islands_mesh(name, n_islands, side):
+    """n separate side x side grids with UVs, as one mesh object."""
+    verts, faces, uvs = [], [], []
+    for k in range(n_islands):
+        base = len(verts)
+        for y in range(side):
+            for x in range(side):
+                verts.append((x * 0.001, y * 0.001, k * 0.01))
+        for y in range(side - 1):
+            for x in range(side - 1):
+                a = base + y * side + x
+                faces.append((a, a + 1, a + side + 1, a + side))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    layer = me.uv_layers.new(name="uv")
+    for loop in me.loops:
+        co = me.vertices[loop.vertex_index].co
+        layer.data[loop.index].uv = (co.x * 10 % 1, co.y * 10 % 1)
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def test_the_corner_estimate_tracks_the_exporter(
+        game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
+    root = _mount(local_app_id, archive_path)
+    try:
+        col, _ = assembly.import_character(bpy.context, root)
+        export = blender_registry_export()
+        for asset in assembly.assembly_assets(col)[:6]:
+            meshes = assembly.asset_meshes(asset)
+            if len(meshes) != 1:
+                continue
+            data = next(v for v in export(asset) if (v.relative_path or "").endswith(".bin"))
+            b = Re4UhdBin.from_bytes(data.data_bytes)
+            b._read()
+            written = len(b.vertex_positions)
+            estimate = assembly.estimate_corners(meshes[0].data)
+            assert estimate == written, (asset.name, written, estimate)
+    finally:
+        _remove_assemblies()
+
+
+def blender_registry_export():
+    from albam.registry import blender_registry
+    return blender_registry.export_registry[("re4uhd", "bin")]
+
+
+@pytest.mark.parametrize("islands,side", [(18, 60), (1, 200)], ids=["many-islands", "one-connected-mesh"])
+def test_a_part_edited_past_the_corner_limit_spills_into_its_group(
+        game_root, local_app_id, local_archive_path_hash, _clean_scene, islands, side):  # noqa: F811
+    """Ada's body replaced with a 97857-corner model: one .bin counts
+    corners in 16 bits, but the body group's other parts can take the rest.
+    A model that is one connected mesh is cut into patches that fit."""
+    from albam.engines.cie.chararc_ui import export_whole_character
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
+    if chararc.bio4_relative(archive_path)[0] is None:
+        skip_missing("this dataset's archive is not inside a BIO4 folder")
+    root = _mount(local_app_id, archive_path)
+    try:
+        col, by_group = assembly.import_character(bpy.context, root)
+        body = [a for a in by_group.get("body", []) if assembly.asset_meshes(a)]
+        if len(body) < 2:
+            return   # nowhere to spill to in this archive
+        main = assembly.asset_meshes(body[0])[0]
+        extra = _islands_mesh("albam-test-heavy", islands, side)   # > 64000 corners on top
+        extra.vertex_groups.new(name="0").add(range(len(extra.data.vertices)), 1.0, "REPLACE")
+        extra.data.materials.append(main.data.materials[0])
+        with bpy.context.temp_override(active_object=main, object=main, selected_objects=[main, extra],
+                                       selected_editable_objects=[main, extra]):
+            bpy.ops.object.join()
+        assert assembly.estimate_corners(main.data) > assembly.MAX_PART_CORNERS
+        files, _skipped = export_whole_character(col)
+        bins = {n: d for n, d in files if n.lower().endswith(".bin")}
+        assert len(bins) >= 2, "the extra geometry went into another body part"
+        for name, data in bins.items():
+            b = Re4UhdBin.from_bytes(data)
+            b._read()
+            assert len(b.vertex_positions) <= 0xFFFF, name
+        assert json.loads(col.get("cie.last_spill"))
+    finally:
+        _remove_assemblies()
+
+
 def test_a_new_mesh_attached_to_a_part_exports_with_it(
         game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
     archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]

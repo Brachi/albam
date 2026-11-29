@@ -58,12 +58,16 @@ def _assembly_for(archive):
     return None
 
 
+SPILL_PROPERTY = "cie.last_spill"
+
+
 def export_whole_character(assembly):
     """[(name, bytes)] for every part of an assembly, leaving out the .bin of
     parts not edited since import (textures they changed are kept). Exported
     twice if growing a shared .tpl raised num_tpl on parts already written."""
+    import json
     from .assembly import (assembly_assets, asset_meshes, is_unedited, parts_behind_group_objects,
-                           sync_assembly)
+                           spill_oversized_parts, sync_assembly)
     from .replace import temporarily_hidden
     # "Export only visible meshes" (the shared export option): anything
     # hidden in the viewport is hidden in game.
@@ -71,6 +75,12 @@ def export_whole_character(assembly):
     # Head / Body / Hands objects (simple view) are written back into the
     # game's parts first; parts they did not change stay as they are.
     sync_assembly(assembly, visible_only=visible_only)
+    # A part edited past the 65535-corner limit of a .bin gives the rest of
+    # its geometry to the other parts of its group.
+    spilled = spill_oversized_parts(assembly)
+    for src, dst, corners in spilled:
+        print(f"[re4uhd] {src}: {corners} face corners moved to {dst} (one .bin holds {0xFFFF})")
+    assembly[SPILL_PROPERTY] = json.dumps(spilled)
     behind = parts_behind_group_objects(assembly)
     export_function = blender_registry.export_registry[(APP_ID, "bin")]
     assets = assembly_assets(assembly)
@@ -237,6 +247,10 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
                    f"{len(data) // 1024} KB")
         if skipped:
             message += f", {len(skipped)} unedited parts left out"
+        if assembly is not None:
+            import json
+            for src, dst, corners in json.loads(assembly.get(SPILL_PROPERTY, "[]")):
+                message += f"; {src} was over the 65535 limit: {corners} corners moved to {dst}"
         if self.make_fmm:
             fmm_dir = chararc.fmm_mod_dir(path, meta["name"])
             screenshot = bpy.path.abspath(self.screenshot) if self.screenshot else None

@@ -464,6 +464,92 @@ def _islands(me, face_indices):
     return islands
 
 
+def estimate_corners(me, faces=None):
+    """The face corners the exporter will write for `faces` of mesh `me`
+    (all of them by default), counted the way it builds them: triangles per
+    material, a corner per distinct vertex + UV + normal, laid out by the
+    same triangle-strip builder (mesh._strips_from_triangles) - a corner is
+    shared only along a strip, so the count tracks the triangle count, not
+    the vertex count (a grid needs about two per vertex). Normals are merged
+    with the exporter's own clustering (mesh._normal_clusters); weights are
+    per vertex, so they never split a corner the vertex key does not.
+    Islands share no vertices, so their counts add up."""
+    from .mesh import _normal_clusters, _strips_from_triangles
+    uv = me.uv_layers.active.data if me.uv_layers.active else None
+    clusters = _normal_clusters(me)
+    loops = me.loops
+    polys = me.polygons if faces is None else [me.polygons[f] for f in faces]
+    ids = {}
+    by_material = {}
+
+    def corner(li):
+        u = uv[li].uv if uv is not None else (0.0, 0.0)
+        key = (loops[li].vertex_index, clusters[li], u[0], u[1])
+        return ids.setdefault(key, len(ids))
+
+    for p in polys:
+        li = list(p.loop_indices)
+        tris = by_material.setdefault(p.material_index, [])
+        for i in range(1, len(li) - 1):
+            tris.append((corner(li[0]), corner(li[i]), corner(li[i + 1])))
+    return sum(len(strip) for tris in by_material.values() for strip in _strips_from_triangles(tris))
+
+
+SPLIT_TARGET_CORNERS = 60000
+
+
+def _fitting_islands(me, face_indices):
+    """[(faces, corners)] for the islands of `face_indices`, an island too
+    big for one part (a whole new body is often a single connected mesh)
+    cut into chunks of neighbouring faces that each fit. A cut duplicates
+    the vertices along it, at the same place with the same normals, so it
+    does not show."""
+    out = []
+    for isl in _islands(me, face_indices):
+        c = estimate_corners(me, isl)
+        if c <= MAX_PART_CORNERS:
+            out.append((isl, c))
+            continue
+        order = _faces_in_walk_order(me, isl)
+        n = -(-c // SPLIT_TARGET_CORNERS)
+        while True:
+            size = -(-len(order) // n)
+            chunks = [order[k:k + size] for k in range(0, len(order), size)]
+            counted = [(ch, estimate_corners(me, ch)) for ch in chunks]
+            if all(cc <= MAX_PART_CORNERS for _ch, cc in counted):
+                out.extend(counted)
+                break
+            n += 1
+    return out
+
+
+def _faces_in_walk_order(me, faces):
+    """`faces` ordered by a breadth-first walk over shared vertices, so a run
+    of them is a compact patch of surface."""
+    faces = list(faces)
+    pool = set(faces)
+    by_vert = {}
+    for fi in faces:
+        for vi in me.polygons[fi].vertices:
+            by_vert.setdefault(vi, []).append(fi)
+    order, seen = [], set()
+    from collections import deque
+    for start in faces:
+        if start in seen:
+            continue
+        queue = deque([start])
+        seen.add(start)
+        while queue:
+            fi = queue.popleft()
+            order.append(fi)
+            for vi in me.polygons[fi].vertices:
+                for nb in by_vert[vi]:
+                    if nb in pool and nb not in seen:
+                        seen.add(nb)
+                        queue.append(nb)
+    return order
+
+
 def _partition(gobj, n_parts):
     """{part index: [face index]} from the face attribute (new faces, which
     carry 0 or nothing, go to the group's main part, index 0), with any part
@@ -477,29 +563,151 @@ def _partition(gobj, n_parts):
     for fi, v in enumerate(values):
         parts[v if 0 <= v < n_parts else 0].append(fi)
 
-    def corners(face_list):
-        return sum(me.polygons[f].loop_total for f in face_list)
-
+    # Islands share no vertices, so corner counts add up: kept per part and
+    # updated as islands move, rather than recounted for every island.
+    totals = {i: estimate_corners(me, parts[i]) if parts[i] else 0 for i in range(n_parts)}
     for i in range(n_parts):
-        if corners(parts[i]) <= MAX_PART_CORNERS:
+        if totals[i] <= MAX_PART_CORNERS:
             continue
-        islands = sorted(_islands(me, parts[i]), key=lambda isl: -corners(isl))
+        islands = sorted(_fitting_islands(me, parts[i]), key=lambda ic: -ic[1])
         keep, spill = [], []
         total = 0
-        for isl in islands:
-            c = corners(isl)
-            (keep if total + c <= MAX_PART_CORNERS else spill).append(isl)
-            total += c if total + c <= MAX_PART_CORNERS else 0
+        for isl, c in islands:
+            if total + c <= MAX_PART_CORNERS:
+                keep.append(isl)
+                total += c
+            else:
+                spill.append((isl, c))
         parts[i] = [f for isl in keep for f in isl]
-        for isl in spill:
-            c = corners(isl)
-            target = next((j for j in range(n_parts) if j != i and corners(parts[j]) + c <= MAX_PART_CORNERS),
-                          None)
+        totals[i] = total
+        for isl, c in spill:
+            target = next((j for j in range(n_parts) if j != i and totals[j] + c <= MAX_PART_CORNERS), None)
             if target is None:
                 raise ValueError(f"{gobj.name} has more geometry than its {n_parts} game parts can hold "
                                  f"({MAX_PART_CORNERS} face corners each) - reduce the polygon count")
             parts[target].extend(isl)
+            totals[target] += c
     return parts
+
+
+def spill_oversized_parts(assembly):
+    """Split parts edited past the format's corner limit across the other
+    parts of their group, whole islands at a time - what the Simple view
+    does for its group objects, for a part replaced or edited directly.
+
+    The model replaced into Ada's body part (pl16_000) had 97857 corners; a
+    .bin counts them in 16 bits, but the body group has a second part (010)
+    the game draws with it. Islands go to hidden parts of the group first
+    (a part "Replace whole group" emptied), then to those with the most
+    room. The exporter writes every bone the moved faces are weighted to,
+    so the receiving part's own bone table does not limit them.
+    Returns [(from part, to part, corners)]."""
+    import bmesh
+    from .replace import HIDDEN_PROPERTY
+    behind = parts_behind_group_objects(assembly)
+    alternates = _alt_collection_objects(assembly)
+    assets = [a for a in assembly_assets(assembly) if a not in alternates and asset_meshes(a)]
+    moved = []
+    for asset in assets:
+        if asset.name in behind or asset.get(HIDDEN_PROPERTY):
+            continue
+        meshes = asset_meshes(asset)
+        counts = {m.name: estimate_corners(m.data) for m in meshes}
+        if sum(counts.values()) <= MAX_PART_CORNERS:
+            continue
+        src = max(meshes, key=lambda m: counts[m.name])
+        me = src.data
+        room = MAX_PART_CORNERS - (sum(counts.values()) - counts[src.name])
+        islands = sorted(_fitting_islands(me, range(len(me.polygons))), key=lambda ic: -ic[1])
+        keep_total, spill = 0, []
+        for isl, c in islands:
+            if keep_total + c <= room:
+                keep_total += c
+            else:
+                spill.append((isl, c))
+        siblings = [a for a in assets if a is not asset and a.name not in behind
+                    and a.get(GROUP_PROPERTY) == asset.get(GROUP_PROPERTY)]
+
+        def free(a):
+            if a.get(HIDDEN_PROPERTY):
+                return MAX_PART_CORNERS
+            return MAX_PART_CORNERS - sum(estimate_corners(m.data) for m in asset_meshes(a))
+        plan = {}
+        space = {a.name: free(a) for a in siblings}
+        order = sorted(siblings, key=lambda a: (not a.get(HIDDEN_PROPERTY), -space[a.name]))
+        for isl, c in spill:
+            target = next((a for a in order if space[a.name] >= c), None)
+            if target is None:
+                total = sum(counts.values())
+                raise ValueError(
+                    f"{asset.name} has {total} face corners; a part holds {MAX_PART_CORNERS}, and the "
+                    f"other parts of its group ({', '.join(a.name for a in siblings) or 'none'}) have no "
+                    f"room left for the rest - reduce the polygon count")
+            space[target.name] -= c
+            entry = plan.setdefault(target.name, [target, [], 0])
+            entry[1].extend(isl)
+            entry[2] += c
+        # Every target's faces are cut against the source as it is now, so
+        # indices must not shift between cuts: move all at once, per target,
+        # from a source that still has them all.
+        all_moved = {f for _t, faces, _c in plan.values() for f in faces}
+        pieces = []
+        for target, faces, c in plan.values():
+            pieces.append((_cut_piece(src, set(faces), bmesh), target))
+            moved.append((asset.name, target.name, c))
+        _delete_faces(src, all_moved, bmesh)
+        for piece, target in pieces:
+            _add_piece_to_part(piece, target)
+    return moved
+
+
+def _delete_faces(obj, faces, bmesh, keep_instead=False):
+    """Delete `faces` (or every other face) of mesh object `obj`, and the
+    vertices left with no face."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.faces.ensure_lookup_table()
+    doomed = [f for f in bm.faces if (f.index in faces) != keep_instead]
+    bmesh.ops.delete(bm, geom=doomed, context="FACES")
+    loose = [v for v in bm.verts if not v.link_faces]
+    bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+def _cut_piece(src, faces, bmesh):
+    """A copy of mesh object `src` holding only `faces`."""
+    piece = src.copy()
+    piece.data = src.data.copy()
+    for col in src.users_collection:
+        col.objects.link(piece)
+    _delete_faces(piece, faces, bmesh, keep_instead=True)
+    return piece
+
+
+def _add_piece_to_part(piece, target):
+    """Make mesh object `piece` part of `target`'s mesh, weights and
+    materials kept."""
+    from .replace import HIDDEN_PROPERTY
+    receiver = asset_meshes(target)[0]
+    if target.get(HIDDEN_PROPERTY):
+        # Only the invisible placeholder triangle lives there: the piece
+        # becomes the part's whole mesh.
+        old = receiver.data
+        copy_part_properties_data(old, piece.data)
+        receiver.data = piece.data
+        receiver.vertex_groups.clear()
+        for g in piece.vertex_groups:
+            receiver.vertex_groups.new(name=g.name)
+        receiver.hide_set(False)
+        del target[HIDDEN_PROPERTY]
+        bpy.data.objects.remove(piece)
+        return
+    # join keeps world positions; both pieces already follow the same armature.
+    with bpy.context.temp_override(active_object=receiver, object=receiver,
+                                   selected_objects=[receiver, piece],
+                                   selected_editable_objects=[receiver, piece]):
+        bpy.ops.object.join()
 
 
 def sync_group(gobj, as_empty=False):

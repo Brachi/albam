@@ -1885,7 +1885,10 @@ def export_bin(bl_obj):
             details=f"The limit is {MAX_VERTICES}. Corners are shared along a triangle "
                     f"strip but never across a UV seam or a shading split, so a mesh "
                     f"needs somewhere between one and three per triangle.",
-            solution="Reduce the polygon count, or split the model across several meshes",
+            solution="For a character imported whole, use Export Character ARC instead of Export: "
+                     "it moves the extra geometry into the other parts of the same group (a body "
+                     "has several). Otherwise reduce the polygon count, or split the model across "
+                     "several parts",
         )
 
     if armature:
