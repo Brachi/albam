@@ -234,3 +234,45 @@ def test_a_new_mesh_named_ahead_of_the_original_keeps_the_part_s_bones(character
     o._read()
     assert len(b.bones) == len(orig.get("cie.bone_ids")), "the part kept its whole bone table"
     assert len(b.vertex_positions) <= 8, "only the new quad: the hidden original was left out"
+
+
+def test_a_mesh_carrying_another_part_s_record_does_not_change_the_skeleton(character):
+    """Ada's model, built from a copy of pl16_000, went into pl16_010: the
+    exporter took its (pl16_000) record and re-parented pl16_010's repeated
+    root bone - the game crashed."""
+    from collections import Counter
+    from albam.engines.cie.chararc_ui import export_whole_character
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    col, gobjs = character
+    body = next((g for g in gobjs if g[assembly.GROUP_OBJECT_PROPERTY] == "body"), None)
+    parts = assembly.group_object_parts(body) if body else []
+    if len(parts) < 2:
+        return
+    donor, target = assembly.asset_meshes(parts[0])[0], parts[1]
+    orig = assembly.asset_meshes(target)[0]
+    want = Counter(zip(orig["cie.bone_ids"], orig["cie.bone_parents"]))
+    me = bpy.data.meshes.new("ASkin")
+    me.from_pydata([(0, 0, 0), (0.1, 0, 0), (0, 0.1, 0)], [], [(0, 1, 2)])
+    me.uv_layers.new(name="uv")
+    me.materials.append(orig.data.materials[0])
+    skin = bpy.data.objects.new("ASkin", me)
+    for c in orig.users_collection:
+        c.objects.link(skin)
+    skin.parent = orig.parent
+    for key in donor.keys():
+        if key.startswith("cie."):
+            skin[key] = donor[key]                                  # the other part's record
+    skin.vertex_groups.new(name="0").add([0, 1, 2], 1.0, "REPLACE")
+    body.hide_set(True)
+    orig.hide_set(True)
+    settings = bpy.context.scene.albam.export_settings
+    before = getattr(settings, "export_visible", False)
+    settings.export_visible = True
+    try:
+        files, _ = export_whole_character(col)
+    finally:
+        settings.export_visible = before
+    b = Re4UhdBin.from_bytes(dict(files)[os.path.basename(target.albam_asset.relative_path)])
+    b._read()
+    have = Counter((bn.bone_id, bn.parent) for bn in b.bones)
+    assert all(have[k] >= n for k, n in want.items()), "the part's own skeleton was kept"

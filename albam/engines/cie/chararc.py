@@ -741,6 +741,18 @@ def _check_meshes(outputs, game):
                     f"{name} was exported with no bones (the game's had {len(o.bones)}): it would "
                     f"crash the game. The new mesh is probably not weighted to the character's "
                     f"armature - use Replace with selection, or Transfer skinweights, then export again.")
+            # Every (bone id, parent) entry of the game's table must still be
+            # there: Ada's pl16_010 lists bone 9 twice, once as a root, and an
+            # export that took another part's record re-parented it - a crash.
+            from collections import Counter
+            have = Counter((bn.bone_id, bn.parent) for bn in b.bones)
+            for (bone_id, parent), n in Counter((bn.bone_id, bn.parent) for bn in o.bones).items():
+                if have[(bone_id, parent)] < n:
+                    raise ArcError(
+                        f"{name}: its bone table no longer has bone {bone_id} with parent "
+                        f"{parent} as the game's does - the skeleton would break and crash the game. "
+                        f"A mesh in the part probably carries another part's record; export again "
+                        f"with albam 0.5.0+re4uhd.23 or later.")
             used = [s for m in b.materials for s in (m.diffuse_map, m.bump_map, m.opacity_map,
                                                        m.custom_specular_map) if s != 255]
             if used and tpl_sizes and max(used) >= max(tpl_sizes):

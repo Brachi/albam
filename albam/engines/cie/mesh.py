@@ -1847,7 +1847,7 @@ def export_room_model(bl_mesh, template_bytes, app_id="re4uhd"):
         bpy.data.objects.remove(bl_mesh_ob)
 
 
-def _meshes_to_write(bl_mesh_objs):
+def _meshes_to_write(bl_mesh_objs, part=None):
     """The meshes of a part to write, the one carrying the game's record of
     the part first.
 
@@ -1859,18 +1859,43 @@ def _meshes_to_write(bl_mesh_objs):
     record - goes first; if it is hidden and "Export only visible meshes" is
     on, it is not written, and its record is handed to the first mesh that is.
     """
-    template = next((m for m in bl_mesh_objs if m.get(BONE_IDS_PROPERTY)), None)
+    import os
+    recorded = [m for m in bl_mesh_objs if m.get(BONE_IDS_PROPERTY)]
+    # A modder's mesh can carry another part's record (made from a copy of
+    # pl16_000, it then went into pl16_010): Ada's pl16_010 was written with
+    # pl16_000's bone parents - its repeated bone 9, a root, re-parented -
+    # and the game crashed. The part's own imported mesh is named after the
+    # part's file ("pl16_010.bin", "pl16_010.bin.002"); its record wins.
+    rel = getattr(getattr(part, "albam_asset", None), "relative_path", "") or ""
+    part_file = os.path.basename(rel.replace("\\", "/")).lower()
+    own = [m for m in recorded if part_file and m.name.lower().startswith(part_file)]
+    template = (own or recorded or [None])[0]
     settings = getattr(getattr(bpy.context.scene, "albam", None), "export_settings", None)
     meshes = list(bl_mesh_objs)
     if getattr(settings, "export_visible", False):
         shown = [m for m in meshes if m.visible_get()]
         if shown:
             meshes = shown
-    meshes.sort(key=lambda m: not m.get(BONE_IDS_PROPERTY))
-    if template is not None and not meshes[0].get(BONE_IDS_PROPERTY):
-        from .assembly import copy_part_properties
-        copy_part_properties(template, meshes[0])
+    meshes.sort(key=lambda m: (m is not template, not m.get(BONE_IDS_PROPERTY)))
+    if template is not None and meshes[0] is not template:
+        _take_part_record(template, meshes[0])
+    if template is not None:
+        # Every other mesh's record is read too (tables are unioned): a
+        # foreign one would add its parents for the ids it shares.
+        for m in meshes[1:]:
+            if m is not template and m.get(BONE_IDS_PROPERTY) and m not in own:
+                for key in [k for k in m.keys() if k.startswith("cie.bone")]:
+                    del m[key]
     return meshes
+
+
+def _take_part_record(src, dst):
+    """Give `dst` the part's record carried by `src`, replacing whatever
+    record `dst` had (another part's, when it was made from a copy)."""
+    from .assembly import copy_part_properties
+    for key in [k for k in dst.keys() if k.startswith("cie.")]:
+        del dst[key]
+    copy_part_properties(src, dst)
 
 
 @blender_registry.register_export_function(app_id="re4uhd", extension="bin")
@@ -1896,9 +1921,12 @@ def export_bin(bl_obj):
             solution="Select the imported model's armature, or its mesh",
         )
 
-    bl_mesh_objs = _meshes_to_write(bl_mesh_objs)
-    _, armature = next((c for c in map(_classify_mesh_ob, bl_mesh_objs) if c[1] is not None),
-                       (None, None))
+    all_meshes = bl_mesh_objs
+    bl_mesh_objs = _meshes_to_write(bl_mesh_objs, bl_obj)
+    # The part's armature, from the meshes written first, then from any mesh
+    # of the part - a hidden original still says which armature it follows.
+    _, armature = next((c for c in map(_classify_mesh_ob, list(bl_mesh_objs) + list(all_meshes))
+                        if c[1] is not None), (None, None))
     if armature is None and bl_obj.type == "ARMATURE":
         armature = bl_obj
 
