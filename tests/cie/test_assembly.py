@@ -115,6 +115,26 @@ def test_a_fluffy_mod_never_overwrites_a_folder_that_is_not_one(game, tmp_path):
     assert (out / "BIO4").is_dir() and (out / "keep.txt").exists()
 
 
+def test_reading_game_files_never_leaves_them_locked(tmp_path):
+    """Export Character ARC reads the install's .lfs files; a handle left open
+    kept pl00.udas.lfs locked while Blender ran, and Fluffy could not install."""
+    import gc
+    from albam.engines.cie.archive import _read_payload, pack_entry_count
+    from albam.engines.cie.lfs_decompress import xcompress_compress_re4hd
+    udas = tmp_path / "pl00.udas.lfs"
+    udas.write_bytes(xcompress_compress_re4hd(b"payload " * 64))
+    pack = tmp_path / "01000000.pack.yz2.lfs"
+    pack.write_bytes(xcompress_compress_re4hd(_build_pack(PACK_ID, [(FAKE_DDS, 1)])))
+    gc.disable()
+    try:
+        _read_payload(str(udas))
+        assert pack_entry_count(str(pack)) == 1
+        for path in (udas, pack):   # what Fluffy does: replace the file
+            os.replace(str(path), str(path) + ".moved")
+    finally:
+        gc.enable()
+
+
 def test_a_fluffy_mod_compresses_what_the_install_ships_compressed(game, tmp_path):
     from albam.engines.cie.lfs_decompress import xcompress_compress_re4hd, xcompress_decompress_re4hd
     from albam.engines.cie.structs.lfs import Lfs

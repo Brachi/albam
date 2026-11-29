@@ -62,10 +62,24 @@ def _align(size, alignment=ENTRY_ALIGNMENT):
     return (size + alignment - 1) // alignment * alignment
 
 
+def _parse_lfs(path):
+    """An .lfs parsed from its bytes, with the file already closed.
+
+    Never Lfs.from_file: a kaitai struct references itself (_root), so the
+    handle it opens lives until the cyclic garbage collector runs - with
+    Blender open, the game file stays locked and Fluffy Mod Manager (or the
+    game) cannot replace it.
+    """
+    with open(path, "rb") as f:
+        data = f.read()
+    lfs = Lfs.from_bytes(data)
+    lfs._read()
+    return lfs
+
+
 def _read_payload(archive_path):
     """The decompressed payload of an .lfs, and what it holds."""
-    lfs = Lfs.from_file(archive_path)
-    lfs._read()
+    lfs = _parse_lfs(archive_path)
     payload = bytes(xcompress_decompress_re4hd(lfs.chunks))
     _stem, extension = split_archive_name(os.path.basename(archive_path))
     return payload, extension
@@ -408,8 +422,7 @@ def pack_entry_count(path):
     word, and decoding a whole HD pack takes far longer than that.
     """
     if path.lower().endswith(".lfs"):
-        lfs = Lfs.from_file(path)
-        lfs._read()
+        lfs = _parse_lfs(path)
         head = bytes(xcompress_decompress_re4hd(lfs.chunks[:1]))
     else:
         with open(path, "rb") as f:
