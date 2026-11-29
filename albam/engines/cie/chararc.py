@@ -707,7 +707,51 @@ def bake(arcs, game, check_base=True):
                 ops.append((key, op, data, ext))
         report.outputs[rel] = ADAPTERS[kind].apply(original, ops)
     _check_tpl_slots(report.outputs, game)
+    _check_meshes(report.outputs, game)
     return report
+
+
+def _check_meshes(outputs, game):
+    """Refuse model parts the game would crash on: a skinned part whose bone
+    table came out empty (Leon's first replaced body crashed on a shrunk
+    one; an export of Ada's body wrote none at all), or one whose materials
+    address more texture slots than any .tpl of its archive has - the slot
+    count (num_tpl) is how a part and its .tpl are paired."""
+    from .tpl_io import read_tpl
+    from .structs.re4_uhd_bin import Re4UhdBin
+    for rel, payload in outputs.items():
+        if not rel.lower().endswith(".udas"):
+            continue
+        entries = udas_entries(payload)
+        original = udas_entries(game.payload(rel))
+        tpl_sizes = {len(read_tpl(d)[1]) for e, d in entries if e.upper() == "TPL"}
+        for i, (ext, data) in enumerate(entries):
+            if ext.upper() != "BIN" or i >= len(original) or original[i][1] == data:
+                continue
+            try:
+                b = Re4UhdBin.from_bytes(data)
+                b._read()
+                o = Re4UhdBin.from_bytes(original[i][1])
+                o._read()
+            except Exception:
+                continue   # not a mesh .bin
+            name = f"{rel} entry {i:03d}"
+            if len(o.bones) and not len(b.bones):
+                raise ArcError(
+                    f"{name} was exported with no bones (the game's had {len(o.bones)}): it would "
+                    f"crash the game. The new mesh is probably not weighted to the character's "
+                    f"armature - use Replace with selection, or Transfer skinweights, then export again.")
+            used = [s for m in b.materials for s in (m.diffuse_map, m.bump_map, m.opacity_map,
+                                                       m.custom_specular_map) if s != 255]
+            if used and tpl_sizes and max(used) >= max(tpl_sizes):
+                raise ArcError(
+                    f"{name} uses texture slot {max(used)}, but the largest .tpl of the archive has "
+                    f"{max(tpl_sizes)} slots: it would crash the game.")
+            num_tpl = getattr(b.header, "num_tpl", None)
+            if num_tpl and tpl_sizes and num_tpl not in tpl_sizes and num_tpl != getattr(o.header, "num_tpl", None):
+                raise ArcError(
+                    f"{name} says it uses a .tpl of {num_tpl} slots, and the archive has none that "
+                    f"size: its textures would not be found in game.")
 
 
 def _check_tpl_slots(outputs, game):
