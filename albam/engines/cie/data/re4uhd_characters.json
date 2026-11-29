@@ -5505,7 +5505,7 @@
      "id": "gameplay.mercenaries",
      "contexts": [
       "gameplay.mercenaries",
-      "menu.inventory"
+      "menu.inventory.mercenaries"
      ],
      "status": "verified",
      "source": "in-game color test 2026-11-30: Mercenaries (short red dress with harness), gameplay and inventory",
