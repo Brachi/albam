@@ -78,6 +78,20 @@ def test_the_hair_is_an_object_of_its_own(character):
     assert hair and head and not hair & head
 
 
+def test_hair_is_told_apart_in_two_and_three_part_heads():
+    from types import SimpleNamespace
+
+    def part(n_materials):
+        return SimpleNamespace(type="MESH", data=SimpleNamespace(materials=[None] * n_materials))
+    leon = [part(6), part(1), part(39)]                    # head, face, hair
+    assert assembly.hair_parts(leon) == [leon[2]]
+    ada_dress = [part(4), part(40)]                        # pl02: head+face in one, hair
+    assert assembly.hair_parts(ada_dress) == [ada_dress[1]]
+    plain = [part(6), part(2)]                             # a head and a face: no hair
+    assert assembly.hair_parts(plain) == []
+    assert assembly.hair_parts([part(40)]) == []
+
+
 def test_an_untouched_character_syncs_to_nothing(character):
     col, _gobjs = character
     assert assembly.sync_assembly(col) == []

@@ -292,13 +292,27 @@ SIMPLE_GROUPS = (("head", "Head (head + face)", "head", "not hair"),
                  ("hands", "Hands", "hands", "all"))
 
 
+HAIR_MIN_MATERIALS = 10
+
+
 def hair_parts(parts):
     """The hair among a head group's parts: the part with the most materials
     (Leon's hair is 39 alpha-tested strand materials, against 6 for the head
-    and 1 for the face), when the group has more than two parts."""
-    if len(parts) < 3:
+    and 1 for the face), when the group has more than two parts.
+
+    With just two (Ada in the dress, pl02: head and face in one part with 4
+    materials, hair with 40) the hair is told apart only when it clearly is
+    one: many strand materials, several times the other part's."""
+    def materials(a):
+        return sum(len(m.data.materials) for m in asset_meshes(a))
+    if len(parts) < 2:
         return []
-    return [max(parts, key=lambda a: sum(len(m.data.materials) for m in asset_meshes(a)))]
+    hair = max(parts, key=materials)
+    if len(parts) == 2:
+        other = min(parts, key=materials)
+        if materials(hair) < HAIR_MIN_MATERIALS or materials(hair) < 3 * max(materials(other), 1):
+            return []
+    return [hair]
 MAX_PART_CORNERS = 0xFFFF
 
 

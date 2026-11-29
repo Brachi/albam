@@ -5518,7 +5518,13 @@
      "adapters": [
       "udas",
       "pack"
-     ]
+     ],
+     "tpl_overrides": {
+      "pl0b_018.bin": "pl0b_012.tpl",
+      "pl0b_019.bin": "pl0b_012.tpl",
+      "pl0b_021.bin": "pl0b_012.tpl",
+      "pl0b_147.bin": "pl0b_012.tpl"
+     }
     },
     {
      "id": "gameplay.spy",
@@ -5537,7 +5543,13 @@
      "adapters": [
       "udas",
       "pack"
-     ]
+     ],
+     "tpl_overrides": {
+      "pl0c_018.bin": "pl0c_012.tpl",
+      "pl0c_019.bin": "pl0c_012.tpl",
+      "pl0c_021.bin": "pl0c_012.tpl",
+      "pl0c_147.bin": "pl0c_012.tpl"
+     }
     },
     {
      "id": "gameplay.separate_ways",
@@ -5564,7 +5576,9 @@
       "pl16_016.bin": "pl16_012.tpl",
       "pl16_017.bin": "pl16_012.tpl",
       "pl16_018.bin": "pl16_012.tpl",
-      "pl16_019.bin": "pl16_012.tpl"
+      "pl16_019.bin": "pl16_012.tpl",
+      "pl16_021.bin": "pl16_012.tpl",
+      "pl16_147.bin": "pl16_012.tpl"
      }
     }
    ]
