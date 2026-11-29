@@ -29,7 +29,16 @@
      "adapters": [
       "udas",
       "pack"
-     ]
+     ],
+     "tpl_overrides": {
+      "pl00_014.bin": "pl00_013.tpl",
+      "pl00_016.bin": "pl00_013.tpl",
+      "pl00_017.bin": "pl00_013.tpl",
+      "pl00_018.bin": "pl00_013.tpl",
+      "pl00_019.bin": "pl00_013.tpl",
+      "pl00_020.bin": "pl00_013.tpl",
+      "pl00_021.bin": "pl00_013.tpl"
+     }
     },
     {
      "id": "gameplay.nojacket",
@@ -48,7 +57,16 @@
      "adapters": [
       "udas",
       "pack"
-     ]
+     ],
+     "tpl_overrides": {
+      "pl08_014.bin": "pl08_013.tpl",
+      "pl08_016.bin": "pl08_013.tpl",
+      "pl08_017.bin": "pl08_013.tpl",
+      "pl08_018.bin": "pl08_013.tpl",
+      "pl08_019.bin": "pl08_013.tpl",
+      "pl08_020.bin": "pl08_013.tpl",
+      "pl08_021.bin": "pl08_013.tpl"
+     }
     },
     {
      "id": "gameplay.vest",
@@ -67,7 +85,16 @@
      "adapters": [
       "udas",
       "pack"
-     ]
+     ],
+     "tpl_overrides": {
+      "pl09_014.bin": "pl09_013.tpl",
+      "pl09_016.bin": "pl09_013.tpl",
+      "pl09_017.bin": "pl09_013.tpl",
+      "pl09_018.bin": "pl09_013.tpl",
+      "pl09_019.bin": "pl09_013.tpl",
+      "pl09_020.bin": "pl09_013.tpl",
+      "pl09_021.bin": "pl09_013.tpl"
+     }
     },
     {
      "id": "gameplay.rpd",
@@ -86,7 +113,16 @@
      "adapters": [
       "udas",
       "pack"
-     ]
+     ],
+     "tpl_overrides": {
+      "pl10_014.bin": "pl10_013.tpl",
+      "pl10_016.bin": "pl10_013.tpl",
+      "pl10_017.bin": "pl10_013.tpl",
+      "pl10_018.bin": "pl10_013.tpl",
+      "pl10_019.bin": "pl10_013.tpl",
+      "pl10_020.bin": "pl10_013.tpl",
+      "pl10_021.bin": "pl10_013.tpl"
+     }
     },
     {
      "id": "gameplay.mafia",
@@ -105,7 +141,10 @@
      "adapters": [
       "udas",
       "pack"
-     ]
+     ],
+     "tpl_overrides": {
+      "pl19_015.bin": "pl19_013.tpl"
+     }
     },
     {
      "id": "cutscene.main",
@@ -5517,7 +5556,16 @@
      "adapters": [
       "udas",
       "pack"
-     ]
+     ],
+     "tpl_overrides": {
+      "pl16_013.bin": "pl16_012.tpl",
+      "pl16_014.bin": "pl16_012.tpl",
+      "pl16_015.bin": "pl16_012.tpl",
+      "pl16_016.bin": "pl16_012.tpl",
+      "pl16_017.bin": "pl16_012.tpl",
+      "pl16_018.bin": "pl16_012.tpl",
+      "pl16_019.bin": "pl16_012.tpl"
+     }
     }
    ]
   },
@@ -5565,7 +5613,10 @@
      "adapters": [
       "udas",
       "pack"
-     ]
+     ],
+     "tpl_overrides": {
+      "pl06_014.bin": "pl06_013.tpl"
+     }
     }
    ]
   },

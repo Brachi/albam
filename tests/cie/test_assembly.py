@@ -156,6 +156,33 @@ def test_a_whole_character_export_packages_only_the_edited_part(
         _remove_assemblies()
 
 
+def test_parts_the_catalog_knows_import_with_its_tpl(
+        game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
+    """Leon's hand poses imported with the radio's .tpl (a phone keypad on
+    the glove) because choose_tpl prefers the .tpl that follows; the catalog
+    now names the one they use, and import must honour it."""
+    archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
+    _bio4, rel = chararc.bio4_relative(archive_path)
+    _char, target = chararc.catalog_lookup(rel or "")
+    overrides = (target or {}).get("tpl_overrides") or {}
+    if not overrides:
+        return   # nothing the catalog corrects in this archive
+    root = _mount(local_app_id, archive_path)
+    try:
+        col, _ = assembly.import_character(bpy.context, root)
+        checked = 0
+        for asset in assembly.assembly_assets(col):
+            name = os.path.basename(asset.albam_asset.relative_path)
+            if name in overrides:
+                mesh = assembly.asset_meshes(asset)[0]
+                props = mesh.data.albam_custom_properties.get_custom_properties_for_appid("re4uhd")
+                assert props.tpl_id == overrides[name], f"{name} imported with {props.tpl_id}"
+                checked += 1
+        assert checked == len(overrides)
+    finally:
+        _remove_assemblies()
+
+
 def test_a_new_mesh_attached_to_a_part_exports_with_it(
         game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
     archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]

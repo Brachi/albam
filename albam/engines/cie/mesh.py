@@ -687,7 +687,36 @@ def _resolve_tpl(vfile, bin, context):
         chosen = next((vf for vf in vfs.file_list if vf.name == selected), None)
         if chosen is not None:
             return chosen
+    known = _catalog_tpl(vfs, vfile)
+    if known is not None:
+        return known
     return choose_tpl(vfs, vfile, bin)
+
+
+def _catalog_tpl(vfs, vfile):
+    """The .tpl the character catalog says this model uses, or None.
+
+    Where a model's slot count fits several .tpl files of its archive, the
+    layout heuristic in choose_tpl can pick the wrong one: Leon's hand poses
+    (pl00_014..021) sit right after the 2-slot .tpl they use, and the rule
+    "prefer the .tpl that follows" picked the radio's, far away - the hands
+    imported wearing a phone keypad. The catalog records those cases.
+    """
+    from .chararc import bio4_relative, catalog_lookup
+    root = vfile.root_vfile
+    _bio4, rel = bio4_relative(root.absolute_path if root else "")
+    if not rel:
+        return None
+    try:
+        _char, target = catalog_lookup(rel)
+    except (OSError, ValueError):
+        return None
+    wanted = ((target or {}).get("tpl_overrides") or {}).get(vfile.display_name)
+    if not wanted:
+        return None
+    root_id = vfile.tree_node.root_id
+    return next((vf for vf in vfs.file_list
+                 if vf.tree_node.root_id == root_id and vf.display_name == wanted), None)
 
 
 def _get_tpl_files_enum(self, context):
