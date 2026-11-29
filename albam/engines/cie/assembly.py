@@ -43,17 +43,34 @@ FACE_BONES = range(26, 86)
 
 
 # --------------------------------------------------------------- pure logic
-def classify_part(bone_ids, full_skeleton_size):
-    """Which group a part belongs to, from the bone ids its table names."""
+def classify_part(bone_ids, full_skeleton_size, weighted_bones=None):
+    """Which group a part belongs to, from the bone ids its table names and,
+    when known, the bones its vertices are weighted to.
+
+    A part rigidly on one bone is an attached object even when its table
+    names the whole skeleton: Ada's pl16_010 and Leon's pl00_009 are the
+    knife (all on bone 10), shown only while it is used. Taken for body
+    pieces, the knife got half of a replaced body - the trousers never
+    showed, and drawing the knife sank Ada into the floor and crashed."""
     ids = set(bone_ids)
     n = len(ids)
     if full_skeleton_size and n >= 0.8 * full_skeleton_size:
+        if weighted_bones is not None and len(set(weighted_bones)) <= 1:
+            return "accessories"
         return "body"
     if any(b in FACE_BONES for b in ids) and n <= 60:
         return "head"
     if n == 2 and 0 not in ids:
         return "hands"
     return "accessories"
+
+
+def bin_weighted_bones(bin_bytes):
+    """The bone ids a .bin's vertices are weighted to (non-zero weights)."""
+    from .structs.re4_uhd_bin import Re4UhdBin
+    parsed = Re4UhdBin.from_bytes(bin_bytes)
+    parsed._read()
+    return sorted({w.bone_ids[k] for w in parsed.weights for k in range(3) if w.weights[k]})
 
 
 def bin_bone_ids(bin_bytes):
@@ -70,17 +87,19 @@ def is_mesh_bin(data):
 def plan_parts(entries):
     """[(vfile-like, group, bone_ids, is_alternate_pose)] in import order.
 
-    `entries` is [(vfile-like, bone_ids)]. The part with the most bones is
+    `entries` is [(vfile-like, bone_ids)] or [(vfile-like, bone_ids,
+    weighted bone ids)] (see classify_part). The part with the most bones is
     imported first, so the shared armature it creates covers every bone the
     later parts weight to. Hands sharing one bone set are poses of one hand:
     the first stays visible, the others are flagged alternate.
     """
-    full = max((len(set(ids)) for _v, ids in entries), default=0)
+    full = max((len(set(e[1])) for e in entries), default=0)
     ordered = sorted(entries, key=lambda e: (-len(set(e[1])), getattr(e[0], "display_name", "")))
     seen_hand_sets = set()
     plan = []
-    for vfile, ids in ordered:
-        group = classify_part(ids, full)
+    for entry in ordered:
+        vfile, ids = entry[0], entry[1]
+        group = classify_part(ids, full, entry[2] if len(entry) > 2 else None)
         alternate = False
         if group == "hands":
             key = tuple(sorted(set(ids)))
@@ -183,7 +202,7 @@ def import_character(context, root):
             continue
         data = vf.get_bytes()
         if is_mesh_bin(data):
-            entries.append((vf, bin_bone_ids(data)))
+            entries.append((vf, bin_bone_ids(data), bin_weighted_bones(data)))
     if not entries:
         raise ValueError(f"{root.display_name} holds no mesh .bin of a known character to import")
 
@@ -590,6 +609,18 @@ def _partition(gobj, n_parts):
     return parts
 
 
+def is_rigid_attachment(asset):
+    """True for a part whose imported mesh sits on a single bone - the
+    knife and the like (see classify_part), checked on the Blender side for
+    characters imported before the grouping told them apart."""
+    own = [m for m in asset_meshes(asset) if m.get("cie.bone_ids")]
+    for m in own:
+        used = {g.group for v in m.data.vertices for g in v.groups if g.weight > 0}
+        if len(used) > 1:
+            return False
+    return bool(own)
+
+
 def spill_oversized_parts(assembly, visible_only=False):
     """Split parts edited past the format's corner limit across the other
     parts of their group, whole islands at a time - what the Simple view
@@ -632,7 +663,8 @@ def spill_oversized_parts(assembly, visible_only=False):
                 keep_total += c
             else:
                 spill.append((isl, c))
-        siblings = [a for a in assets if a is not asset and a.get(GROUP_PROPERTY) == asset.get(GROUP_PROPERTY)]
+        siblings = [a for a in assets if a is not asset and a.get(GROUP_PROPERTY) == asset.get(GROUP_PROPERTY)
+                    and not is_rigid_attachment(a)]
 
         def empty(a):
             return a.get(HIDDEN_PROPERTY) or (visible_only and not any(m.visible_get() for m in asset_meshes(a)))

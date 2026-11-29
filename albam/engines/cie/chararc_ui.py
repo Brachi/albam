@@ -337,9 +337,11 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
                     keep = (f" - keep about {budget[0] * 100:.0f}% of the edited parts' geometry "
                             f"(Decimate)" if budget else "")
                     warning = (f"WARNING: {rel_heavy} is {size:.2f} MB; models up to "
-                               f"{chararc.TESTED_SAFE_MODEL_MB} MB loaded in game and "
-                               f"{chararc.CRASHED_MODEL_MB} MB crashed on load{keep}. "
-                               f"Memory patches made by modders raise the limit")
+                               f"{chararc.TESTED_SAFE_MODEL_MB} MB played fine in game, and at "
+                               f"{chararc.CRASHED_MODEL_MB} MB the knife and checkpoint restarts "
+                               f"crashed{keep}. Hiding the loose head part (entry 008 in Leon's "
+                               f"and Ada's models, Hide part in game) frees about 0.3 MB. Memory "
+                               f"patches made by modders raise the limit")
                     print(f"[re4uhd] {warning}")
                     message += "; " + warning
             else:

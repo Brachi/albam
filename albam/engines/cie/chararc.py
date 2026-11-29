@@ -712,13 +712,16 @@ def bake(arcs, game, check_base=True):
 
 
 # What a character's model archive (decompressed) may weigh. Measured in game
-# on Ada's Separate Ways model (pl16) with a new body, decimated to three
-# sizes: 2.04 MB loaded, 2.58 MB and 3.19 MB crashed on load, 5.02 MB too.
-# The heaviest the game ships is 1.90 MB (pl0b). The engine keeps a fixed
-# memory budget per character; modders report memory patches that raise it.
+# on Ada's Separate Ways model (pl16) with a new body at several sizes:
+# 1.85 MB played fine - knife, checkpoint restart; 2.04 MB and 2.39 MB loaded
+# but 2.39 MB sank Ada into the floor on drawing the knife and crashed on a
+# checkpoint restart (more memory asked for, none left); 2.58, 3.19 and 5.02
+# MB crashed on load. The heaviest the game ships is 1.90 MB (pl0b). The
+# engine keeps a fixed memory budget per character; modders report memory
+# patches that raise it.
 LARGEST_SHIPPED_MODEL_MB = 1.9
-TESTED_SAFE_MODEL_MB = 2.04
-CRASHED_MODEL_MB = 2.58
+TESTED_SAFE_MODEL_MB = 1.85
+CRASHED_MODEL_MB = 2.39
 
 
 def heavy_models(outputs):

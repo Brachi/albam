@@ -398,7 +398,7 @@ def blender_registry_export():
     return blender_registry.export_registry[("re4uhd", "bin")]
 
 
-@pytest.mark.parametrize("islands,side", [(18, 60), (1, 200)], ids=["many-islands", "one-connected-mesh"])
+@pytest.mark.parametrize("islands,side", [(10, 60), (1, 200)], ids=["many-islands", "one-connected-mesh"])
 def test_a_part_edited_past_the_corner_limit_spills_into_its_group(
         game_root, local_app_id, local_archive_path_hash, _clean_scene, islands, side):  # noqa: F811
     """Ada's body replaced with a 97857-corner model: one .bin counts
@@ -511,3 +511,14 @@ def test_parts_sharing_a_tpl_exported_one_at_a_time_keep_each_other_s_textures(
     finally:
         textures.reset_export_session()
         _remove_assemblies()
+
+
+def test_a_part_rigid_on_one_bone_is_an_accessory_not_a_body_piece():
+    """Ada's pl16_010 names the whole skeleton but sits on bone 10: the knife.
+    Grouped with the body it received half of a replaced body - the trousers
+    never showed, and drawing the knife crashed the game."""
+    full = list(range(100))
+    assert assembly.classify_part(full, 100, weighted_bones=[10]) == "accessories"
+    assert assembly.classify_part(full, 100, weighted_bones=[1, 2, 3]) == "body"
+    assert assembly.classify_part(full, 100) == "body"                    # weights unknown
+    assert assembly.classify_part([9, 10], 100, weighted_bones=[10]) == "hands"   # a hand pose stays a hand
