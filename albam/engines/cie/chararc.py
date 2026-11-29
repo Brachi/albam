@@ -689,6 +689,18 @@ def fmm_modinfo(meta, screenshot=None):
     return "\n".join(lines) + "\n"
 
 
+def fmm_mod_dir(arc_path, mod_name):
+    """The Fluffy mod folder written next to a package: <folder of the .arc>/<mod name>.
+    No wrapper folder - Fluffy takes every folder in Games/RE4/Mods as a mod and
+    installs its contents relative to the game root, so the .arc can be saved
+    straight into Mods and the mod shows up ready to install."""
+    stem = os.path.splitext(os.path.basename(arc_path))[0]
+    safe = "".join("_" if c in '<>:"/\\|?*' else c for c in (mod_name or "").strip()).rstrip(". ")
+    if not safe or safe.lower() == os.path.basename(arc_path).lower():
+        safe = f"{stem} mod"   # never the .arc's own name: that path is the package file
+    return os.path.join(os.path.dirname(os.path.abspath(arc_path)), safe)
+
+
 def write_fmm_mod(outputs, game, meta, out_dir, screenshot_path=None, compress=True, progress=None):
     """A Fluffy Mod Manager mod folder from baked `outputs` ({rel: payload}).
 
@@ -699,6 +711,10 @@ def write_fmm_mod(outputs, game, meta, out_dir, screenshot_path=None, compress=T
     ships loose. Returns [written relative paths].
     """
     from .lfs_decompress import xcompress_compress_re4hd
+    if os.path.isdir(out_dir) and os.listdir(out_dir) and \
+            not os.path.isfile(os.path.join(out_dir, "modinfo.ini")):
+        raise ArcError(f"{out_dir} already exists and is not a Fluffy mod folder (no modinfo.ini); "
+                       f"pick another mod name or folder")
     os.makedirs(out_dir, exist_ok=True)
     # A re-export overwrites the same mod folder: game files an earlier
     # export wrote but this one does not would otherwise stay behind and be

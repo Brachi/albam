@@ -227,8 +227,7 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
         if skipped:
             message += f", {len(skipped)} unedited parts left out"
         if self.make_fmm:
-            fmm_dir = os.path.join(os.path.dirname(path), f"{meta['name']} (Fluffy Mod Manager)",
-                                   meta["name"])
+            fmm_dir = chararc.fmm_mod_dir(path, meta["name"])
             screenshot = bpy.path.abspath(self.screenshot) if self.screenshot else None
             files = {chararc.parse_target(b.target)[1] for b in arc.bindings}
             if len(files) <= BACKGROUND_THRESHOLD:

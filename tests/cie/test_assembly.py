@@ -95,6 +95,26 @@ def test_re_exporting_a_fluffy_mod_leaves_no_stale_game_files(game, tmp_path):
     assert (out / "BIO4" / "Em" / "pl00.udas").read_bytes() == b"udas v2"
 
 
+def test_the_fluffy_mod_folder_sits_right_next_to_the_package(tmp_path):
+    """Saving the .arc straight into Fluffy's Mods folder must give a mod
+    Fluffy can install: modinfo.ini and BIO4/ one level below Mods. A wrapper
+    folder made Fluffy install to <game root>/<mod name>/BIO4, ignored by the game."""
+    mods = tmp_path / "Games" / "RE4" / "Mods"
+    assert chararc.fmm_mod_dir(str(mods / "Leon.arc"), "gas mask") == str(mods / "gas mask")
+    assert chararc.fmm_mod_dir(str(mods / "Leon.arc"), 'a:b?') == str(mods / "a_b_")
+    assert chararc.fmm_mod_dir(str(mods / "Leon.arc"), "") == str(mods / "Leon mod")
+    assert chararc.fmm_mod_dir(str(mods / "Leon.arc"), "Leon.arc") == str(mods / "Leon mod")
+
+
+def test_a_fluffy_mod_never_overwrites_a_folder_that_is_not_one(game, tmp_path):
+    out = tmp_path / "Leon mod"
+    (out / "BIO4").mkdir(parents=True)
+    (out / "keep.txt").write_text("not a mod")
+    with pytest.raises(chararc.ArcError):
+        chararc.write_fmm_mod({"Em/pl00.udas": b"x"}, game, {"name": "Leon mod"}, str(out))
+    assert (out / "BIO4").is_dir() and (out / "keep.txt").exists()
+
+
 def test_a_fluffy_mod_compresses_what_the_install_ships_compressed(game, tmp_path):
     from albam.engines.cie.lfs_decompress import xcompress_compress_re4hd, xcompress_decompress_re4hd
     from albam.engines.cie.structs.lfs import Lfs
