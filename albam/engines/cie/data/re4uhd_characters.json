@@ -5554,10 +5554,11 @@
     {
      "id": "gameplay.separate_ways",
      "contexts": [
-      "gameplay.campaign.costume.separate_ways"
+      "gameplay.campaign.costume.separate_ways",
+      "menu.inventory.separate_ways"
      ],
-     "status": "supported",
-     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "status": "verified",
+     "source": "in-game color test 2026-11-30: Separate Ways gameplay and its inventory screen",
      "model": "Em/pl16.udas",
      "packs": [
       "ImagePackHD/01000016.pack.yz2",
