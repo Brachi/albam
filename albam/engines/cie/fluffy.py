@@ -102,20 +102,34 @@ def original_file(path):
     if not root or not os.path.isfile(os.path.join(root, MARKER)):
         return path
     managed = False
+    seen = []
     for game_dir in known_game_dirs():
         install, files = _installed(game_dir)
-        if not install or os.path.normcase(os.path.abspath(install)) != os.path.normcase(root):
-            continue
-        managed = True
+        seen.append(f"{game_dir} -> {install or 'installed.ini unreadable'}")
         backup = os.path.join(game_dir, "Backup", rel)
-        if os.path.isfile(backup):
-            return backup
-        if os.path.normcase(rel) in files:
-            # Installed by a mod and not backed up: a file the game never had.
-            return None
+        if not install:
+            # installed.ini missing or half-written (Fluffy rewrites it while
+            # installing): its backup copy, if there is one, still is the original.
+            if os.path.isfile(backup):
+                return backup
+            continue
+        if _same_dir(install, root):
+            managed = True
+            if os.path.isfile(backup):
+                return backup
+            if os.path.normcase(rel) in files:
+                # Installed by a mod and not backed up: a file the game never had.
+                return None
     if not managed:
         raise UnknownFluffyFolder(
             f"Fluffy Mod Manager has mods installed in {root}, and albam does not know where "
-            f"Fluffy keeps the original files. Save the .arc into Fluffy's Games\\RE4\\Mods "
-            f"folder once (albam remembers it), or uninstall the mods in Fluffy first.")
+            f"Fluffy keeps the original files (known Fluffy folders: {'; '.join(seen) or 'none'}). "
+            f"Save the .arc into Fluffy's Games\\RE4\\Mods folder once (albam remembers it), "
+            f"or uninstall the mods in Fluffy first.")
     return path
+
+
+def _same_dir(a, b):
+    def norm(p):
+        return os.path.normcase(os.path.abspath(p.strip().strip('"'))).rstrip("\\/")
+    return norm(a) == norm(b)

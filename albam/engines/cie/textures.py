@@ -268,8 +268,11 @@ def _original_path(path):
     try:
         return original_file(path) or path
     except UnknownFluffyFolder as error:
-        raise AlbamCheckFailure(str(error), solution="Uninstall the mods in Fluffy Mod Manager, "
-                                "or save the .arc into Fluffy's Games\\RE4\\Mods folder once")
+        # Never block a plain export over this: number from the install as
+        # before, and let Export Character ARC - which needs the originals -
+        # say so plainly.
+        print(f"albam: {error}")
+        return path
 
 
 def _load_original_pack(pack_name, model_root):

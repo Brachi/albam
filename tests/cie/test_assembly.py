@@ -134,6 +134,10 @@ def fluffy_install(tmp_path, monkeypatch):
     return root, fmm
 
 
+def tmp_path_factory_root(root):
+    return root.parent
+
+
 def test_with_a_fluffy_mod_installed_exports_read_the_originals(fluffy_install):
     """Exporting with the previous version of the mod installed took the mod
     for the original: textures were appended after the mod's, and the packs
@@ -147,6 +151,17 @@ def test_with_a_fluffy_mod_installed_exports_read_the_originals(fluffy_install):
     game = chararc.GameFiles(str(root / "BIO4"))
     assert game.payload("Em/pl00.udas") == b"original"
     assert game.payload("Em/pl02.udas") == b"untouched"
+    ini = (fmm / "installed.ini").read_text()
+    (fmm / "installed.ini").write_text("")            # Fluffy mid-rewrite: its backup still counts
+    assert chararc.GameFiles(str(root / "BIO4")).payload("Em/pl00.udas") == b"original"
+    (fmm / "installed.ini").write_text(ini.replace(str(root), str(root) + "\\"))   # trailing slash
+    assert chararc.GameFiles(str(root / "BIO4")).payload("Em/pl00.udas") == b"original"
+    from albam.engines.cie.textures import _original_path
+    other = tmp_path_factory_root(root) / "Other game" / "BIO4" / "Em"
+    other.mkdir(parents=True)
+    (other.parent.parent / "ModdedByFluffyModManager.txt").write_text("x")
+    (other / "x.lfs").write_bytes(b"x")
+    assert _original_path(str(other / "x.lfs")) == str(other / "x.lfs")   # unknown: warn, never block
     (root / "ModdedByFluffyModManager.txt").unlink()   # nothing installed: the install is the original
     assert chararc.GameFiles(str(root / "BIO4")).payload("Em/pl00.udas") == b"installed by a mod"
 
