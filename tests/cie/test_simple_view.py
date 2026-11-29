@@ -56,15 +56,26 @@ def _parts_by_name(col):
 def test_each_group_becomes_one_object_standing_for_its_parts(character):
     col, gobjs = character
     covered = assembly.parts_behind_group_objects(col)
+    game_group = {key: group for key, _label, group, _which in assembly.SIMPLE_GROUPS}
     for gobj in gobjs:
         parts = assembly.group_object_parts(gobj)
-        assert parts and all(p.get(assembly.GROUP_PROPERTY) == gobj[assembly.GROUP_OBJECT_PROPERTY]
-                             for p in parts)
+        expected = game_group[gobj[assembly.GROUP_OBJECT_PROPERTY]]
+        assert parts and all(p.get(assembly.GROUP_PROPERTY) == expected for p in parts)
         assert len(gobj.data.vertices) == sum(len(m.data.vertices)
                                               for p in parts for m in assembly.asset_meshes(p))
         assert all(not m.visible_get() for p in parts for m in assembly.asset_meshes(p))
     assert all(a.name in covered for a in assembly.assembly_assets(col)
                if a.get(assembly.GROUP_PROPERTY) in ("head", "body", "hands"))
+
+
+def test_the_hair_is_an_object_of_its_own(character):
+    col, gobjs = character
+    by_key = {g[assembly.GROUP_OBJECT_PROPERTY]: g for g in gobjs}
+    if "hair" not in by_key:
+        return  # this archive's head group has no separate hair
+    hair = set(by_key["hair"][assembly.PARTS_PROPERTY])
+    head = set(by_key["head"][assembly.PARTS_PROPERTY])
+    assert hair and head and not hair & head
 
 
 def test_an_untouched_character_syncs_to_nothing(character):

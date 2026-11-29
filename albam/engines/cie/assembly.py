@@ -283,7 +283,22 @@ PART_SIGNATURES_PROPERTY = "cie.part_signatures"
 ALTERNATES_PROPERTY = "cie.alternates"
 GROUP_FINGERPRINT_PROPERTY = "cie.group_fingerprint"
 PART_ATTRIBUTE = "cie_part"
-SIMPLE_GROUPS = (("head", "Head (head + face + hair)"), ("body", "Body"), ("hands", "Hands"))
+# (key, label, game group, which of the group's parts). The hair stays an
+# object of its own: a new head usually goes with the character's hair, or
+# a hair of its own replaced separately.
+SIMPLE_GROUPS = (("head", "Head (head + face)", "head", "not hair"),
+                 ("hair", "Hair", "head", "hair"),
+                 ("body", "Body", "body", "all"),
+                 ("hands", "Hands", "hands", "all"))
+
+
+def hair_parts(parts):
+    """The hair among a head group's parts: the part with the most materials
+    (Leon's hair is 39 alpha-tested strand materials, against 6 for the head
+    and 1 for the face), when the group has more than two parts."""
+    if len(parts) < 3:
+        return []
+    return [max(parts, key=lambda a: sum(len(m.data.materials) for m in asset_meshes(a)))]
 MAX_PART_CORNERS = 0xFFFF
 
 
@@ -337,10 +352,14 @@ def build_group_objects(context, assembly):
     stem = (assembly.get(ASSEMBLY_PROPERTY) or assembly.name).split(".")[0]
     alts = _alt_collection_objects(assembly)
     created = []
-    for key, label in SIMPLE_GROUPS:
-        assets = [a for a in assembly_assets(assembly) if a.get(GROUP_PROPERTY) == key]
+    for key, label, game_group, which in SIMPLE_GROUPS:
+        assets = [a for a in assembly_assets(assembly) if a.get(GROUP_PROPERTY) == game_group]
         parts = sorted((a for a in assets if not any(m in alts for m in asset_meshes(a))), key=entry_number)
         alternates = [a for a in assets if a not in parts]
+        if game_group == "head":
+            hair = hair_parts(parts)
+            parts = hair if which == "hair" else [p for p in parts if p not in hair]
+            assets = parts
         if not parts:
             continue
         dups = []
