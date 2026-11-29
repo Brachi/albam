@@ -386,7 +386,6 @@ def _draw_ccl_bone_editor(layout, pose_bone):
 
 CCL_RECORD_COPY_FIELDS = (
     "attr",
-    "pair_joint_no",
     "shape",
     "position",
     "id",
@@ -1230,6 +1229,129 @@ def _active_chn_chain(root_object):
     return file_props.chains[file_props.active_chain_index]
 
 
+def _refresh_chn_unresolved_counts(root_object):
+    file_props = get_chn_file_properties(root_object)
+    armature = file_props.armature
+    known_bone_ids = set()
+    if armature is not None and armature.type == "ARMATURE":
+        for pose_bone in armature.pose.bones:
+            raw_id = get_anim_retarget(pose_bone, "re5")
+            if raw_id:
+                try:
+                    known_bone_ids.add(int(raw_id.split("_", 1)[0]))
+                except ValueError:
+                    pass
+
+    unresolved_joints = 0
+    unresolved_links = 0
+    for chain in file_props.chains:
+        records = _chn_records_for_chain(root_object, chain.chain_index)
+        chain_ids = {record.ref_joint_no for record, _pose_bone in records}
+        for record, pose_bone in records:
+            if pose_bone is None:
+                unresolved_joints += 1
+            try:
+                slots = bytes.fromhex(record.raw_node_slots)
+            except ValueError:
+                slots = b""
+            node_count = min(max(record.raw_node_num, 0), len(slots))
+            targets = slots[:node_count]
+            unresolved_joints += sum(target not in known_bone_ids for target in targets)
+            unresolved_links += sum(target not in chain_ids for target in targets)
+
+    file_props.unresolved_joints = unresolved_joints
+    file_props.unresolved_links = unresolved_links
+
+
+@blender_registry.register_blender_type
+class ALBAM_OT_CHNRemoveChainInfo(bpy.types.Operator):
+    bl_idname = "albam.chn_remove_chain_info"
+    bl_label = "Remove Chain Info"
+    bl_description = "Remove this Chain Info, its strands, and its joint records"
+    bl_options = {"UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        root = getattr(context, "object", None)
+        if root is None or not root.get("_albam_chn_root", False):
+            return False
+        file_props = get_chn_file_properties(root)
+        return (len(file_props.chains) > 1 and
+                0 <= file_props.active_chain_index < len(file_props.chains))
+
+    def execute(self, context):
+        root = context.object
+        file_props = get_chn_file_properties(root)
+        if (len(file_props.chains) <= 1 or
+                not 0 <= file_props.active_chain_index < len(file_props.chains)):
+            return {"CANCELLED"}
+        chain_collection_index = file_props.active_chain_index
+        chain_index = file_props.chains[chain_collection_index].chain_index
+        armature = file_props.armature
+        was_suppressed = root.get("_albam_chn_suppress_update", False)
+        root["_albam_chn_suppress_update"] = True
+        removed_joint_count = 0
+        try:
+            if armature is not None and armature.type == "ARMATURE":
+                for pose_bone in armature.pose.bones:
+                    bone_props = get_ccl_bone_properties(pose_bone)
+                    removed_indices = [
+                        index for index, record in enumerate(bone_props.chn_joints)
+                        if record.chain_index == chain_index
+                    ]
+                    removed_joint_count += len(removed_indices)
+                    old_active_index = bone_props.active_chn_joint_index
+                    for index in reversed(removed_indices):
+                        bone_props.chn_joints.remove(index)
+                    bone_props.active_chn_joint_index = min(
+                        max(0, old_active_index - sum(
+                            index < old_active_index for index in removed_indices)),
+                        max(0, len(bone_props.chn_joints) - 1),
+                    )
+                    for record in bone_props.chn_joints:
+                        if record.chain_index > chain_index:
+                            record.chain_index -= 1
+
+            removed_orphan_indices = [
+                index for index, record in enumerate(file_props.orphans)
+                if record.chain_index == chain_index
+            ]
+            removed_joint_count += len(removed_orphan_indices)
+            old_active_orphan_index = file_props.active_orphan_index
+            for index in reversed(removed_orphan_indices):
+                file_props.orphans.remove(index)
+            file_props.active_orphan_index = min(
+                max(0, old_active_orphan_index - sum(
+                    index < old_active_orphan_index
+                    for index in removed_orphan_indices)),
+                max(0, len(file_props.orphans) - 1),
+            )
+            for record in file_props.orphans:
+                if record.chain_index > chain_index:
+                    record.chain_index -= 1
+
+            # Removing this collection entry also removes its nested strands.
+            file_props.chains.remove(chain_collection_index)
+            for index, chain in enumerate(file_props.chains):
+                chain.chain_index = index
+            file_props.active_chain_index = min(
+                chain_collection_index, len(file_props.chains) - 1)
+            file_props.chain_count = len(file_props.chains)
+            file_props.total_joints = max(
+                0, file_props.total_joints - removed_joint_count)
+            _refresh_chn_unresolved_counts(root)
+        finally:
+            root["_albam_chn_suppress_update"] = was_suppressed
+
+        if not was_suppressed:
+            rebuild_chn_previews(root)
+        screen = getattr(context, "screen", None)
+        if screen is not None:
+            for area in screen.areas:
+                area.tag_redraw()
+        return {"FINISHED"}
+
+
 @blender_registry.register_blender_type
 class ALBAM_OT_CHNRebuildStrands(bpy.types.Operator):
     bl_idname = "albam.chn_rebuild_strands"
@@ -1439,6 +1561,7 @@ class ALBAM_OT_CHNAddStrandFromSelection(bpy.types.Operator):
         if create_new_chain:
             chain = file_props.chains.add()
             chain.chain_index = chain_index
+            chain.source_chain_index = -1
             chain.topology_dirty = True
             file_props.chain_count = len(file_props.chains)
             file_props.active_chain_index = chain_index
@@ -1866,6 +1989,10 @@ def _draw_chn_file_editor(layout, bl_object):
     row.template_list(
         "ALBAM_UL_CHNChains", "", file_props, "chains",
         file_props, "active_chain_index", rows=4)
+    remove_chain = row.column(align=True)
+    remove_chain.enabled = len(file_props.chains) > 1
+    remove_chain.operator(
+        "albam.chn_remove_chain_info", icon="REMOVE", text="")
     layout.operator("albam.chn_refresh_preview", icon="FILE_REFRESH")
     layout.prop(file_props, "show_collision_primitives")
     layout.prop(file_props, "show_angle_limits")

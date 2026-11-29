@@ -304,6 +304,7 @@ def load_chn(vfile, context) -> bpy.types.Object:
         total_joints += chain_info.num_joints
         chain_props = file_props.chains.add()
         chain_props.chain_index = chain_index
+        chain_props.source_chain_index = chain_index
         chain_props.num_joints = chain_info.num_joints
         chain_props.chain_type = {
             1: "CHAIN",

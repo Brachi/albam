@@ -252,6 +252,7 @@ class CHNChainProperties(bpy.types.PropertyGroup):
     """Header settings for one CHN chain on its file root."""
 
     chain_index: bpy.props.IntProperty(default=-1, options={"HIDDEN"})  # noqa: F821
+    source_chain_index: bpy.props.IntProperty(default=-1, options={"HIDDEN"})  # noqa: F821
     num_joints: bpy.props.IntProperty(name="Joints", default=0, min=0, max=255)  # noqa: F821
     topology_dirty: bpy.props.BoolProperty(default=False, options={"HIDDEN"})  # noqa: F821
     strands: bpy.props.CollectionProperty(type=CHNStrandProperties)

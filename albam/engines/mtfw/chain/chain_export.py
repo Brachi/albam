@@ -523,13 +523,6 @@ def export_chn(bl_object):
         )
     source_chain_count = len(chn.chain_infos)
     chain_count = len(file_props.chains)
-    if chain_count < source_chain_count:
-        raise AlbamCheckFailure(
-            "The CHN chain settings no longer match the source file",
-            details=(f"The source file contains {source_chain_count} Chain Info entries, "
-                     f"but Albam has {chain_count} chain settings"),
-            solution="Restore the source Chain Info entries before exporting",
-        )
     if chain_count > 0xFF:
         raise AlbamCheckFailure(
             "The CHN file contains too many Chain Info entries",
@@ -538,6 +531,10 @@ def export_chn(bl_object):
         )
 
     chain_props_by_index = {}
+    source_indices = {}
+    legacy_source_mapping = all(
+        chain_props.source_chain_index < 0 for chain_props in file_props.chains)
+    used_source_indices = set()
     for chain_props in file_props.chains:
         chain_index = chain_props.chain_index
         if not 0 <= chain_index < chain_count or chain_index in chain_props_by_index:
@@ -547,6 +544,26 @@ def export_chn(bl_object):
                 solution="Use unique contiguous Chain Info indices starting at zero",
             )
         chain_props_by_index[chain_index] = chain_props
+        source_index = chain_props.source_chain_index
+        # Older .blend files predate source_chain_index. Their original chain
+        # indices still match the source table; entries beyond it were added.
+        if legacy_source_mapping and chain_index < source_chain_count:
+            source_index = chain_index
+        if source_index < -1 or source_index >= source_chain_count:
+            raise AlbamCheckFailure(
+                "The CHN chain settings have invalid source indices",
+                details=f"Chain Info {chain_index} refers to source index {source_index}",
+                solution="Re-import the CHN file to restore its source chain mapping",
+            )
+        if source_index >= 0:
+            if source_index in used_source_indices:
+                raise AlbamCheckFailure(
+                    "The CHN chain settings reuse a source entry",
+                    details=f"Source Chain Info {source_index} is assigned more than once",
+                    solution="Re-import the CHN file to restore unique source chain mappings",
+                )
+            used_source_indices.add(source_index)
+        source_indices[chain_index] = source_index
     missing_chain_indices = sorted(set(range(chain_count)) - set(chain_props_by_index))
     if missing_chain_indices:
         raise AlbamCheckFailure(
@@ -554,8 +571,19 @@ def export_chn(bl_object):
             details=f"No settings are stored for Chain Info indices {missing_chain_indices}",
             solution="Restore a setting for every Chain Info entry before exporting",
         )
-    for chain_index in range(source_chain_count, chain_count):
-        chn.chain_infos.append(_new_chn_chain_info(chain_index, chn))
+
+    output_chain_infos = []
+    for chain_index in range(chain_count):
+        source_index = source_indices[chain_index]
+        chain_info = (
+            chn.chain_infos[source_index] if source_index >= 0
+            else _new_chn_chain_info(chain_index, chn)
+        )
+        # Source entries may move when an earlier Chain Info is removed.
+        chain_info.index = chain_index
+        chain_info._invalidate_position()
+        output_chain_infos.append(chain_info)
+    chn.chain_infos = output_chain_infos
 
     joints_by_chain = {index: [] for index in range(chain_count)}
     for pose_bone in armature.pose.bones:
