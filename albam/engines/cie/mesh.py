@@ -1847,6 +1847,32 @@ def export_room_model(bl_mesh, template_bytes, app_id="re4uhd"):
         bpy.data.objects.remove(bl_mesh_ob)
 
 
+def _meshes_to_write(bl_mesh_objs):
+    """The meshes of a part to write, the one carrying the game's record of
+    the part first.
+
+    The header, the bone table and the slot count are read off the first
+    mesh. Children come in name order, so a modder's "AHolster" or "ASkin"
+    sorted ahead of the imported "pl16_000.bin.000" and Ada's body was
+    written with no bones at all (Leon's "pl00_002Gas.bin" happened to sort
+    after his original). The imported mesh - the one with a bone table
+    record - goes first; if it is hidden and "Export only visible meshes" is
+    on, it is not written, and its record is handed to the first mesh that is.
+    """
+    template = next((m for m in bl_mesh_objs if m.get(BONE_IDS_PROPERTY)), None)
+    settings = getattr(getattr(bpy.context.scene, "albam", None), "export_settings", None)
+    meshes = list(bl_mesh_objs)
+    if getattr(settings, "export_visible", False):
+        shown = [m for m in meshes if m.visible_get()]
+        if shown:
+            meshes = shown
+    meshes.sort(key=lambda m: not m.get(BONE_IDS_PROPERTY))
+    if template is not None and not meshes[0].get(BONE_IDS_PROPERTY):
+        from .assembly import copy_part_properties
+        copy_part_properties(template, meshes[0])
+    return meshes
+
+
 @blender_registry.register_export_function(app_id="re4uhd", extension="bin")
 def export_bin(bl_obj):
     """Serialize a Blender object back to a mesh .bin.
@@ -1870,7 +1896,9 @@ def export_bin(bl_obj):
             solution="Select the imported model's armature, or its mesh",
         )
 
-    _, armature = _classify_mesh_ob(bl_mesh_objs[0])
+    bl_mesh_objs = _meshes_to_write(bl_mesh_objs)
+    _, armature = next((c for c in map(_classify_mesh_ob, bl_mesh_objs) if c[1] is not None),
+                       (None, None))
     if armature is None and bl_obj.type == "ARMATURE":
         armature = bl_obj
 

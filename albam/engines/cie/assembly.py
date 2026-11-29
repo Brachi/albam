@@ -590,7 +590,7 @@ def _partition(gobj, n_parts):
     return parts
 
 
-def spill_oversized_parts(assembly):
+def spill_oversized_parts(assembly, visible_only=False):
     """Split parts edited past the format's corner limit across the other
     parts of their group, whole islands at a time - what the Simple view
     does for its group objects, for a part replaced or edited directly.
@@ -601,6 +601,9 @@ def spill_oversized_parts(assembly):
     (a part "Replace whole group" emptied), then to those with the most
     room. The exporter writes every bone the moved faces are weighted to,
     so the receiving part's own bone table does not limit them.
+    With `visible_only` ("Export only visible meshes"), meshes hidden in
+    the viewport do not count and a part with none shown counts as empty:
+    what moves there takes the place of what it held.
     Returns [(from part, to part, corners)]."""
     import bmesh
     from .replace import HIDDEN_PROPERTY
@@ -614,6 +617,8 @@ def spill_oversized_parts(assembly):
         if asset.get(HIDDEN_PROPERTY):
             continue
         meshes = asset_meshes(asset)
+        if visible_only and any(m.visible_get() for m in meshes):
+            meshes = [m for m in meshes if m.visible_get()]
         counts = {m.name: estimate_corners(m.data) for m in meshes}
         if sum(counts.values()) <= MAX_PART_CORNERS:
             continue
@@ -629,13 +634,16 @@ def spill_oversized_parts(assembly):
                 spill.append((isl, c))
         siblings = [a for a in assets if a is not asset and a.get(GROUP_PROPERTY) == asset.get(GROUP_PROPERTY)]
 
+        def empty(a):
+            return a.get(HIDDEN_PROPERTY) or (visible_only and not any(m.visible_get() for m in asset_meshes(a)))
+
         def free(a):
-            if a.get(HIDDEN_PROPERTY):
+            if empty(a):
                 return MAX_PART_CORNERS
             return MAX_PART_CORNERS - sum(estimate_corners(m.data) for m in asset_meshes(a))
         plan = {}
         space = {a.name: free(a) for a in siblings}
-        order = sorted(siblings, key=lambda a: (not a.get(HIDDEN_PROPERTY), -space[a.name]))
+        order = sorted(siblings, key=lambda a: (not empty(a), -space[a.name]))
         for isl, c in spill:
             target = next((a for a in order if space[a.name] >= c), None)
             if target is None:
@@ -654,11 +662,11 @@ def spill_oversized_parts(assembly):
         all_moved = {f for _t, faces, _c in plan.values() for f in faces}
         pieces = []
         for target, faces, c in plan.values():
-            pieces.append((_cut_piece(src, set(faces), bmesh), target))
+            pieces.append((_cut_piece(src, set(faces), bmesh), target, bool(empty(target))))
             moved.append((asset.name, target.name, c))
         _delete_faces(src, all_moved, bmesh)
-        for piece, target in pieces:
-            _add_piece_to_part(piece, target)
+        for piece, target, replaces in pieces:
+            _add_piece_to_part(piece, target, replaces)
     return moved
 
 
@@ -686,12 +694,17 @@ def _cut_piece(src, faces, bmesh):
     return piece
 
 
-def _add_piece_to_part(piece, target):
+def _add_piece_to_part(piece, target, replaces=False):
     """Make mesh object `piece` part of `target`'s mesh, weights and
-    materials kept."""
+    materials kept; with `replaces` (the part was hidden) the piece becomes
+    the part's whole mesh and the part is shown."""
     from .replace import HIDDEN_PROPERTY
-    receiver = asset_meshes(target)[0]
-    if target.get(HIDDEN_PROPERTY):
+    meshes = asset_meshes(target)
+    receiver = next((m for m in meshes if m.get("cie.bone_ids")), meshes[0])
+    if replaces or target.get(HIDDEN_PROPERTY):
+        for extra in meshes:
+            if extra is not receiver:
+                extra.hide_set(True)
         # Only the invisible placeholder triangle lives there: the piece
         # becomes the part's whole mesh.
         old = receiver.data
@@ -701,7 +714,8 @@ def _add_piece_to_part(piece, target):
         for g in piece.vertex_groups:
             receiver.vertex_groups.new(name=g.name)
         receiver.hide_set(False)
-        del target[HIDDEN_PROPERTY]
+        if HIDDEN_PROPERTY in target:
+            del target[HIDDEN_PROPERTY]
         bpy.data.objects.remove(piece)
         return
     # join keeps world positions; both pieces already follow the same armature.

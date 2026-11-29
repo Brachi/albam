@@ -77,7 +77,7 @@ def export_whole_character(assembly):
     sync_assembly(assembly, visible_only=visible_only)
     # A part edited past the 65535-corner limit of a .bin gives the rest of
     # its geometry to the other parts of its group.
-    spilled = spill_oversized_parts(assembly)
+    spilled = spill_oversized_parts(assembly, visible_only=visible_only)
     for src, dst, corners in spilled:
         print(f"[re4uhd] {src}: {corners} face corners moved to {dst} (one .bin holds {0xFFFF})")
     assembly[SPILL_PROPERTY] = json.dumps(spilled)

@@ -190,3 +190,47 @@ def test_a_group_put_away_to_edit_its_parts_directly_keeps_those_edits(character
     names = [n for n, _d in files]
     assert os.path.basename(main.albam_asset.relative_path) in names
     assert not any(p.get(replace.HIDDEN_PROPERTY) for p in assembly.group_object_parts(body))
+
+
+def test_a_new_mesh_named_ahead_of_the_original_keeps_the_part_s_bones(character):
+    """Ada's body: the modder's "ASkin" sorted ahead of the imported mesh in
+    the part, and the exporter took the part's header and bone table from
+    it - none - so the body was written with no bones. The original was
+    hidden, so it must not be written either."""
+    from albam.engines.cie.chararc_ui import export_whole_character
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    col, gobjs = character
+    body = next((g for g in gobjs if g[assembly.GROUP_OBJECT_PROPERTY] == "body"), None)
+    if body is None:
+        return
+    part = assembly.group_object_parts(body)[0]
+    orig = assembly.asset_meshes(part)[0]
+    me = bpy.data.meshes.new("ASkin")
+    me.from_pydata([(0, 0, 0), (0.1, 0, 0), (0, 0.1, 0), (0.1, 0.1, 0)], [], [(0, 1, 3, 2)])
+    me.uv_layers.new(name="uv")
+    me.materials.append(orig.data.materials[0])
+    skin = bpy.data.objects.new("ASkin", me)
+    for c in orig.users_collection:
+        c.objects.link(skin)
+    skin.parent = orig.parent
+    mod = next((m for m in orig.modifiers if m.type == "ARMATURE"), None)
+    if mod:
+        skin.modifiers.new("Armature", "ARMATURE").object = mod.object
+    skin.vertex_groups.new(name="0").add([0, 1, 2, 3], 1.0, "REPLACE")
+    body.hide_set(True)
+    orig.hide_set(True)
+    assert assembly.asset_meshes(part)[0] is skin          # sorts first, as in the scene
+    settings = bpy.context.scene.albam.export_settings
+    before = getattr(settings, "export_visible", False)
+    settings.export_visible = True
+    try:
+        files, _ = export_whole_character(col)
+    finally:
+        settings.export_visible = before
+    data = dict(files)[os.path.basename(part.albam_asset.relative_path)]
+    b = Re4UhdBin.from_bytes(data)
+    b._read()
+    o = Re4UhdBin.from_bytes(part.albam_asset.original_bytes if hasattr(part.albam_asset, "original_bytes") else data)
+    o._read()
+    assert len(b.bones) == len(orig.get("cie.bone_ids")), "the part kept its whole bone table"
+    assert len(b.vertex_positions) <= 8, "only the new quad: the hidden original was left out"
