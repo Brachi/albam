@@ -5502,12 +5502,13 @@
      ]
     },
     {
-     "id": "gameplay.head",
+     "id": "gameplay.mercenaries",
      "contexts": [
-      "gameplay.campaign.costume.head"
+      "gameplay.mercenaries",
+      "menu.inventory"
      ],
-     "status": "supported",
-     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "status": "verified",
+     "source": "in-game color test 2026-11-30: Mercenaries (short red dress with harness) and an inventory screen",
      "model": "Em/pl0b.udas",
      "packs": [
       "ImagePackHD/0100000b.pack.yz2",
@@ -5527,12 +5528,13 @@
      }
     },
     {
-     "id": "gameplay.spy",
+     "id": "gameplay.assignment_ada",
      "contexts": [
-      "gameplay.campaign.costume.spy"
+      "gameplay.assignment_ada",
+      "menu.inventory.assignment_ada"
      ],
-     "status": "supported",
-     "source": "community guide for the 2007 port (JADERLINK), ids assumed unchanged in UHD",
+     "status": "verified",
+     "source": "in-game color test 2026-11-30: Assignment Ada (spy outfit, island) and its inventory screen",
      "model": "Em/pl0c.udas",
      "packs": [
       "ImagePackHD/0100000c.pack.yz2",
