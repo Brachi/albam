@@ -139,9 +139,17 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
         _bio4, rel = chararc.bio4_relative(archive.absolute_path)
         char_id, _target = chararc.catalog_lookup(rel or "")
         stem = (char_id or os.path.basename(archive.absolute_path).split(".")[0]).capitalize()
-        if not self.mod_name:
-            self.mod_name = f"{stem} mod"
-        self.filepath = f"{stem}.arc"
+        remembered = _remembered(context, rel)
+        if remembered:
+            # Exporting the same mod again: same file, same details - the
+            # file browser opens on the previous .arc, ready to overwrite.
+            for key, value in remembered.items():
+                if hasattr(self, key):
+                    setattr(self, key, value)
+        else:
+            if not self.mod_name:
+                self.mod_name = f"{stem} mod"
+            self.filepath = f"{stem}.arc"
         context.window_manager.fileselect_add(self)
         return {"RUNNING_MODAL"}
 
@@ -211,6 +219,9 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
         path = bpy.path.ensure_ext(bpy.path.abspath(self.filepath), ".arc")
         with open(path, "wb") as f:
             f.write(data)
+        _remember(context, rel, {"filepath": path, "mod_name": self.mod_name, "author": self.author,
+                                 "mod_version": self.mod_version, "description": self.description,
+                                 "make_fmm": self.make_fmm, "screenshot": self.screenshot})
         message = (f"Wrote {os.path.basename(path)}: {len(arc.bindings)} changes, "
                    f"{len(data) // 1024} KB")
         if skipped:
@@ -229,6 +240,28 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
                 message += (f"; building the Fluffy mod ({len(files)} game files) in the "
                             f"background - progress in {log}")
         return message
+
+
+REMEMBER_PROPERTY = "albam_re4uhd_character_arc_exports"
+
+
+def _remembered(context, rel):
+    """What the last Export Character ARC of `rel` used, saved in the .blend."""
+    import json
+    try:
+        return json.loads(context.scene.get(REMEMBER_PROPERTY, "{}")).get(rel or "", {})
+    except (ValueError, TypeError):
+        return {}
+
+
+def _remember(context, rel, values):
+    import json
+    try:
+        saved = json.loads(context.scene.get(REMEMBER_PROPERTY, "{}"))
+    except (ValueError, TypeError):
+        saved = {}
+    saved[rel or ""] = values
+    context.scene[REMEMBER_PROPERTY] = json.dumps(saved)
 
 
 # Baking means decompressing every game file a package touches; a cutscene

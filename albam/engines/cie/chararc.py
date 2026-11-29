@@ -700,6 +700,17 @@ def write_fmm_mod(outputs, game, meta, out_dir, screenshot_path=None, compress=T
     """
     from .lfs_decompress import xcompress_compress_re4hd
     os.makedirs(out_dir, exist_ok=True)
+    # A re-export overwrites the same mod folder: game files an earlier
+    # export wrote but this one does not would otherwise stay behind and be
+    # installed with it. Only the BIO4 tree and the files this writes are
+    # cleared - anything else the modder put in the folder is kept.
+    import shutil
+    stale = os.path.join(out_dir, "BIO4")
+    if os.path.isdir(stale):
+        shutil.rmtree(stale)
+    for name in os.listdir(out_dir):
+        if name.lower() == "modinfo.ini" or name.lower().startswith("screenshot."):
+            os.remove(os.path.join(out_dir, name))
     written = []
     for n, (rel, payload) in enumerate(sorted(outputs.items())):
         shipped = game.locate(rel)

@@ -84,6 +84,17 @@ def test_a_fluffy_mod_mirrors_the_install_s_file_names(game, tmp_path):
     assert "name=Leon mod" in ini and "author=me" in ini and "description=two lines" in ini
 
 
+def test_re_exporting_a_fluffy_mod_leaves_no_stale_game_files(game, tmp_path):
+    out = tmp_path / "Leon mod"
+    both = {"Em/pl00.udas": b"udas v1", "ImagePackHD/01000000.pack.yz2": b"pack v1"}
+    chararc.write_fmm_mod(both, game, {"name": "Leon mod"}, str(out))
+    (out / "readme.txt").write_text("mine")
+    chararc.write_fmm_mod({"Em/pl00.udas": b"udas v2"}, game, {"name": "Leon mod"}, str(out))
+    files = sorted(str(p.relative_to(out)).replace("\\", "/") for p in out.rglob("*") if p.is_file())
+    assert files == ["BIO4/Em/pl00.udas", "modinfo.ini", "readme.txt"]
+    assert (out / "BIO4" / "Em" / "pl00.udas").read_bytes() == b"udas v2"
+
+
 def test_a_fluffy_mod_compresses_what_the_install_ships_compressed(game, tmp_path):
     from albam.engines.cie.lfs_decompress import xcompress_compress_re4hd, xcompress_decompress_re4hd
     from albam.engines.cie.structs.lfs import Lfs
