@@ -166,6 +166,29 @@ def test_with_a_fluffy_mod_installed_exports_read_the_originals(fluffy_install):
     assert chararc.GameFiles(str(root / "BIO4")).payload("Em/pl00.udas") == b"installed by a mod"
 
 
+def test_with_a_fluffy_mod_installed_new_slots_go_on_the_original_tpl(fluffy_install):
+    """The VFS reads the installed (modded) pl00.udas, whose .tpl already
+    had slots for an earlier build's textures: re-exported, those slots
+    pointed past the end of the original pack."""
+    from albam.engines.cie import fluffy
+    from albam.engines.cie.lfs_decompress import xcompress_compress_re4hd
+    from albam.engines.cie.textures import TextureExport
+    root, fmm = fluffy_install
+    fluffy.remember_mods_dir(str(fmm / "Mods"))
+    modded = _build_udas([("BIN", b"MESH0..." * 10), ("TPL", _tpl(0, 1, 29, 30))])
+    original = _build_udas([("BIN", b"MESH0..." * 10), ("TPL", _tpl(0, 1))])
+    installed = root / "BIO4" / "Em" / "pl00.udas.lfs"
+    installed.write_bytes(xcompress_compress_re4hd(modded, compress=False))
+    (fmm / "Backup" / "BIO4" / "Em" / "pl00.udas.lfs").write_bytes(
+        xcompress_compress_re4hd(original, compress=False))
+    (fmm / "installed.ini").write_text((fmm / "installed.ini").read_text() + "file=BIO4\\Em\\pl00.udas.lfs\n")
+    tpl_vfile = SimpleNamespace(root_vfile=SimpleNamespace(absolute_path=str(installed)),
+                                relative_path="pl00_001.tpl", display_name="pl00_001.tpl",
+                                get_bytes=lambda: _tpl(0, 1, 29, 30))
+    export = SimpleNamespace(_tpl_vfile=tpl_vfile)
+    assert TextureExport._original_tpl_bytes(export) == _tpl(0, 1)
+
+
 def test_fluffy_never_sees_a_half_written_mod(game, tmp_path):
     """Fluffy installed a mod while its HD pack was still being compressed:
     new model + old pack without the new textures = crash. Nothing may appear

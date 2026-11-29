@@ -168,6 +168,30 @@ def test_two_packages_appending_textures_are_renumbered(game):
     assert report.conflicts == []
 
 
+def test_new_textures_numbered_past_the_pack_s_end_are_compacted(game):
+    """Exported while a mod had grown Leon's pack (29 -> 33 textures), the
+    mask's textures were numbered 33 and 34 on an original pack of 29; bake
+    refused. They go right after the original's last texture instead, and
+    the .tpl that uses them is rewritten to match."""
+    arc = _arc(game, "mask", [
+        ("pack:ImagePackHD/01000000.pack.yz2#006", "append", FAKE_DDS + b"\xa1", {}),
+        ("pack:ImagePackHD/01000000.pack.yz2#005", "append", FAKE_DDS + b"\xa0", {}),
+        ("udas:Em/pl00.udas#001", "replace", _tpl(0, 5, 6), {}),
+    ])
+    report = chararc.bake([arc], game)
+    textures = [d for _n, d in _entries(report.outputs["ImagePackHD/01000000.pack.yz2"])]
+    assert textures == [FAKE_DDS, FAKE_TGA, FAKE_DDS + b"\xa0", FAKE_DDS + b"\xa1"]
+    entries = chararc.udas_entries(report.outputs["Em/pl00.udas"])
+    assert [s.texture_id for s in read_tpl(entries[1][1])[1]] == [0, 2, 3]
+
+
+def test_a_tpl_naming_a_texture_the_pack_lacks_is_refused(game):
+    """That is a crash on load in game."""
+    arc = _arc(game, "stale", [("udas:Em/pl00.udas#001", "replace", _tpl(0, 1, 7), {})])
+    with pytest.raises(chararc.ArcError, match="crash"):
+        chararc.bake([arc], game)
+
+
 def test_two_packages_replacing_one_entry_report_a_conflict(game):
     a = _arc(game, "first", [("udas:Em/pl00.udas#002", "replace", b"A" * 16, {})])
     b = _arc(game, "second", [("udas:Em/pl00.udas#002", "replace", b"B" * 16, {})])

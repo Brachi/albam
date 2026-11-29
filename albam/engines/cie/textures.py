@@ -798,7 +798,26 @@ class TextureExport:
                         f"archive the model came from",
                 solution="Add the model's archive back to the VFS and export again",
             )
-        return read_tpl(self._tpl_vfile.get_bytes())
+        return read_tpl(self._original_tpl_bytes())
+
+    def _original_tpl_bytes(self):
+        """The .tpl as the game shipped it. The VFS reads the install, and
+        while a Fluffy mod is installed that is the mod's .tpl - slots for the
+        mod's own textures included, which a new export would carry along
+        pointing past the end of the original pack (see fluffy.py)."""
+        from .fs import LfsFS
+        root = self._tpl_vfile.root_vfile
+        path = getattr(root, "absolute_path", "") if root else ""
+        original = _original_path(path) if path else path
+        if not original or original == path or not original.lower().endswith(".lfs"):
+            return self._tpl_vfile.get_bytes()
+        archive = LfsFS(original)
+        try:
+            name = "/" + (self._tpl_vfile.relative_path or self._tpl_vfile.display_name).lstrip("/\\")
+            data = archive._data.get(name.replace("\\", "/"))
+        finally:
+            archive.close()
+        return data if data is not None else self._tpl_vfile.get_bytes()
 
     def _add_slots(self, pending, carried):
         magic, slots = self._load_tpl()

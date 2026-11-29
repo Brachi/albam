@@ -650,18 +650,24 @@ def bake(arcs, game, check_base=True):
         bindings = [b for b in arc.bindings if parse_target(b.target)[0] in ADAPTERS]
         report.skipped.extend(f"{name}: {b.target}" for b in arc.bindings if b not in bindings)
 
-        # texture renumbering for packs this package appends to
+        # Texture renumbering for packs this package appends to: its new
+        # textures go right after the original's last one (after earlier
+        # packages' appends), in their order, with no gaps - whatever numbers
+        # the export gave them. An export made while a mod had already grown
+        # the pack numbered them after the mod's (e.g. 33, 34 on a pack of 29),
+        # which the pack cannot hold; the .tpl blobs are rewritten to match.
         remap = {}   # pack_id -> {old index: new index}
-        appended_here = {}
+        appended = {}   # pack_id -> (original count, {old indices})
         for b in bindings:
             kind, rel, index = parse_target(b.target)
             if kind == "pack" and b.op == "append":
                 pack_id, extensions = pack_info(game.payload(rel))
-                shift = append_shift.get(pack_id, 0)
-                remap.setdefault(pack_id, {})[index] = index + shift
-                appended_here[pack_id] = max(appended_here.get(pack_id, 0), index + 1 - len(extensions))
-        for pack_id, n in appended_here.items():
-            append_shift[pack_id] = append_shift.get(pack_id, 0) + n
+                appended.setdefault(pack_id, (len(extensions), set()))[1].add(index)
+        for pack_id, (count, olds) in appended.items():
+            first = count + append_shift.get(pack_id, 0)
+            remap[pack_id] = {old: first + rank for rank, old in enumerate(sorted(olds))}
+            append_shift[pack_id] = append_shift.get(pack_id, 0) + len(olds)
+        renumbered = {p: m for p, m in remap.items() if any(o != n for o, n in m.items())}
 
         for b in bindings:
             kind, rel, index = parse_target(b.target)
@@ -678,8 +684,8 @@ def bake(arcs, game, check_base=True):
             if kind == "pack" and b.op == "append":
                 pack_id, _ = pack_info(original)
                 index = remap[pack_id][index]
-            if kind == "udas" and _is_tpl(data) and any(remap.values()):
-                data = _remap_tpl(data, remap)
+            if kind == "udas" and _is_tpl(data) and renumbered:
+                data = _remap_tpl(data, renumbered)
             slot = per_file.setdefault((kind, rel), {})
             key = index
             if b.op == "append" and kind == "udas":
@@ -700,7 +706,37 @@ def bake(arcs, game, check_base=True):
             else:
                 ops.append((key, op, data, ext))
         report.outputs[rel] = ADAPTERS[kind].apply(original, ops)
+    _check_tpl_slots(report.outputs, game)
     return report
+
+
+def _check_tpl_slots(outputs, game):
+    """Refuse a result whose .tpl names a texture its pack does not have:
+    the game crashes loading the model (a new model with the old pack did
+    exactly that). Packs not in the install are not checked."""
+    from .tpl_io import read_tpl
+    counts = {}
+
+    def count(pack_id):
+        if pack_id not in counts:
+            sizes = [len(pack_info(outputs.get(rel) or game.payload(rel))[1])
+                     for rel in game.pack_files(pack_id)]
+            counts[pack_id] = min(sizes) if sizes else None
+        return counts[pack_id]
+
+    for rel, payload in outputs.items():
+        if not rel.lower().endswith(".udas"):
+            continue
+        for i, (ext, data) in enumerate(udas_entries(payload)):
+            if ext.upper() != "TPL":
+                continue
+            for slot in read_tpl(data)[1]:
+                n = count(slot.pack_id)
+                if n is not None and slot.texture_id >= n:
+                    raise ArcError(
+                        f"{rel} entry {i:03d} (.tpl) uses texture {slot.texture_id} of pack "
+                        f"{slot.pack_id:08x}, which has {n}: the game would crash. Re-import the "
+                        f"model from the original game files and export again.")
 
 
 # ------------------------------------------------------------- Fluffy Mod Manager
