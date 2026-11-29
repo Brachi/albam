@@ -298,3 +298,41 @@ def test_a_hidden_part_exports_as_one_invisible_triangle(
         assert len(positions) == 1
     finally:
         _cleanup()
+
+
+def test_autoset_fits_a_hand_weighted_part_to_the_game_s_limits(made):
+    """A body weighted by hand and placed under Ada's armature had 4821
+    weight combinations (the game takes 255) and nothing fitted them: only
+    Replace with selection did. Autoset does now, on the part's shown meshes."""
+    import random
+    from albam.engines.cie.replace import autoset_message, autoset_re4
+    arm = bpy.data.objects.new("albam-test-part", bpy.data.armatures.new("albam-test-part"))
+    bpy.context.scene.collection.objects.link(arm)
+    made.append(arm)
+    arm.albam_asset.app_id = "re4uhd"
+    group = bpy.data.node_groups.new("RE4UHD shader", "ShaderNodeTree")
+    group.interface.new_socket("Diffuse BM", in_out="INPUT", socket_type="NodeSocketColor")
+    mat = bpy.data.materials.new("albam-test-weights")
+    mat.use_nodes = True
+    mat.node_tree.nodes.new("ShaderNodeGroup").node_tree = group
+    obj = _grid("albam-test-heavy-weights", n=30)
+    made.append(obj)
+    obj.parent = arm
+    obj.data.materials.append(mat)
+    rng = random.Random(7)
+    groups = [obj.vertex_groups.new(name=str(i)) for i in range(5)]
+    for v in obj.data.vertices:
+        for g in groups:
+            g.add([v.index], rng.uniform(0.05, 1.0), "REPLACE")
+    assert replace.count_weight_maps([obj]) > 255
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    obj.select_set(True)
+    try:
+        summary = autoset_re4(bpy.context)
+        assert replace.count_weight_maps([obj]) <= 255
+        assert all(sum(1 for g in v.groups if g.weight > 0) <= 3 for v in obj.data.vertices)
+        assert summary["weights_fitted"] and "Weights fitted" in autoset_message(summary)
+    finally:
+        bpy.data.materials.remove(mat)
+        bpy.data.node_groups.remove(group)

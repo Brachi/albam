@@ -753,6 +753,29 @@ def autoset_re4(context):
                          if not any(g.weight > 0 and names.get(g.group, "").isdigit() for g in v.groups))
         if unweighted and not obj.get(GROUP_OBJECT_PROPERTY):
             summary["unweighted"][obj.name] = unweighted
+    # The game takes at most 3 bones per vertex and 255 distinct weight
+    # combinations per part (past that the unpatched game is reported to
+    # crash). Replace with selection fits a part's weights; a model weighted
+    # by hand and placed under the armature never went through it - a body
+    # brought in that way had 4821 combinations. Fitted here, on the meshes
+    # the part will write (shown ones), once per part.
+    summary["weights_fitted"] = []
+    parts = {}
+    for obj in objs:
+        if obj.get(GROUP_OBJECT_PROPERTY):
+            continue   # group objects are fitted when they are split back (sync_group)
+        asset = _re4_asset_of(obj)
+        if asset is not None:
+            parts[asset.name] = asset
+    for asset in parts.values():
+        meshes = asset_meshes(asset)
+        shown = [m for m in meshes if m.visible_get()] or meshes
+        over = any(sum(1 for g in v.groups if g.weight > 0) > MAX_INFLUENCES
+                   for m in shown for v in m.data.vertices)
+        before = count_weight_maps(shown)
+        if before > MAX_WEIGHT_MAPS or over:
+            _step, maps, infl = fit_weights(shown)
+            summary["weights_fitted"].append((asset.name, before, maps))
     summary["new_textures"] = sorted(summary["new_textures"])
     summary["shine_added"] = sorted(summary["shine_added"])
     return summary
@@ -764,6 +787,9 @@ def autoset_message(summary):
              f"Materials: {summary['already_re4']} already RE4, {summary['converted']} converted.",
              f"New textures (added to the character's pack on export): {len(summary['new_textures'])}"
              + (f" - {', '.join(summary['new_textures'][:4])}" if summary["new_textures"] else "")]
+    for name, before, after in summary.get("weights_fitted", []):
+        lines.append(f"Weights fitted to the game's limits on {name}: {before} combinations -> {after} "
+                     f"(max 255, 3 bones per vertex)")
     if summary.get("shine_added"):
         lines.append(f"Shine (specular) added so the normal map shows in game: "
                      f"{', '.join(summary['shine_added'][:4])}")
