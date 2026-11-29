@@ -161,3 +161,32 @@ def test_a_part_over_the_corner_limit_spills_whole_islands(monkeypatch):
     finally:
         bpy.data.objects.remove(obj)
         bpy.data.meshes.remove(mesh)
+
+
+def test_a_group_put_away_to_edit_its_parts_directly_keeps_those_edits(character):
+    """The modder hid "pl16 Body" and replaced pl16_000's mesh directly, with
+    "Export only visible meshes" on: the hidden group object made export
+    hide the whole body in game, and the part's own edit was never used."""
+    from albam.engines.cie.chararc_ui import export_whole_character
+    col, gobjs = character
+    by_key = {g[assembly.GROUP_OBJECT_PROPERTY]: g for g in gobjs}
+    body = by_key.get("body")
+    if body is None:
+        return
+    main = assembly.group_object_parts(body)[0]
+    mesh = assembly.asset_meshes(main)[0]
+    body.hide_set(True)
+    mesh.hide_set(False)
+    for v in mesh.data.vertices:
+        v.co.z += 0.01
+    assert assembly.worked_on_part_by_part(body)
+    settings = bpy.context.scene.albam.export_settings
+    before = getattr(settings, "export_visible", False)
+    settings.export_visible = True
+    try:
+        files, _skipped = export_whole_character(col)
+    finally:
+        settings.export_visible = before
+    names = [n for n, _d in files]
+    assert os.path.basename(main.albam_asset.relative_path) in names
+    assert not any(p.get(replace.HIDDEN_PROPERTY) for p in assembly.group_object_parts(body))

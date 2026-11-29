@@ -604,12 +604,14 @@ def spill_oversized_parts(assembly):
     Returns [(from part, to part, corners)]."""
     import bmesh
     from .replace import HIDDEN_PROPERTY
-    behind = parts_behind_group_objects(assembly)
     alternates = _alt_collection_objects(assembly)
     assets = [a for a in assembly_assets(assembly) if a not in alternates and asset_meshes(a)]
     moved = []
     for asset in assets:
-        if asset.name in behind or asset.get(HIDDEN_PROPERTY):
+        # After sync_assembly a group object's parts hold their final
+        # geometry, within the limit (sync_group splits it that way), so a
+        # part over it here was edited directly - wherever it sits.
+        if asset.get(HIDDEN_PROPERTY):
             continue
         meshes = asset_meshes(asset)
         counts = {m.name: estimate_corners(m.data) for m in meshes}
@@ -625,8 +627,7 @@ def spill_oversized_parts(assembly):
                 keep_total += c
             else:
                 spill.append((isl, c))
-        siblings = [a for a in assets if a is not asset and a.name not in behind
-                    and a.get(GROUP_PROPERTY) == asset.get(GROUP_PROPERTY)]
+        siblings = [a for a in assets if a is not asset and a.get(GROUP_PROPERTY) == asset.get(GROUP_PROPERTY)]
 
         def free(a):
             if a.get(HIDDEN_PROPERTY):
@@ -792,16 +793,31 @@ def sync_assembly(assembly, visible_only=False):
     as nothing (its parts hidden in game)."""
     changed = []
     for gobj in group_objects(assembly):
+        if worked_on_part_by_part(gobj):
+            continue
         changed += sync_group(gobj, as_empty=visible_only and not gobj.visible_get())
     return changed
 
 
+def worked_on_part_by_part(gobj):
+    """True when the group object is hidden and one of its parts is shown:
+    the modder put the group object away to edit the game's parts directly
+    (a model replaced into pl16_000, say). Its parts are then exported as
+    they are - syncing would write the untouched group object over them,
+    and "Export only visible meshes" would hide the whole group in game."""
+    if gobj.visible_get():
+        return False
+    return any(m.visible_get() for p in group_object_parts(gobj) for m in asset_meshes(p))
+
+
 def parts_behind_group_objects(assembly):
     """Every part a group object stands for, alternate hand poses included -
-    hidden in the viewport by design, so never judged by their visibility."""
+    hidden in the viewport by design, so never judged by their visibility.
+    Parts of a group worked on part by part stand for themselves."""
     names = set()
     for gobj in group_objects(assembly):
-        names.update(gobj.get(PARTS_PROPERTY, []))
+        if not worked_on_part_by_part(gobj):
+            names.update(gobj.get(PARTS_PROPERTY, []))
         names.update(gobj.get(ALTERNATES_PROPERTY, []))
     return names
 
