@@ -1465,6 +1465,26 @@ def _texture_export(bl_obj, bl_mesh_objs, bl_materials, app_id):
     return TextureExport(app_id, bl_obj.name, mesh_properties.tpl_id, bindings, carried)
 
 
+# material_flag says which texture slots the game binds (see re4-uhd-bin.ksy):
+# a slot holding a texture with its bit clear is ignored in game.
+_SLOT_FLAG_BITS = (("bump_map", 0x01), ("opacity_map", 0x04), ("custom_specular_map", 0x10))
+
+
+def _synced_material_flag(custom_properties, dst_material):
+    """material_flag with the bit of every slot that gained a texture in
+    Blender set, and of every slot that lost one cleared. Slots left as they
+    came keep their bit untouched, so an unedited material is unchanged."""
+    flag = dst_material.material_flag
+    for field, bit in _SLOT_FLAG_BITS:
+        before = getattr(custom_properties, field)
+        after = getattr(dst_material, field)
+        if before == NO_TEXTURE and after != NO_TEXTURE:
+            flag |= bit
+        elif before != NO_TEXTURE and after == NO_TEXTURE:
+            flag &= ~bit
+    return flag
+
+
 def _serialize_material(dst_bin, bl_material, strip_lengths, app_id, slots=None):
     """One material plus the face-index block that follows it inline.
 
@@ -1501,6 +1521,7 @@ def _serialize_material(dst_bin, bl_material, strip_lengths, app_id, slots=None)
                 # the carried indices stand.
                 continue
             setattr(dst_material, field, index)
+        dst_material.material_flag = _synced_material_flag(custom_properties, dst_material)
 
     dst_face_index = dst_bin.FaceIndex(_parent=dst_material, _root=dst_bin._root)
     strips = []

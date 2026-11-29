@@ -115,6 +115,46 @@ def test_a_fluffy_mod_never_overwrites_a_folder_that_is_not_one(game, tmp_path):
     assert (out / "BIO4").is_dir() and (out / "keep.txt").exists()
 
 
+def test_fluffy_never_sees_a_half_written_mod(game, tmp_path):
+    """Fluffy installed a mod while its HD pack was still being compressed:
+    new model + old pack without the new textures = crash. Nothing may appear
+    in the mod folder until every file is done."""
+    out = tmp_path / "Mods" / "mask mod"
+    seen = []
+    chararc.write_fmm_mod({"Em/pl00.udas": b"u", "ImagePackHD/01000000.pack.yz2": b"p"}, game,
+                          {"name": "mask mod"}, str(out),
+                          progress=lambda *_: seen.append(out.exists() and any(out.iterdir())))
+    assert seen == [False, False]
+    assert (out / "modinfo.ini").exists() and (out / "BIO4" / "ImagePackHD").is_dir()
+
+
+def test_a_texture_slot_filled_in_blender_turns_its_material_flag_on():
+    from albam.engines.cie.mesh import NO_TEXTURE, _synced_material_flag
+    carried = SimpleNamespace(bump_map=NO_TEXTURE, opacity_map=3, custom_specular_map=NO_TEXTURE)
+    written = SimpleNamespace(material_flag=0x04 | 0x02, bump_map=6, opacity_map=NO_TEXTURE,
+                              custom_specular_map=NO_TEXTURE)
+    # normal map added -> 0x01 on; alpha removed -> 0x04 off; generic specular untouched
+    assert _synced_material_flag(carried, written) == 0x01 | 0x02
+    unchanged = SimpleNamespace(material_flag=0x0B, bump_map=NO_TEXTURE, opacity_map=3,
+                                custom_specular_map=NO_TEXTURE)
+    assert _synced_material_flag(carried, unchanged) == 0x0B   # odd shipped flags stay as they are
+
+
+def test_a_new_normal_map_keeps_its_alpha(tmp_path):
+    """RE4 keeps the normal's Y in alpha; a new normal map was written as DXT1."""
+    from albam.engines.cie.textures import _encode_keeping_alpha
+    img = bpy.data.images.new("albam-test-normal", 8, 8, alpha=True)
+    try:
+        dxt1 = bytearray(FAKE_DDS)
+        dxt1[84:88] = b"DXT1"
+        data, ext = _encode_keeping_alpha(img, bytes(dxt1))
+        assert ext == "dds" and data[84:88] == b"DXT5"
+        data, ext = _encode_keeping_alpha(img, FAKE_TGA)
+        assert ext == "tga" and data[16] == 32
+    finally:
+        bpy.data.images.remove(img)
+
+
 def test_reading_game_files_never_leaves_them_locked(tmp_path):
     """Export Character ARC reads the install's .lfs files; a handle left open
     kept pl00.udas.lfs locked while Blender ran, and Fluffy could not install."""

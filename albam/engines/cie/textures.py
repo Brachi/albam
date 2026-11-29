@@ -539,6 +539,20 @@ def _image_was_edited(bl_image, custom_properties):
     return current is None or _crc(current) != custom_properties.source_crc
 
 
+def _encode_keeping_alpha(bl_image, original):
+    """(bytes, extension) for a new normal map: RE4 keeps the normal's Y in
+    the alpha channel (engines/cie/material.py), which DXT1 throws away -
+    Leon's own normal maps are 32-bit TGAs. DXT5 keeps it at a quarter of
+    the TGA's size; a DDS the user made goes in as it is."""
+    current = _image_current_bytes(bl_image)
+    if current and current[:4] == b"DDS ":
+        return current, "dds"
+    if original[:4] != b"DDS ":
+        return image_to_tga(bl_image), "tga"
+    has_mipmaps = struct.unpack_from("<I", original, 28)[0] > 1
+    return image_to_dds(bl_image, "DXT5", mipmaps=has_mipmaps), "dds"
+
+
 def _encode_like(bl_image, original):
     """(bytes, extension) for `bl_image`, in the format of `original` - the
     texture it stands in for - unless it already is a DDS.
@@ -770,7 +784,10 @@ class TextureExport:
                 data = self._replaced.get(name) or self._pack(pack_id)[texture_id][1]
                 info = _info_from_properties(custom_properties)
             else:
-                data, extension = _encode_like(bl_image, template_bytes)
+                if field == "bump_map":
+                    data, extension = _encode_keeping_alpha(bl_image, template_bytes)
+                else:
+                    data, extension = _encode_like(bl_image, template_bytes)
                 pack_id, texture_id = target_pack, next_texture_id
                 next_texture_id += 1
                 self.vfiles.append(VirtualFileData(

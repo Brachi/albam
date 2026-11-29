@@ -715,38 +715,51 @@ def write_fmm_mod(outputs, game, meta, out_dir, screenshot_path=None, compress=T
             not os.path.isfile(os.path.join(out_dir, "modinfo.ini")):
         raise ArcError(f"{out_dir} already exists and is not a Fluffy mod folder (no modinfo.ini); "
                        f"pick another mod name or folder")
-    os.makedirs(out_dir, exist_ok=True)
-    # A re-export overwrites the same mod folder: game files an earlier
-    # export wrote but this one does not would otherwise stay behind and be
-    # installed with it. Only the BIO4 tree and the files this writes are
-    # cleared - anything else the modder put in the folder is kept.
     import shutil
-    stale = os.path.join(out_dir, "BIO4")
-    if os.path.isdir(stale):
-        shutil.rmtree(stale)
-    for name in os.listdir(out_dir):
-        if name.lower() == "modinfo.ini" or name.lower().startswith("screenshot."):
-            os.remove(os.path.join(out_dir, name))
-    written = []
-    for n, (rel, payload) in enumerate(sorted(outputs.items())):
-        shipped = game.locate(rel)
-        as_lfs = shipped is None or shipped.lower().endswith(".lfs")
-        data = xcompress_compress_re4hd(payload, compress=compress) if as_lfs else payload
-        rel_out = "BIO4/" + rel + (".lfs" if as_lfs else "")
-        path = os.path.join(out_dir, *rel_out.split("/"))
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "wb") as f:
-            f.write(data)
-        written.append(rel_out)
-        if progress:
-            progress(n + 1, len(outputs), rel_out)
-    screenshot = None
-    if screenshot_path and os.path.isfile(screenshot_path):
-        screenshot = "screenshot" + os.path.splitext(screenshot_path)[1].lower()
-        with open(screenshot_path, "rb") as src, open(os.path.join(out_dir, screenshot), "wb") as dst:
-            dst.write(src.read())
-    with open(os.path.join(out_dir, "modinfo.ini"), "w", encoding="utf-8", newline="\r\n") as f:
-        f.write(fmm_modinfo(meta, screenshot))
+    import tempfile
+    # Compressing the packs takes seconds; installing a half-written mod
+    # (new model, old HD pack without its new textures) crashes the game.
+    # So the mod is built in a staging folder outside Mods - which Fluffy
+    # scans - and only moved in once complete, modinfo.ini last.
+    staging = tempfile.mkdtemp(prefix="albam-fmm-")
+    try:
+        written = []
+        for n, (rel, payload) in enumerate(sorted(outputs.items())):
+            shipped = game.locate(rel)
+            as_lfs = shipped is None or shipped.lower().endswith(".lfs")
+            data = xcompress_compress_re4hd(payload, compress=compress) if as_lfs else payload
+            rel_out = "BIO4/" + rel + (".lfs" if as_lfs else "")
+            path = os.path.join(staging, *rel_out.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+            written.append(rel_out)
+            if progress:
+                progress(n + 1, len(outputs), rel_out)
+        screenshot = None
+        if screenshot_path and os.path.isfile(screenshot_path):
+            screenshot = "screenshot" + os.path.splitext(screenshot_path)[1].lower()
+            shutil.copyfile(screenshot_path, os.path.join(staging, screenshot))
+
+        os.makedirs(out_dir, exist_ok=True)
+        # A re-export overwrites the same mod folder: game files an earlier
+        # export wrote but this one does not would otherwise stay behind and
+        # be installed with it. Only the BIO4 tree and the files this writes
+        # are cleared - anything else the modder put in the folder is kept.
+        stale = os.path.join(out_dir, "BIO4")
+        if os.path.isdir(stale):
+            shutil.rmtree(stale)
+        for name in os.listdir(out_dir):
+            if name.lower() == "modinfo.ini" or name.lower().startswith("screenshot."):
+                os.remove(os.path.join(out_dir, name))
+        if os.path.isdir(os.path.join(staging, "BIO4")):
+            shutil.move(os.path.join(staging, "BIO4"), stale)
+        if screenshot:
+            shutil.move(os.path.join(staging, screenshot), os.path.join(out_dir, screenshot))
+        with open(os.path.join(out_dir, "modinfo.ini"), "w", encoding="utf-8", newline="\r\n") as f:
+            f.write(fmm_modinfo(meta, screenshot))
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
     return written
 
 
