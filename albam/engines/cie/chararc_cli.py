@@ -50,7 +50,10 @@ def cmd_fmm(arc_path, bio4, out_dir, log, screenshot=None):
         _log(log, f"baking {len(arc.bindings)} changes")
         report = chararc.bake([arc], game)
         _log(log, f"writing {len(report.outputs)} files to {out_dir}")
+        # The operator's "Compress for release" choice (stored = fast test build).
+        compress = os.environ.get("ALBAM_FMM_COMPRESS", "1") != "0"
         chararc.write_fmm_mod(report.outputs, game, arc.meta, out_dir, screenshot_path=screenshot,
+                              compress=compress,
                               progress=lambda i, n, rel: _log(log, f"  {i}/{n} {rel}"))
         _log(log, "DONE - copy the mod folder into Fluffy Mod Manager's Games\\RE4\\Mods")
     except Exception as exc:  # reported in the log the user is pointed at

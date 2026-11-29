@@ -126,6 +126,10 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
         description="Also write a ready-to-install mod folder next to the .arc "
                     "(copy it into Fluffy's Games\\RE4\\Mods)")
     screenshot: bpy.props.StringProperty(name="Screenshot", subtype="FILE_PATH", default="")  # noqa: F821
+    compress_fmm: bpy.props.BoolProperty(  # noqa: F821
+        name="Compress for release", default=False,
+        description="Compress the Fluffy mod's game files: about half the size, but the export "
+                    "takes much longer. Leave off while testing; turn on for the version you share")
 
     @classmethod
     def poll(cls, context):
@@ -161,6 +165,7 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
         layout.prop(self, "make_fmm")
         if self.make_fmm:
             layout.prop(self, "screenshot")
+            layout.prop(self, "compress_fmm")
         archive = _selected_archive(context)
         if archive and _assembly_for(archive):
             layout.label(text="Whole character: only edited parts are packaged", icon="INFO")
@@ -175,6 +180,10 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
         return {"FINISHED"}
 
     def _execute(self, context):
+        from .fluffy import remember_mods_dir
+        # Saving into Fluffy's Mods folder tells albam where Fluffy keeps the
+        # originals of what its mods replaced - read below instead of a mod.
+        remember_mods_dir(os.path.dirname(bpy.path.abspath(self.filepath) or "."))
         archive = _selected_archive(context)
         bio4, rel = chararc.bio4_relative(archive.absolute_path)
         if bio4 is None:
@@ -222,6 +231,8 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
         _remember(context, rel, {"filepath": path, "mod_name": self.mod_name, "author": self.author,
                                  "mod_version": self.mod_version, "description": self.description,
                                  "make_fmm": self.make_fmm, "screenshot": self.screenshot})
+        # compress_fmm is not remembered: a release build is a one-off, and
+        # the next test export should be fast again.
         message = (f"Wrote {os.path.basename(path)}: {len(arc.bindings)} changes, "
                    f"{len(data) // 1024} KB")
         if skipped:
@@ -232,10 +243,11 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
             files = {chararc.parse_target(b.target)[1] for b in arc.bindings}
             if len(files) <= BACKGROUND_THRESHOLD:
                 baked = chararc.bake([chararc.read_arc(data)], game)
-                chararc.write_fmm_mod(baked.outputs, game, meta, fmm_dir, screenshot_path=screenshot)
+                chararc.write_fmm_mod(baked.outputs, game, meta, fmm_dir, screenshot_path=screenshot,
+                                      compress=self.compress_fmm)
                 message += f"; Fluffy mod: {fmm_dir}"
             else:
-                log = start_background_fmm(path, bio4, fmm_dir, screenshot)
+                log = start_background_fmm(path, bio4, fmm_dir, screenshot, compress=self.compress_fmm)
                 message += (f"; building the Fluffy mod ({len(files)} game files) in the "
                             f"background - progress in {log}")
         return message
@@ -269,7 +281,7 @@ def _remember(context, rel, values):
 BACKGROUND_THRESHOLD = 12
 
 
-def start_background_fmm(arc_path, bio4, fmm_dir, screenshot=None):
+def start_background_fmm(arc_path, bio4, fmm_dir, screenshot=None, compress=True):
     """Run chararc_cli.py (bpy-free) in a child Python that sees the same
     modules this Blender does; returns the progress log path."""
     import subprocess
@@ -279,7 +291,8 @@ def start_background_fmm(arc_path, bio4, fmm_dir, screenshot=None):
     args = [sys.executable, script, "fmm", arc_path, bio4, fmm_dir, log]
     if screenshot:
         args.append(screenshot)
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p),
+               ALBAM_FMM_COMPRESS="1" if compress else "0")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     subprocess.Popen(args, env=env, creationflags=flags, close_fds=True)
     return log

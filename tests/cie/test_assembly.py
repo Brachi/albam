@@ -115,6 +115,42 @@ def test_a_fluffy_mod_never_overwrites_a_folder_that_is_not_one(game, tmp_path):
     assert (out / "BIO4").is_dir() and (out / "keep.txt").exists()
 
 
+@pytest.fixture
+def fluffy_install(tmp_path, monkeypatch):
+    """A game with a Fluffy mod installed over Em/pl00.udas, and Fluffy's own
+    folder holding the original in Backup."""
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    root = tmp_path / "Resident Evil 4"
+    (root / "BIO4" / "Em").mkdir(parents=True)
+    (root / "BIO4" / "Em" / "pl00.udas").write_bytes(b"installed by a mod")
+    (root / "BIO4" / "Em" / "pl02.udas").write_bytes(b"untouched")
+    (root / "ModdedByFluffyModManager.txt").write_text("x")
+    fmm = tmp_path / "modmanager" / "Games" / "RE4"
+    (fmm / "Mods").mkdir(parents=True)
+    (fmm / "Backup" / "BIO4" / "Em").mkdir(parents=True)
+    (fmm / "Backup" / "BIO4" / "Em" / "pl00.udas").write_bytes(b"original")
+    (fmm / "installed.ini").write_text(
+        f"GameInstallPath={root}\n\n[mask mod]\nfile=BIO4\\Em\\pl00.udas\n")
+    return root, fmm
+
+
+def test_with_a_fluffy_mod_installed_exports_read_the_originals(fluffy_install):
+    """Exporting with the previous version of the mod installed took the mod
+    for the original: textures were appended after the mod's, and the packs
+    grew with every re-export."""
+    from albam.engines.cie import fluffy
+    root, fmm = fluffy_install
+    game = chararc.GameFiles(str(root / "BIO4"))
+    with pytest.raises(chararc.ArcError, match="Fluffy"):
+        game.payload("Em/pl00.udas")            # Fluffy's folder not known yet: refuse, never guess
+    assert fluffy.remember_mods_dir(str(fmm / "Mods")) == str(fmm)
+    game = chararc.GameFiles(str(root / "BIO4"))
+    assert game.payload("Em/pl00.udas") == b"original"
+    assert game.payload("Em/pl02.udas") == b"untouched"
+    (root / "ModdedByFluffyModManager.txt").unlink()   # nothing installed: the install is the original
+    assert chararc.GameFiles(str(root / "BIO4")).payload("Em/pl00.udas") == b"installed by a mod"
+
+
 def test_fluffy_never_sees_a_half_written_mod(game, tmp_path):
     """Fluffy installed a mod while its HD pack was still being compressed:
     new model + old pack without the new textures = crash. Nothing may appear

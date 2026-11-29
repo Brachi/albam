@@ -330,6 +330,29 @@ def bio4_relative(absolute_path):
 
 
 # ------------------------------------------------------------- game access
+# Decoding an HD pack's .lfs takes seconds in pure Python and every export
+# reads the same originals again: kept for the session, keyed by the file's
+# identity on disk so a file replaced on disk is read afresh.
+_DECODED = {}
+_DECODED_MAX = 8
+
+
+def _decoded_file(path):
+    from .archive import _read_payload
+    st = os.stat(path)
+    key = (os.path.normcase(os.path.abspath(path)), st.st_size, st.st_mtime_ns)
+    if key not in _DECODED:
+        if path.lower().endswith(".lfs"):
+            data = _read_payload(path)[0]
+        else:
+            with open(path, "rb") as f:
+                data = f.read()
+        while len(_DECODED) >= _DECODED_MAX:
+            _DECODED.pop(next(iter(_DECODED)))
+        _DECODED[key] = data
+    return _DECODED[key]
+
+
 class GameFiles:
     """Read-only access to an install's BIO4 folder, the way the game reads
     it: X.lfs first, then plain X (see the E1 trace, report 13.1)."""
@@ -339,10 +362,18 @@ class GameFiles:
         self._cache = {}
 
     def locate(self, rel):
+        """The game's original of `rel`: the install's file, or Fluffy Mod
+        Manager's backup of it while a mod installed through Fluffy has
+        replaced it (see fluffy.py) - a package is always made against, and
+        applied to, the originals."""
+        from .fluffy import UnknownFluffyFolder, original_file
         base = os.path.join(self.bio4, rel.replace("/", os.sep))
         for candidate in (base + ".lfs", base):
             if os.path.isfile(candidate):
-                return candidate
+                try:
+                    return original_file(candidate)
+                except UnknownFluffyFolder as error:
+                    raise ArcError(str(error))
         return None
 
     def exists(self, rel):
@@ -353,12 +384,7 @@ class GameFiles:
             path = self.locate(rel)
             if path is None:
                 raise ArcError(f"{rel} is not in the game folder {self.bio4}")
-            if path.lower().endswith(".lfs"):
-                from .archive import _read_payload
-                self._cache[rel] = _read_payload(path)[0]
-            else:
-                with open(path, "rb") as f:
-                    self._cache[rel] = f.read()
+            self._cache[rel] = _decoded_file(path)
         return self._cache[rel]
 
     def pack_files(self, pack_id):

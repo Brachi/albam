@@ -261,6 +261,50 @@ def _load_pack(pack_name, model_root):
     return textures
 
 
+def _original_path(path):
+    """`path`, or Fluffy Mod Manager's backup of it while a mod installed
+    through Fluffy replaces it (see fluffy.py)."""
+    from .fluffy import UnknownFluffyFolder, original_file
+    try:
+        return original_file(path) or path
+    except UnknownFluffyFolder as error:
+        raise AlbamCheckFailure(str(error), solution="Uninstall the mods in Fluffy Mod Manager, "
+                                "or save the .arc into Fluffy's Games\\RE4\\Mods folder once")
+
+
+def _load_original_pack(pack_name, model_root):
+    """{texture index: (name, bytes)} of a pack's original when a Fluffy mod
+    replaces the installed copy, else None (read the install as usual).
+    Kept out of _PACK_CACHE, which holds what import read: the install."""
+    from .fs import LfsFS
+    path = _texture_pack_archive(pack_name, model_root)
+    if path is None:
+        return None
+    original = _original_path(path)
+    if original == path:
+        return None
+    st = os.stat(original)
+    key = (os.path.normcase(original), st.st_size, st.st_mtime_ns)
+    if key in _ORIGINAL_PACKS:
+        return _ORIGINAL_PACKS[key]
+    if not original.lower().endswith(".lfs"):
+        textures = _read_plain_pack(original)
+    else:
+        pack_fs = LfsFS(original)
+        try:
+            textures = {index: (name, pack_fs.readbytes("/" + name))
+                        for name in (p.lstrip("/") for p in pack_fs.walk.files())
+                        for index in [_texture_index(name)] if index is not None}
+        finally:
+            pack_fs.close()
+    _ORIGINAL_PACKS.clear()   # one character's packs at a time is plenty
+    _ORIGINAL_PACKS[key] = textures
+    return textures
+
+
+_ORIGINAL_PACKS = {}
+
+
 def _read_plain_pack(pack_path):
     """A pack stored uncompressed, with no .lfs around it.
 
@@ -665,10 +709,12 @@ class TextureExport:
         return counts.most_common(1)[0][0] if counts else ""
 
     def _pack(self, pack_id):
-        """{texture index: (name, bytes)} of one pack."""
+        """{texture index: (name, bytes)} of one pack - the game's original
+        while a Fluffy mod replaces it (see fluffy.py)."""
         if pack_id not in self._packs:
             root = self._tpl_vfile.root_vfile if self._tpl_vfile else None
-            self._packs[pack_id] = _load_pack(f"{pack_id:08x}", root)
+            self._packs[pack_id] = (_load_original_pack(f"{pack_id:08x}", root)
+                                    or _load_pack(f"{pack_id:08x}", root))
         textures = self._packs[pack_id]
         if not textures:
             raise AlbamCheckFailure(
@@ -708,7 +754,9 @@ class TextureExport:
                 solution="Add the model's archive from the game folder to the VFS, "
                          "or any archive that sits beside the ImagePack folders",
             )
-        counts = {path: pack_entry_count(path) for _, path in copies}
+        # Numbered after the game's original, not after a Fluffy mod that
+        # already added textures to it (see fluffy.py).
+        counts = {path: pack_entry_count(_original_path(path)) for _, path in copies}
         if len(set(counts.values())) > 1:
             listed = ", ".join(f"{path}: {count}" for path, count in counts.items())
             raise AlbamCheckFailure(
