@@ -569,23 +569,155 @@ class ALBAM_OT_FitWeights(bpy.types.Operator):
         return {"FINISHED"}
 
 
+def _re4_asset_of(obj):
+    """The imported RE4 UHD model an object belongs to (the armature or empty
+    an imported .bin came in as), found up its parents - or None."""
+    node = obj.parent
+    while node is not None:
+        if getattr(node, "albam_asset", None) is not None and node.albam_asset.app_id == APP_ID:
+            return node
+        node = node.parent
+    return None
+
+
+def _new_texture_images(mat):
+    """Images bound to an RE4 material's texture slots that did not come
+    from the game: each becomes a new texture in the character's pack."""
+    found = []
+    if not is_re4_material(mat):
+        return found
+    group = _shader_group(mat)
+    for input_name in SLOT_INPUTS:
+        if input_name not in group.inputs:
+            continue
+        for link in group.inputs[input_name].links:
+            image = getattr(link.from_node, "image", None)
+            if image is None:
+                continue
+            props = image.albam_custom_properties.get_custom_properties_for_appid(APP_ID)
+            if not props.pack_entry:
+                found.append(image)
+    return found
+
+
+_SLOT_FIELDS_NOT_COPIED = ("tpl_id", "pack_id", "tpl_index", "tpl_slots", "pack_entry", "source_crc")
+
+
+def _slot_image(mat, input_name):
+    """The image bound to `input_name` of an RE4 material, or None."""
+    if not is_re4_material(mat):
+        return None
+    group = _shader_group(mat)
+    if input_name not in group.inputs:
+        return None
+    return next((lk.from_node.image for lk in group.inputs[input_name].links
+                 if getattr(lk.from_node, "image", None) is not None), None)
+
+
+def prepare_new_image(image, template_image, tpl_id):
+    """Mark a texture the game does not have as an RE4 UHD one, the way an
+    imported texture looks in the Albam panel: app set, slot values (format,
+    wrap, filtering) taken from the original texture of the same slot, the
+    model's .tpl and pack named. tpl_index stays -1 and pack_entry empty -
+    that is what tells export to append it to the pack as a new texture."""
+    image.albam_asset.app_id = APP_ID
+    dst = image.albam_custom_properties.get_custom_properties_for_appid(APP_ID)
+    if template_image is not None:
+        src = template_image.albam_custom_properties.get_custom_properties_for_appid(APP_ID)
+        for name in getattr(type(src), "__annotations__", {}):
+            if name not in _SLOT_FIELDS_NOT_COPIED:
+                try:
+                    setattr(dst, name, getattr(src, name))
+                except (AttributeError, TypeError):
+                    pass
+        dst.pack_id = src.pack_id
+    dst.tpl_id = tpl_id or dst.tpl_id
+    dst.tpl_index = -1
+    dst.tpl_slots = ""
+    dst.pack_entry = ""
+    dst.source_crc = 0
+
+
 def autoset_re4(context):
-    """The RE4 UHD behaviour of "Autoset texture params": convert the selected
-    meshes' materials to RE4 materials (template: the first RE4 material of
-    the part they belong to, else any imported RE4 material)."""
+    """The RE4 UHD behaviour of "Autoset texture params": get the selected
+    meshes ready to export and say what was done.
+
+    - materials from elsewhere (Principled...) become RE4 materials (template:
+      the first RE4 material of the model they belong to, else any imported
+      one); materials already RE4 are left as they are;
+    - images the game does not have are counted: export appends each to the
+      character's texture pack (nothing to set on them, unlike MT Framework,
+      where the image needs a .tex path and type);
+    - a mesh parented to an imported model but missing its RE4 header values
+      (vertex scale, .tpl) gets them from that model's own mesh;
+    - weights that name no RE4 bone are reported: the game reads bones by
+      number, and such a vertex would be pinned to bone 0.
+    Returns a summary dict.
+    """
+    from .assembly import GROUP_OBJECT_PROPERTY, copy_part_properties
     objs = {o for o in context.selected_objects if o.type == "MESH"}
     if not objs:
         objs = {c for o in context.selected_objects for c in o.children_recursive if c.type == "MESH"}
     fallback = next((m for m in bpy.data.materials if is_re4_material(m)), None)
-    count = 0
+    summary = {"meshes": len(objs), "converted": 0, "already_re4": 0, "new_textures": set(),
+               "header_filled": [], "foreign_weights": {}, "unweighted": {}}
     for obj in objs:
-        part = _part_of(obj)
-        template = None
-        if part:
-            template = next((s.material for m in asset_meshes(part) for s in m.material_slots
-                             if is_re4_material(s.material)), None)
-        template = template or fallback
+        asset = None if obj.get(GROUP_OBJECT_PROPERTY) else _re4_asset_of(obj)
+        siblings = [m for m in (asset_meshes(asset) if asset else []) if m is not obj]
+        template = next((s.material for m in [obj, *siblings] for s in m.material_slots
+                         if is_re4_material(s.material)), None) or fallback
         if template is None:
             raise ValueError("import an RE4 UHD character first: its materials are the template")
-        count += convert_materials(obj, template)
-    return len(objs), count
+        summary["already_re4"] += sum(1 for s in obj.material_slots if is_re4_material(s.material))
+        summary["converted"] += convert_materials(obj, template)
+
+        props = obj.data.albam_custom_properties.get_custom_properties_for_appid(APP_ID)
+        source = next((m for m in siblings if m.data.albam_custom_properties
+                       .get_custom_properties_for_appid(APP_ID).tpl_id), None)
+        if source is not None and not props.tpl_id:
+            copy_part_properties(source, obj)
+            summary["header_filled"].append(obj.name)
+
+        # Originals to take slot values from: the model's own materials, then
+        # the template.
+        originals = [s.material for m in siblings for s in m.material_slots
+                     if is_re4_material(s.material)] + [template]
+        for slot in obj.material_slots:
+            for image in _new_texture_images(slot.material):
+                input_name = next((n for n in SLOT_INPUTS if _slot_image(slot.material, n) == image),
+                                  "Diffuse BM")
+                template_image = next((img for mat in originals
+                                       for img in [_slot_image(mat, input_name)]
+                                       if img is not None and img.albam_custom_properties
+                                       .get_custom_properties_for_appid(APP_ID).pack_entry), None)
+                prepare_new_image(image, template_image, props.tpl_id)
+                summary["new_textures"].add(image.name)
+
+        names = {g.index: g.name for g in obj.vertex_groups}
+        foreign = {names[g.group] for v in obj.data.vertices for g in v.groups
+                   if g.weight > 0 and not names.get(g.group, "").isdigit()}
+        if foreign:
+            summary["foreign_weights"][obj.name] = sorted(foreign)[:6]
+        unweighted = sum(1 for v in obj.data.vertices
+                         if not any(g.weight > 0 and names.get(g.group, "").isdigit() for g in v.groups))
+        if unweighted and not obj.get(GROUP_OBJECT_PROPERTY):
+            summary["unweighted"][obj.name] = unweighted
+    summary["new_textures"] = sorted(summary["new_textures"])
+    return summary
+
+
+def autoset_message(summary):
+    """The message box text for an autoset_re4 summary."""
+    lines = [f"RE4 UHD: {summary['meshes']} mesh(es) ready to export.",
+             f"Materials: {summary['already_re4']} already RE4, {summary['converted']} converted.",
+             f"New textures (added to the character's pack on export): {len(summary['new_textures'])}"
+             + (f" - {', '.join(summary['new_textures'][:4])}" if summary["new_textures"] else "")]
+    if summary["header_filled"]:
+        lines.append(f"RE4 mesh properties filled in on: {', '.join(summary['header_filled'])}")
+    for name, groups in summary["foreign_weights"].items():
+        lines.append(f"WARNING {name}: weighted to bones the game does not have ({', '.join(groups)}) - "
+                     f"use Replace with selection, or Transfer skinweights from an imported mesh")
+    for name, count in summary["unweighted"].items():
+        lines.append(f"WARNING {name}: {count} vertices have no RE4 bone weight and would stick to "
+                     f"bone 0")
+    return "\n".join(lines)

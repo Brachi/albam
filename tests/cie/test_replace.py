@@ -108,6 +108,44 @@ def test_a_principled_material_is_found_and_rewired(made):
     bpy.data.images.remove(nrm)
 
 
+def test_autoset_reports_re4_materials_new_textures_and_foreign_weights(made):
+    """The user's own case: a mesh whose material is already RE4 (a copy of
+    an imported one with a new image) used to report '0 materials converted'
+    as if nothing were ready."""
+    from albam.engines.cie.replace import autoset_message, autoset_re4
+    group = bpy.data.node_groups.new("RE4UHD shader", "ShaderNodeTree")
+    group.interface.new_socket("Diffuse BM", in_out="INPUT", socket_type="NodeSocketColor")
+    mat = bpy.data.materials.new("albam-test-re4mat")
+    mat.use_nodes = True
+    node = mat.node_tree.nodes.new("ShaderNodeGroup")
+    node.node_tree = group
+    img = bpy.data.images.new("albam-test-mask.png", 4, 4)
+    tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    mat.node_tree.links.new(tex.outputs["Color"], node.inputs["Diffuse BM"])
+    obj = _grid("albam-test-autoset")
+    made.append(obj)
+    obj.data.materials.append(mat)
+    obj.vertex_groups.new(name="Head_Bone").add([0, 1], 1.0, "REPLACE")
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    obj.select_set(True)
+    try:
+        summary = autoset_re4(bpy.context)
+        assert summary["already_re4"] == 1 and summary["converted"] == 0
+        assert summary["new_textures"] == ["albam-test-mask.png"]
+        assert summary["foreign_weights"] == {obj.name: ["Head_Bone"]}
+        text = autoset_message(summary)
+        assert "1 already RE4" in text and "New textures" in text and "WARNING" in text
+        props = img.albam_custom_properties.get_custom_properties_for_appid("re4uhd")
+        assert img.albam_asset.app_id == "re4uhd"
+        assert props.tpl_index == -1 and props.pack_entry == "", "still a new texture for export"
+    finally:
+        bpy.data.materials.remove(mat)
+        bpy.data.images.remove(img)
+        bpy.data.node_groups.remove(group)
+
+
 # ----------------------------------------------------------- real character
 def _import(local_app_id, archive_path):
     vfs = bpy.context.scene.albam.vfs
