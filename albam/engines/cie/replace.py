@@ -286,6 +286,40 @@ def hide_part(asset):
     return keep
 
 
+from contextlib import contextmanager  # noqa: E402
+
+
+@contextmanager
+def temporarily_hidden(asset):
+    """Export-time hiding that leaves the scene as it was: each mesh of the
+    part holds the invisible triangle hide_part writes while the block runs,
+    and gets its own data and vertex groups back afterwards."""
+    saved = []
+    try:
+        for i, obj in enumerate(asset_meshes(asset)):
+            bone = next((g.name for g in obj.vertex_groups if g.name.isdigit()), "0")
+            saved.append((obj, obj.data, [g.name for g in obj.vertex_groups]))
+            tri = bpy.data.meshes.new(obj.data.name + ".export-hidden")
+            if i == 0:
+                tri.from_pydata([(0.0, 0.0, 0.0)] * 3, [], [(0, 1, 2)])
+                tri.uv_layers.new(name="uv")
+            if obj.data.materials:
+                tri.materials.append(obj.data.materials[0])
+            _copy_mesh_properties(obj.data, tri)
+            obj.data = tri
+            obj.vertex_groups.clear()
+            obj.vertex_groups.new(name=bone).add(list(range(len(tri.vertices))), 1.0, "REPLACE")
+        yield
+    finally:
+        for obj, data, names in saved:
+            tri = obj.data
+            obj.data = data
+            obj.vertex_groups.clear()
+            for name in names:
+                obj.vertex_groups.new(name=name)
+            bpy.data.meshes.remove(tri)
+
+
 def corner_estimate(objs):
     """An upper bound of the face corners the exporter will write."""
     return sum(len(o.data.loops) for o in objs)
@@ -351,7 +385,81 @@ def replace_part(new_objs, part_asset, sources=None, transfer=True, convert=True
     return report
 
 
+def _all_original_meshes(assembly, exclude=()):
+    return [m for a in assembly_assets(assembly) if not a.get(HIDDEN_PROPERTY)
+            for m in asset_meshes(a) if m not in exclude]
+
+
+def _clear_mesh(obj):
+    """Empty a group object's mesh, keeping its materials and vertex groups."""
+    import bmesh
+    bm = bmesh.new()
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+def _join_into(target, objs):
+    with bpy.context.temp_override(active_object=target, object=target,
+                                   selected_objects=[target, *objs],
+                                   selected_editable_objects=[target, *objs]):
+        bpy.ops.object.join()
+
+
+def replace_group_object(new_objs, gobj, transfer=True, convert=True, with_hands=False):
+    """Replace what a simple-view group object (Head / Body / Hands) holds
+    with `new_objs`: weights from the original character, materials made
+    RE4, the old geometry dropped. On export the new model goes into the
+    group's main part and every part left empty is hidden (sync_group).
+    With `with_hands` (Body only) the Hands object is emptied too."""
+    from .assembly import GROUP_OBJECT_PROPERTY, group_objects
+    assembly = assembly_of(gobj) or next(c for c in bpy.data.collections if gobj.name in c.objects)
+    sources = _all_original_meshes(assembly, exclude=new_objs)
+    template = next((s.material for s in gobj.material_slots if is_re4_material(s.material)), None)
+    report = {"part": gobj.name, "weighted": 0, "materials": 0}
+    for obj in new_objs:
+        if transfer:
+            report["weighted"] += transfer_weights(obj, sources)
+        if convert and template is not None:
+            report["materials"] += convert_materials(obj, template)
+        world = obj.matrix_world.copy()
+        obj.parent = None
+        obj.matrix_world = world
+        for col in list(obj.users_collection):
+            col.objects.unlink(obj)
+        for col in gobj.users_collection:
+            col.objects.link(obj)
+    _clear_mesh(gobj)
+    gobj.data.materials.clear()
+    _join_into(gobj, new_objs)
+    if with_hands and gobj.get(GROUP_OBJECT_PROPERTY) == "body":
+        for other in group_objects(assembly):
+            if other.get(GROUP_OBJECT_PROPERTY) == "hands":
+                _clear_mesh(other)
+    report["corners"] = len(gobj.data.loops)
+    report["over_corner_limit"] = False
+    return report
+
+
+def attach_to_group_object(new_objs, gobj):
+    """Add `new_objs` to a group object (e.g. a hat on the Head), with
+    weights from the original character and RE4 materials."""
+    assembly = assembly_of(gobj) or next(c for c in bpy.data.collections if gobj.name in c.objects)
+    sources = _all_original_meshes(assembly, exclude=new_objs)
+    template = next((s.material for s in gobj.material_slots if is_re4_material(s.material)), None)
+    for obj in new_objs:
+        if not obj.vertex_groups:
+            transfer_weights(obj, sources)
+        if template is not None:
+            convert_materials(obj, template)
+    _join_into(gobj, new_objs)
+
+
 # --------------------------------------------------------------- operators
+def _group_object(obj):
+    from .assembly import GROUP_OBJECT_PROPERTY
+    return obj if obj is not None and obj.get(GROUP_OBJECT_PROPERTY) else None
+
+
 def _part_of(obj):
     asset = obj.parent if obj and obj.parent and obj.parent.get(GROUP_PROPERTY) else None
     return asset
@@ -382,16 +490,20 @@ class ALBAM_OT_ReplacePart(bpy.types.Operator):
     def poll(cls, context):
         part = context.active_object
         others = [o for o in context.selected_objects if o is not part and o.type == "MESH"]
-        return bool(part and _part_of(part) and others)
+        return bool(part and (_part_of(part) or _group_object(part)) and others)
 
     def execute(self, context):
         part = context.active_object
         new_objs = [o for o in context.selected_objects if o is not part and o.type == "MESH"]
-        asset = _part_of(part)
-        extra = ("hands",) if self.with_hands and asset.get(GROUP_PROPERTY) == "body" else ()
         try:
-            report = replace_part(new_objs, asset, transfer=self.transfer, convert=self.convert,
-                                  fit=self.fit, whole_group=self.whole_group, extra_groups=extra)
+            if _group_object(part):
+                report = replace_group_object(new_objs, part, transfer=self.transfer,
+                                              convert=self.convert, with_hands=self.with_hands)
+            else:
+                asset = _part_of(part)
+                extra = ("hands",) if self.with_hands and asset.get(GROUP_PROPERTY) == "body" else ()
+                report = replace_part(new_objs, asset, transfer=self.transfer, convert=self.convert,
+                                      fit=self.fit, whole_group=self.whole_group, extra_groups=extra)
         except Exception:
             handle_operator_exception(self, "Replace part failed")
             return {"CANCELLED"}

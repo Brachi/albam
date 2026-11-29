@@ -268,6 +268,303 @@ def assembly_assets(assembly):
             if o.get(GROUP_PROPERTY) and o.albam_asset.app_id == APP_ID]
 
 
+# --------------------------------------------------------------- simple view
+# One editable object per group - Head (head + face + hair), Body, Hands -
+# the way a Revelations 2 character is three files. The game still needs its
+# parts, so each face of a group object remembers the part it came from (the
+# PART_ATTRIBUTE face attribute); export splits the object back into them
+# (sync_group). Joining and splitting back is lossless - positions, UVs,
+# custom normals and weights come back identical (verified on Leon's head) -
+# and a part whose share of the object did not change is not rewritten at
+# all, which keeps what a split cannot carry, like the face's shape keys.
+GROUP_OBJECT_PROPERTY = "cie.group_object"
+PARTS_PROPERTY = "cie.parts"
+PART_SIGNATURES_PROPERTY = "cie.part_signatures"
+ALTERNATES_PROPERTY = "cie.alternates"
+GROUP_FINGERPRINT_PROPERTY = "cie.group_fingerprint"
+PART_ATTRIBUTE = "cie_part"
+SIMPLE_GROUPS = (("head", "Head (head + face + hair)"), ("body", "Body"), ("hands", "Hands"))
+MAX_PART_CORNERS = 0xFFFF
+
+
+def entry_number(asset):
+    stem = asset.albam_asset.relative_path.replace("\\", "/").rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    digits = stem.rpartition("_")[2]
+    return int(digits) if digits.isdigit() else 1 << 20
+
+
+def mesh_signature(obj, me=None):
+    """An order-independent hash of a mesh's geometry, UVs, materials and
+    weights - equal for a part split back out unchanged."""
+    me = me or obj.data
+    names = {g.index: g.name for g in obj.vertex_groups}
+    h = hashlib.sha1()
+    co = sorted((round(v.co.x, 5), round(v.co.y, 5), round(v.co.z, 5)) for v in me.vertices)
+    h.update(repr(co).encode())
+    h.update(str(len(me.polygons)).encode())
+    if me.uv_layers:
+        uv = sorted((round(d.uv.x, 5), round(d.uv.y, 5)) for d in me.uv_layers[0].data)
+        h.update(repr(uv).encode())
+    mats = sorted((me.materials[p.material_index].name if p.material_index < len(me.materials)
+                   and me.materials[p.material_index] else "-") for p in me.polygons)
+    h.update(repr(mats).encode())
+    w = sorted(tuple(sorted((names.get(g.group, "?"), round(g.weight, 4)) for g in v.groups))
+               for v in me.vertices)
+    h.update(repr(w).encode())
+    return h.hexdigest()
+
+
+def group_objects(assembly):
+    return [o for o in assembly.all_objects if o.get(GROUP_OBJECT_PROPERTY)]
+
+
+def group_object_parts(gobj):
+    return [bpy.data.objects[n] for n in gobj.get(PARTS_PROPERTY, []) if n in bpy.data.objects]
+
+
+def _alt_collection_objects(assembly):
+    alts = set()
+    for col in assembly.children_recursive:
+        if col.name.endswith(ALT_POSES):
+            alts.update(col.all_objects)
+    return alts
+
+
+def build_group_objects(context, assembly):
+    """Create the Head / Body / Hands objects of an imported character and
+    hide the parts underneath them. Returns the created objects."""
+    import json
+    stem = (assembly.get(ASSEMBLY_PROPERTY) or assembly.name).split(".")[0]
+    alts = _alt_collection_objects(assembly)
+    created = []
+    for key, label in SIMPLE_GROUPS:
+        assets = [a for a in assembly_assets(assembly) if a.get(GROUP_PROPERTY) == key]
+        parts = sorted((a for a in assets if not any(m in alts for m in asset_meshes(a))), key=entry_number)
+        alternates = [a for a in assets if a not in parts]
+        if not parts:
+            continue
+        dups = []
+        for i, part in enumerate(parts):
+            for m in asset_meshes(part):
+                d = m.copy()
+                d.data = m.data.copy()
+                if d.data.shape_keys:
+                    d.shape_key_clear()
+                context.scene.collection.objects.link(d)
+                attr = d.data.attributes.new(PART_ATTRIBUTE, "INT", "FACE")
+                attr.data.foreach_set("value", [i] * len(d.data.polygons))
+                world = m.matrix_world.copy()
+                d.parent = None
+                d.matrix_world = world
+                for key_name in [k for k in d.keys() if k.startswith("cie.")]:
+                    del d[key_name]
+                dups.append(d)
+        if len(dups) > 1:
+            with context.temp_override(active_object=dups[0], object=dups[0], selected_objects=dups,
+                                       selected_editable_objects=dups):
+                bpy.ops.object.join()
+        gobj = dups[0]
+        gobj.name = f"{stem} {label}"
+        gobj.data.name = gobj.name
+        gobj[GROUP_OBJECT_PROPERTY] = key
+        gobj[PARTS_PROPERTY] = [p.name for p in parts]
+        gobj[ALTERNATES_PROPERTY] = [p.name for p in alternates]
+        gobj[PART_SIGNATURES_PROPERTY] = json.dumps(
+            [mesh_signature(asset_meshes(p)[0]) for p in parts])
+        gobj[GROUP_FINGERPRINT_PROPERTY] = mesh_signature(gobj)
+        for col in list(gobj.users_collection):
+            col.objects.unlink(gobj)
+        assembly.objects.link(gobj)
+        for part in assets:
+            for m in asset_meshes(part):
+                m.hide_set(True)
+                m.hide_render = True
+        created.append(gobj)
+    return created
+
+
+def _split_out(gobj, face_indices, part_obj):
+    """A new mesh holding only `face_indices` of `gobj`, in `part_obj`'s
+    local space, with only the materials those faces use."""
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(gobj.data)
+    bm.faces.ensure_lookup_table()
+    keep = set(face_indices)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index not in keep], context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    used = sorted({f.material_index for f in bm.faces})
+    remap = {old: new for new, old in enumerate(used)}
+    for f in bm.faces:
+        f.material_index = remap[f.material_index]
+    bmesh.ops.transform(bm, matrix=part_obj.matrix_world.inverted() @ gobj.matrix_world, verts=bm.verts)
+    me = bpy.data.meshes.new(part_obj.data.name)
+    bm.to_mesh(me)
+    bm.free()
+    for old in used:
+        me.materials.append(gobj.data.materials[old] if old < len(gobj.data.materials) else None)
+    return me
+
+
+def _islands(me, face_indices):
+    """Connected groups of faces (sharing vertices) among `face_indices`."""
+    faces = set(face_indices)
+    by_vert = {}
+    for fi in faces:
+        for vi in me.polygons[fi].vertices:
+            by_vert.setdefault(vi, []).append(fi)
+    seen, islands = set(), []
+    for start in faces:
+        if start in seen:
+            continue
+        stack, island = [start], []
+        seen.add(start)
+        while stack:
+            fi = stack.pop()
+            island.append(fi)
+            for vi in me.polygons[fi].vertices:
+                for nb in by_vert[vi]:
+                    if nb not in seen:
+                        seen.add(nb)
+                        stack.append(nb)
+        islands.append(island)
+    return islands
+
+
+def _partition(gobj, n_parts):
+    """{part index: [face index]} from the face attribute (new faces, which
+    carry 0 or nothing, go to the group's main part, index 0), with any part
+    over the corner limit spilling whole islands into parts with room."""
+    me = gobj.data
+    attr = me.attributes.get(PART_ATTRIBUTE)
+    values = [0] * len(me.polygons)
+    if attr is not None and attr.domain == "FACE":
+        attr.data.foreach_get("value", values)
+    parts = {i: [] for i in range(n_parts)}
+    for fi, v in enumerate(values):
+        parts[v if 0 <= v < n_parts else 0].append(fi)
+
+    def corners(face_list):
+        return sum(me.polygons[f].loop_total for f in face_list)
+
+    for i in range(n_parts):
+        if corners(parts[i]) <= MAX_PART_CORNERS:
+            continue
+        islands = sorted(_islands(me, parts[i]), key=lambda isl: -corners(isl))
+        keep, spill = [], []
+        total = 0
+        for isl in islands:
+            c = corners(isl)
+            (keep if total + c <= MAX_PART_CORNERS else spill).append(isl)
+            total += c if total + c <= MAX_PART_CORNERS else 0
+        parts[i] = [f for isl in keep for f in isl]
+        for isl in spill:
+            c = corners(isl)
+            target = next((j for j in range(n_parts) if j != i and corners(parts[j]) + c <= MAX_PART_CORNERS),
+                          None)
+            if target is None:
+                raise ValueError(f"{gobj.name} has more geometry than its {n_parts} game parts can hold "
+                                 f"({MAX_PART_CORNERS} face corners each) - reduce the polygon count")
+            parts[target].extend(isl)
+    return parts
+
+
+def sync_group(gobj, as_empty=False):
+    """Write a group object back into the parts it stands for. Parts whose
+    share did not change are left untouched; a part left with no faces is
+    hidden in game. With `as_empty` the object counts as holding nothing
+    ("Export only visible meshes" and the object hidden) without its own
+    geometry being touched. Returns the parts that changed."""
+    import json
+    from .replace import HIDDEN_PROPERTY, fit_weights, hide_part
+    parts = group_object_parts(gobj)
+    if as_empty:
+        partition = {i: [] for i in range(len(parts))}
+        gobj[GROUP_FINGERPRINT_PROPERTY] = ""        # resync from the object once shown again
+    else:
+        if mesh_signature(gobj) == gobj.get(GROUP_FINGERPRINT_PROPERTY):
+            return []
+        partition = _partition(gobj, len(parts))
+    signatures = json.loads(gobj.get(PART_SIGNATURES_PROPERTY, "[]"))
+    changed = []
+    names = [g.name for g in gobj.vertex_groups]
+    for i, part in enumerate(parts):
+        faces = partition[i]
+        if not faces:
+            if not part.get(HIDDEN_PROPERTY):
+                hide_part(part)
+                changed.append(part)
+            continue
+        meshes = asset_meshes(part)
+        target = meshes[0]
+        new_me = _split_out(gobj, faces, target)
+        probe = bpy.data.objects.new("albam-signature-probe", new_me)
+        for name in names:
+            probe.vertex_groups.new(name=name)
+        signature = mesh_signature(probe, new_me)
+        bpy.data.objects.remove(probe)
+        if i < len(signatures) and signature == signatures[i] and not part.get(HIDDEN_PROPERTY):
+            bpy.data.meshes.remove(new_me)
+            continue
+        old = target.data
+        copy_part_properties_data(old, new_me)
+        if old.shape_keys:
+            print(f"[re4uhd] {part.name}: edited in {gobj.name}, its shape keys are not kept")
+        target.data = new_me
+        target.vertex_groups.clear()
+        for name in names:
+            target.vertex_groups.new(name=name)
+        for extra in meshes[1:]:
+            bpy.data.objects.remove(extra)
+        if HIDDEN_PROPERTY in part:
+            del part[HIDDEN_PROPERTY]
+        fit_weights(asset_meshes(part))
+        changed.append(part)
+    if gobj.get(GROUP_OBJECT_PROPERTY) == "hands" and any(p.get(HIDDEN_PROPERTY) for p in parts):
+        # The game swaps hand meshes by pose; once the visible hands are gone
+        # the other poses must go too, or they would pop back in.
+        for name in gobj.get(ALTERNATES_PROPERTY, []):
+            alt = bpy.data.objects.get(name)
+            if alt is not None and not alt.get(HIDDEN_PROPERTY):
+                hide_part(alt)
+                changed.append(alt)
+    gobj[PART_SIGNATURES_PROPERTY] = json.dumps(
+        [mesh_signature(asset_meshes(p)[0]) if not p.get(HIDDEN_PROPERTY) else "" for p in parts])
+    if not as_empty:
+        gobj[GROUP_FINGERPRINT_PROPERTY] = mesh_signature(gobj)
+    return changed
+
+
+def copy_part_properties_data(src_mesh, dst_mesh):
+    src = src_mesh.albam_custom_properties.get_custom_properties_for_appid(APP_ID)
+    dst = dst_mesh.albam_custom_properties.get_custom_properties_for_appid(APP_ID)
+    for name in getattr(type(src), "__annotations__", {}):
+        try:
+            setattr(dst, name, getattr(src, name))
+        except (AttributeError, TypeError):
+            pass
+
+
+def sync_assembly(assembly, visible_only=False):
+    """Sync every group object of a character; returns the changed parts.
+    With `visible_only`, a group object hidden in the viewport is exported
+    as nothing (its parts hidden in game)."""
+    changed = []
+    for gobj in group_objects(assembly):
+        changed += sync_group(gobj, as_empty=visible_only and not gobj.visible_get())
+    return changed
+
+
+def parts_behind_group_objects(assembly):
+    """Every part a group object stands for, alternate hand poses included -
+    hidden in the viewport by design, so never judged by their visibility."""
+    names = set()
+    for gobj in group_objects(assembly):
+        names.update(gobj.get(PARTS_PROPERTY, []))
+        names.update(gobj.get(ALTERNATES_PROPERTY, []))
+    return names
+
+
 # --------------------------------------------------------------- operators
 def _selected_root(context):
     vfs = context.scene.albam.vfs
@@ -286,6 +583,12 @@ class ALBAM_OT_ImportCharacter(bpy.types.Operator):
     bl_idname = "albam.import_character"
     bl_label = "Import whole character"
 
+    simple: bpy.props.BoolProperty(  # noqa: F821
+        name="Simple view (Head / Body / Hands)", default=True,
+        description="Show the character as one object per group - Head (head + face + hair), "
+                    "Body, Hands - like a Revelations 2 character; the game's parts are handled "
+                    "on export")
+
     @classmethod
     def poll(cls, context):
         root = _selected_root(context)
@@ -295,11 +598,15 @@ class ALBAM_OT_ImportCharacter(bpy.types.Operator):
     def execute(self, context):
         try:
             assembly, by_group = import_character(context, _selected_root(context))
+            simple = build_group_objects(context, assembly) if self.simple else []
         except Exception:
             handle_operator_exception(self, "Import whole character failed")
             return {"CANCELLED"}
-        counts = ", ".join(f"{GROUP_LABELS[k]} {len(v)}" for k, v in by_group.items() if v)
-        self.report({"INFO"}, f"Imported {assembly.name}: {counts}")
+        if simple:
+            self.report({"INFO"}, f"Imported {assembly.name}: " + ", ".join(o.name for o in simple))
+        else:
+            counts = ", ".join(f"{GROUP_LABELS[k]} {len(v)}" for k, v in by_group.items() if v)
+            self.report({"INFO"}, f"Imported {assembly.name}: {counts}")
         return {"FINISHED"}
 
 
@@ -422,22 +729,25 @@ class ALBAM_OT_AttachMeshToPart(bpy.types.Operator):
     def poll(cls, context):
         part = context.active_object
         others = [o for o in context.selected_objects if o is not part and o.type == "MESH"]
-        return bool(part and part.type == "MESH" and part.parent and part.parent.get(GROUP_PROPERTY)
-                    and others)
+        is_part = bool(part and part.type == "MESH" and part.parent and part.parent.get(GROUP_PROPERTY))
+        return bool(part and (is_part or part.get(GROUP_OBJECT_PROPERTY)) and others)
 
     def execute(self, context):
         part = context.active_object
-        attached = []
+        new_objs = [o for o in context.selected_objects if o is not part and o.type == "MESH"]
         try:
-            for obj in context.selected_objects:
-                if obj is part or obj.type != "MESH":
-                    continue
-                attach_mesh_to_part(obj, part)
-                attached.append(obj.name)
+            if part.get(GROUP_OBJECT_PROPERTY):
+                from .replace import attach_to_group_object
+                attach_to_group_object(new_objs, part)
+                target = part.name
+            else:
+                for obj in new_objs:
+                    attach_mesh_to_part(obj, part)
+                target = part.parent.name
         except Exception:
             handle_operator_exception(self, "Attach mesh failed")
             return {"CANCELLED"}
-        self.report({"INFO"}, f"Attached {', '.join(attached)} to {part.parent.name}")
+        self.report({"INFO"}, f"Attached {', '.join(o.name for o in new_objs)} to {target}")
         return {"FINISHED"}
 
 
@@ -455,19 +765,20 @@ class ALBAM_PT_RE4Character(bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
-        col = layout.column(align=True)
-        col.operator("albam.import_character", icon="ARMATURE_DATA")
-        layout.label(text="Edit together:")
-        row = layout.row(align=True)
+        layout.operator("albam.import_character", icon="ARMATURE_DATA")
+        box = layout.box()
+        box.label(text="Select your mesh, then Head / Body / Hands last:")
+        col = box.column(align=True)
+        col.operator("albam.replace_part", text="Replace with selection", icon="FILE_REFRESH")
+        col.operator("albam.attach_mesh_to_part", text="Add selection to it", icon="LINKED")
+        col.operator("albam.autoset_tex_params", text="Autoset texture params (RE4)", icon="MATERIAL")
+        layout.operator("albam.export_character_arc", icon="OUTLINER_OB_ARMATURE")
+        adv = layout.box()
+        adv.label(text="Advanced (game parts):", icon="TOOL_SETTINGS")
+        row = adv.row(align=True)
         for key, label in GROUPS:
             op = row.operator("albam.edit_character_group", text=label)
             op.group = key
-        layout.operator("albam.attach_mesh_to_part", icon="LINKED")
-        layout.label(text="Replace the model:")
-        col = layout.column(align=True)
-        col.operator("albam.replace_part", icon="FILE_REFRESH")
+        col = adv.column(align=True)
         col.operator("albam.hide_part", icon="HIDE_ON")
         col.operator("albam.fit_weights", icon="MOD_VERTEX_WEIGHT")
-        col.operator("albam.autoset_tex_params", text="Autoset texture params (RE4)", icon="MATERIAL")
-        layout.separator()
-        layout.operator("albam.export_character_arc", icon="OUTLINER_OB_ARMATURE")

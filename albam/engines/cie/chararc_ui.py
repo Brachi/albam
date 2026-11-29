@@ -62,9 +62,25 @@ def export_whole_character(assembly):
     """[(name, bytes)] for every part of an assembly, leaving out the .bin of
     parts not edited since import (textures they changed are kept). Exported
     twice if growing a shared .tpl raised num_tpl on parts already written."""
-    from .assembly import assembly_assets, asset_meshes, is_unedited
+    from .assembly import (assembly_assets, asset_meshes, is_unedited, parts_behind_group_objects,
+                           sync_assembly)
+    from .replace import temporarily_hidden
+    # "Export only visible meshes" (the shared export option): anything
+    # hidden in the viewport is hidden in game.
+    visible_only = bool(getattr(bpy.context.scene.albam.export_settings, "export_visible", False))
+    # Head / Body / Hands objects (simple view) are written back into the
+    # game's parts first; parts they did not change stay as they are.
+    sync_assembly(assembly, visible_only=visible_only)
+    behind = parts_behind_group_objects(assembly)
     export_function = blender_registry.export_registry[(APP_ID, "bin")]
     assets = assembly_assets(assembly)
+
+    def export(asset):
+        meshes = asset_meshes(asset)
+        if visible_only and asset.name not in behind and meshes and not any(m.visible_get() for m in meshes):
+            with temporarily_hidden(asset):
+                return export_function(asset), True
+        return export_function(asset), False
 
     def counts():
         return {m.name: m.data.albam_custom_properties.get_custom_properties_for_appid(APP_ID).num_tpl
@@ -75,9 +91,10 @@ def export_whole_character(assembly):
         files = {}
         skipped = []
         for asset in assets:
-            unedited = is_unedited(asset)
+            vfiles, forced_hidden = export(asset)
+            unedited = is_unedited(asset) and not forced_hidden
             own = asset.albam_asset.relative_path.replace("\\", "/").lstrip("/").lower()
-            for vfile in export_function(asset):
+            for vfile in vfiles:
                 # Entries keep their path inside the archive: a .udas entry's
                 # is just "pl00_005.bin", a cutscene part's is
                 # "event/model/ev0000/ev0001.bin".

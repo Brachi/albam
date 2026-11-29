@@ -1,0 +1,138 @@
+"""Simple view: one editable object per group (Head / Body / Hands), split
+back into the game's parts on export (albam.engines.cie.assembly)."""
+import json
+import os
+
+import bpy
+import pytest
+
+from albam.engines.cie import assembly, replace
+from tests.cie.lfs_paths import resolve_archive_hashes
+from tests.cie.test_pack_operator import _clean_scene  # noqa: F401
+
+DATASETS_DIR = os.path.join(os.path.dirname(__file__), "datasets")
+with open(os.path.join(DATASETS_DIR, "bin_serialization_hashes.json")) as f:
+    DATASET = json.load(f)
+
+
+def pytest_generate_tests(metafunc):
+    if "local_app_id" in metafunc.fixturenames and "local_archive_path_hash" in metafunc.fixturenames:
+        metafunc.parametrize(("local_app_id", "local_archive_path_hash"),
+                             [(d["app_id"], d["archive_path_hash"]) for d in DATASET],
+                             ids=[f"{d['app_id']}-{d['archive_path_hash']}" for d in DATASET],
+                             scope="session")
+
+
+def _simple(local_app_id, archive_path):
+    vfs = bpy.context.scene.albam.vfs
+    bpy.context.scene.albam.apps.app_selected = local_app_id
+    root = vfs.add_real_file(local_app_id, archive_path)
+    vfs.file_list_selected_index = vfs.file_list.find(root.name)
+    col, _ = assembly.import_character(bpy.context, root)
+    return col, assembly.build_group_objects(bpy.context, col)
+
+
+def _cleanup():
+    for col in list(bpy.data.collections):
+        if col.get(assembly.ASSEMBLY_PROPERTY) or col.get(assembly.GROUP_PROPERTY):
+            for o in list(col.all_objects):
+                bpy.data.objects.remove(o)
+            bpy.data.collections.remove(col)
+
+
+@pytest.fixture
+def character(game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
+    path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
+    try:
+        yield _simple(local_app_id, path)
+    finally:
+        _cleanup()
+
+
+def _parts_by_name(col):
+    return {os.path.basename(a.albam_asset.relative_path): a for a in assembly.assembly_assets(col)}
+
+
+def test_each_group_becomes_one_object_standing_for_its_parts(character):
+    col, gobjs = character
+    covered = assembly.parts_behind_group_objects(col)
+    for gobj in gobjs:
+        parts = assembly.group_object_parts(gobj)
+        assert parts and all(p.get(assembly.GROUP_PROPERTY) == gobj[assembly.GROUP_OBJECT_PROPERTY]
+                             for p in parts)
+        assert len(gobj.data.vertices) == sum(len(m.data.vertices)
+                                              for p in parts for m in assembly.asset_meshes(p))
+        assert all(not m.visible_get() for p in parts for m in assembly.asset_meshes(p))
+    assert all(a.name in covered for a in assembly.assembly_assets(col)
+               if a.get(assembly.GROUP_PROPERTY) in ("head", "body", "hands"))
+
+
+def test_an_untouched_character_syncs_to_nothing(character):
+    col, _gobjs = character
+    assert assembly.sync_assembly(col) == []
+    assert all(assembly.is_unedited(a) for a in assembly.assembly_assets(col))
+
+
+def test_replacing_a_group_object_fills_its_main_part_and_hides_the_rest(character):
+    col, gobjs = character
+    gobj = max(gobjs, key=lambda g: len(g[assembly.PARTS_PROPERTY]))
+    parts = assembly.group_object_parts(gobj)
+    mesh = bpy.data.meshes.new("albam-test-newgroup")
+    mesh.from_pydata([(0, 0, 1.5), (0.1, 0, 1.5), (0, 0.1, 1.6), (0.1, 0.1, 1.6)], [], [(0, 1, 3, 2)])
+    new = bpy.data.objects.new("albam-test-newgroup", mesh)
+    bpy.context.scene.collection.objects.link(new)
+    replace.replace_group_object([new], gobj)
+    changed = assembly.sync_assembly(col)
+    assert parts[0] in changed and not parts[0].get(replace.HIDDEN_PROPERTY)
+    for other in parts[1:]:
+        assert other.get(replace.HIDDEN_PROPERTY)
+    assert len(assembly.asset_meshes(parts[0])[0].data.vertices) == 4
+    assert assembly.sync_assembly(col) == [], "a second sync with nothing new changes nothing"
+
+
+def test_a_group_hidden_in_the_viewport_exports_as_nothing_when_asked(character):
+    col, gobjs = character
+    gobj = gobjs[0]
+    before = len(gobj.data.vertices)
+    gobj.hide_set(True)
+    changed = assembly.sync_assembly(col, visible_only=True)
+    parts = assembly.group_object_parts(gobj)
+    assert set(parts) <= set(changed) and all(p.get(replace.HIDDEN_PROPERTY) for p in parts)
+    assert len(gobj.data.vertices) == before, "the object's own geometry is untouched"
+
+
+def test_temporary_hiding_leaves_the_scene_as_it_was(character):
+    from albam.registry import blender_registry
+    col, _gobjs = character
+    covered = assembly.parts_behind_group_objects(col)
+    loose = [a for a in assembly.assembly_assets(col) if a.name not in covered]
+    if not loose:
+        return  # every part is behind a group object in this archive
+    asset = loose[0]
+    mesh = assembly.asset_meshes(asset)[0]
+    data, groups = mesh.data, [g.name for g in mesh.vertex_groups]
+    with replace.temporarily_hidden(asset):
+        vfiles = blender_registry.export_registry[("re4uhd", "bin")](asset)
+    assert mesh.data == data and [g.name for g in mesh.vertex_groups] == groups
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    parsed = Re4UhdBin.from_bytes(vfiles[0].data_bytes)
+    parsed._read()
+    assert len(parsed.vertex_positions) == 3
+
+
+def test_a_part_over_the_corner_limit_spills_whole_islands(monkeypatch):
+    """Two disjoint quads: with a limit of 4 corners, the second quad moves
+    to the next part instead of overflowing the first."""
+    mesh = bpy.data.meshes.new("albam-test-spill")
+    mesh.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
+                      (3, 0, 0), (4, 0, 0), (4, 1, 0), (3, 1, 0)], [], [(0, 1, 2, 3), (4, 5, 6, 7)])
+    obj = bpy.data.objects.new("albam-test-spill", mesh)
+    try:
+        monkeypatch.setattr(assembly, "MAX_PART_CORNERS", 4)
+        parts = assembly._partition(obj, 2)
+        assert sorted(len(v) for v in parts.values()) == [1, 1]
+        with pytest.raises(ValueError, match="more geometry"):
+            assembly._partition(obj, 1)
+    finally:
+        bpy.data.objects.remove(obj)
+        bpy.data.meshes.remove(mesh)
