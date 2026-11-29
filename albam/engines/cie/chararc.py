@@ -711,6 +711,27 @@ def bake(arcs, game, check_base=True):
     return report
 
 
+# The heaviest player model archive the game ships (Em/pl0b.udas, Ada in The
+# Mercenaries), decompressed. Ada's Separate Ways model replaced with a
+# ~94k-corner body came to 5.0 MB and the game crashed on load: the engine
+# keeps a fixed memory budget per character (modders report about 20k
+# triangles without a memory patch, 40-55k with one).
+LARGEST_SHIPPED_MODEL_MB = 1.9
+HEAVY_MODEL_MARGIN_MB = 0.3
+
+
+def heavy_models(outputs):
+    """[(rel, MB)] for model archives in `outputs` well over the heaviest
+    the game ships - a warning, not a refusal: memory patches exist."""
+    heavy = []
+    for rel, payload in outputs.items():
+        if rel.lower().startswith("em/") and rel.lower().endswith(".udas"):
+            size = len(payload) / (1024 * 1024)
+            if size > LARGEST_SHIPPED_MODEL_MB + HEAVY_MODEL_MARGIN_MB:
+                heavy.append((rel, size))
+    return heavy
+
+
 def _check_meshes(outputs, game):
     """Refuse model parts the game would crash on: a skinned part whose bone
     table came out empty (Leon's first replaced body crashed on a shrunk
