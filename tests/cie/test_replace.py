@@ -94,8 +94,10 @@ def test_a_principled_material_is_found_and_rewired(made):
     mat = bpy.data.materials.new("albam-test-fbx")
     mat.use_nodes = True
     bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    t1 = mat.node_tree.nodes.new("ShaderNodeTexImage"); t1.image = img
-    t2 = mat.node_tree.nodes.new("ShaderNodeTexImage"); t2.image = nrm
+    t1 = mat.node_tree.nodes.new("ShaderNodeTexImage")
+    t1.image = img
+    t2 = mat.node_tree.nodes.new("ShaderNodeTexImage")
+    t2.image = nrm
     nm = mat.node_tree.nodes.new("ShaderNodeNormalMap")
     mat.node_tree.links.new(t1.outputs["Color"], bsdf.inputs["Base Color"])
     mat.node_tree.links.new(t2.outputs["Color"], nm.inputs["Color"])

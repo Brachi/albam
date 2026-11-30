@@ -728,8 +728,8 @@ class TextureExport:
         while a Fluffy mod replaces it (see fluffy.py)."""
         if pack_id not in self._packs:
             root = self._tpl_vfile.root_vfile if self._tpl_vfile else None
-            self._packs[pack_id] = (_load_original_pack(f"{pack_id:08x}", root)
-                                    or _load_pack(f"{pack_id:08x}", root))
+            self._packs[pack_id] = (_load_original_pack(f"{pack_id:08x}", root) or
+                                    _load_pack(f"{pack_id:08x}", root))
         textures = self._packs[pack_id]
         if not textures:
             raise AlbamCheckFailure(

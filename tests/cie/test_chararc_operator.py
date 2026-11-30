@@ -9,7 +9,6 @@ import json
 import os
 
 import bpy
-import pytest
 
 from tests.skip_policy import skip_missing
 

@@ -198,8 +198,8 @@ def material_images(mat):
 
 
 def _shader_group(mat):
-    return next(n for n in mat.node_tree.nodes if n.type == "GROUP" and n.node_tree
-                and n.node_tree.name.startswith(RE4_SHADER_PREFIX))
+    return next(n for n in mat.node_tree.nodes if n.type == "GROUP" and n.node_tree and
+                n.node_tree.name.startswith(RE4_SHADER_PREFIX))
 
 
 def rewire(mat, images):
@@ -785,8 +785,8 @@ def autoset_message(summary):
     """The message box text for an autoset_re4 summary."""
     lines = [f"RE4 UHD: {summary['meshes']} mesh(es) ready to export.",
              f"Materials: {summary['already_re4']} already RE4, {summary['converted']} converted.",
-             f"New textures (added to the character's pack on export): {len(summary['new_textures'])}"
-             + (f" - {', '.join(summary['new_textures'][:4])}" if summary["new_textures"] else "")]
+             f"New textures (added to the character's pack on export): {len(summary['new_textures'])}" +
+             (f" - {', '.join(summary['new_textures'][:4])}" if summary["new_textures"] else "")]
     for name, before, after in summary.get("weights_fitted", []):
         lines.append(f"Weights fitted to the game's limits on {name}: {before} combinations -> {after} "
                      f"(max 255, 3 bones per vertex)")

@@ -256,8 +256,8 @@ def validate_arc(arc, known_kinds=KNOWN_KINDS):
             continue
         if kind not in known_kinds:
             (errors if b.required else warnings).append(
-                f"{b.target}: target kind {kind!r} is not supported by this version"
-                + ("" if b.required else " - skipped"))
+                f"{b.target}: target kind {kind!r} is not supported by this version" +
+                ("" if b.required else " - skipped"))
             continue
         if b.op not in OPS:
             errors.append(f"{b.target}: unknown op {b.op!r}")
@@ -797,8 +797,9 @@ def _check_meshes(outputs, game):
                         f"{parent} as the game's does - the skeleton would break and crash the game. "
                         f"A mesh in the part probably carries another part's record; export again "
                         f"with albam 0.5.0+re4uhd.23 or later.")
-            used = [s for m in b.materials for s in (m.diffuse_map, m.bump_map, m.opacity_map,
-                                                       m.custom_specular_map) if s != 255]
+            used = [s for m in b.materials
+                    for s in (m.diffuse_map, m.bump_map, m.opacity_map, m.custom_specular_map)
+                    if s != 255]
             if used and tpl_sizes and max(used) >= max(tpl_sizes):
                 raise ArcError(
                     f"{name} uses texture slot {max(used)}, but the largest .tpl of the archive has "

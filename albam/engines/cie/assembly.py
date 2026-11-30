@@ -332,6 +332,8 @@ def hair_parts(parts):
         if materials(hair) < HAIR_MIN_MATERIALS or materials(hair) < 3 * max(materials(other), 1):
             return []
     return [hair]
+
+
 MAX_PART_CORNERS = 0xFFFF
 
 
@@ -353,8 +355,11 @@ def mesh_signature(obj, me=None):
     if me.uv_layers:
         uv = sorted((round(d.uv.x, 5), round(d.uv.y, 5)) for d in me.uv_layers[0].data)
         h.update(repr(uv).encode())
-    mats = sorted((me.materials[p.material_index].name if p.material_index < len(me.materials)
-                   and me.materials[p.material_index] else "-") for p in me.polygons)
+
+    def material_name(p):
+        ok = p.material_index < len(me.materials) and me.materials[p.material_index]
+        return me.materials[p.material_index].name if ok else "-"
+    mats = sorted(material_name(p) for p in me.polygons)
     h.update(repr(mats).encode())
     w = sorted(tuple(sorted((names.get(g.group, "?"), round(g.weight, 4)) for g in v.groups))
                for v in me.vertices)
@@ -663,11 +668,13 @@ def spill_oversized_parts(assembly, visible_only=False):
                 keep_total += c
             else:
                 spill.append((isl, c))
-        siblings = [a for a in assets if a is not asset and a.get(GROUP_PROPERTY) == asset.get(GROUP_PROPERTY)
-                    and not is_rigid_attachment(a)]
+        siblings = [a for a in assets if a is not asset and
+                    a.get(GROUP_PROPERTY) == asset.get(GROUP_PROPERTY) and
+                    not is_rigid_attachment(a)]
 
         def empty(a):
-            return a.get(HIDDEN_PROPERTY) or (visible_only and not any(m.visible_get() for m in asset_meshes(a)))
+            shown = any(m.visible_get() for m in asset_meshes(a))
+            return a.get(HIDDEN_PROPERTY) or (visible_only and not shown)
 
         def free(a):
             if empty(a):

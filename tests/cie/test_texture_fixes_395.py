@@ -13,7 +13,6 @@ https://github.com/Brachi/albam/issues/395 ("#377 - textures"):
 Plus the weight-map budget warning (no shipped model exceeds 255).
 None of these need game data.
 """
-import struct
 import warnings
 
 import bpy

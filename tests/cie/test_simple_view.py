@@ -230,8 +230,6 @@ def test_a_new_mesh_named_ahead_of_the_original_keeps_the_part_s_bones(character
     data = dict(files)[os.path.basename(part.albam_asset.relative_path)]
     b = Re4UhdBin.from_bytes(data)
     b._read()
-    o = Re4UhdBin.from_bytes(part.albam_asset.original_bytes if hasattr(part.albam_asset, "original_bytes") else data)
-    o._read()
     assert len(b.bones) == len(orig.get("cie.bone_ids")), "the part kept its whole bone table"
     assert len(b.vertex_positions) <= 8, "only the new quad: the hidden original was left out"
 

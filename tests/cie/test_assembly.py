@@ -350,7 +350,7 @@ def test_parts_the_catalog_knows_import_with_its_tpl(
 
 def _islands_mesh(name, n_islands, side):
     """n separate side x side grids with UVs, as one mesh object."""
-    verts, faces, uvs = [], [], []
+    verts, faces = [], []
     for k in range(n_islands):
         base = len(verts)
         for y in range(side):
@@ -487,7 +487,8 @@ def test_parts_sharing_a_tpl_exported_one_at_a_time_keep_each_other_s_textures(
             m = assembly.asset_meshes(a)[0]
             return m.data.albam_custom_properties.get_custom_properties_for_appid("re4uhd").tpl_id
         parts = [a for a in by_group.get("body", []) if assembly.asset_meshes(a) and tpl_of(a)]
-        pair = next(((a, b) for i, a in enumerate(parts) for b in parts[i + 1:] if tpl_of(a) == tpl_of(b)), None)
+        pair = next(((a, b) for i, a in enumerate(parts) for b in parts[i + 1:]
+                     if tpl_of(a) == tpl_of(b)), None)
         if pair is None:
             return   # no two body parts share a .tpl here
         textures.reset_export_session()

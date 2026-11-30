@@ -6,6 +6,11 @@ getting the result back into the game.
 The same steps apply to any character or enemy. Everything here has been done end
 to end and confirmed in the running game.
 
+> **Shortcut:** to replace or edit a character as a whole and get a mod ready for
+> Fluffy Mod Manager, see `re4uhd-character-packages.md` (Import whole character,
+> Simple view, Export Character ARC). This page covers the underlying
+> part-by-part export and repack.
+
 ## Before you start
 
 - Blender 5.2 with albam installed.

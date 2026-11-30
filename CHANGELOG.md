@@ -7,6 +7,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Added
 
+- RE4 UHD character workflow (see `docs/re4uhd-character-packages.md`):
+  - Import whole character: every model part of a character on one skeleton,
+    grouped into Head & hair, Body, Hands (alternate poses hidden) and
+    Accessories, plus a Simple view of one editable object per group that
+    export splits back into the game's parts
+  - Character catalog: which archive is which character and game mode, its
+    packs, cutscene parts and per-part `.tpl` overrides (hands import with the
+    glove, not the radio). Leon and Ada's Separate Ways, Assignment Ada and
+    Mercenaries models verified in game
+  - Replace with selection (weights transferred and fitted, materials
+    converted), Attach mesh to part, Hide part in game, Fit weights to RE4
+    limits
+  - Autoset texture params for RE4: converts materials, marks new textures,
+    fills mesh header values, gives normal-mapped materials shine, fits
+    weights, warns about foreign and missing weights
+  - Export Character ARC: an R4CA package (`.arc`) holding only what changed,
+    bound to the files it was made against, plus a ready-to-install Fluffy
+    Mod Manager mod; packages can be combined. Reads originals from Fluffy's
+    backup while mods are installed; fast uncompressed test builds
+  - Leon's cutscene parts: one edit applied to all 139 cutscenes and their
+    scene packs
+  - Parts over 65535 corners spill into the other parts of their group
+  - Crash checks before a mod is written (no bones, changed skeleton, texture
+    slots or entries that do not exist) and a warning, with the measured
+    limit, when a character model is too heavy for the unpatched game
 - Support for Resident Evil 4 UHD: import and export of characters and enemies, room
   import, and repacking edited files back into the game's archives. See
   `docs/modding-a-character.md` for the full edit-and-repack workflow.
@@ -52,6 +77,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Fixed
 
+- RE4 UHD export: a part's header and bone table were read from its first mesh in
+  name order, so a new mesh named ahead of the imported one wrote the part with no
+  bones, and a mesh copied from another part changed its skeleton (both crashed the
+  game); new normal maps were ignored (material flag left off) and lost their Y
+  channel (DXT1); parts sharing a `.tpl` exported one at a time overwrote each
+  other's new textures; game `.lfs` files stayed open after an export, so Fluffy Mod
+  Manager could not install while Blender was running
+- RE4 UHD texture export (#395): an unmatched pack replacement is refused, the
+  companions of a replaced file are backed up, shared images remember every `.tpl`
+  slot they are in
 - Dragon's Dogma: importing only the main LODs skipping meshes drawn at near distance whose level of detail mask isn't 1 (3, 7, 15). 13 enemy models and 34 object and stage models imported empty, and parts such as the Eliminator's skin and the Succubus' and Siren's wings were missing
 - RE6 import: IASkinTBN2wt meshes (e.g. em6510) importing untextured and unskinned, with the uv and bone indices read from each other's bytes
 - Exporting a non-power-of-two texture with mipmaps for Resident Evil 5 or Devil May Cry 4
