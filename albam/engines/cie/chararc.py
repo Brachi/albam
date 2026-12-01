@@ -714,6 +714,50 @@ def localize_textures(exported, model_rel, game, extra=None):
     return out
 
 
+def sync_sibling_tpls(exported, model_rel, game):
+    """`exported` plus the shorter sibling of every grown .tpl, grown the same
+    way: a .tpl of the model whose slots name the same images as the first
+    slots of the grown one's original gets filler slots (its own first) up
+    to that original's length, then the grown one's new slots.
+
+    Ashley's head has a 4-slot .tpl and a 7-slot one starting with the same
+    4 images; which one the game draws the face with depends on the file
+    (pl05 or pl15), so new face textures must sit at the same slots in both."""
+    from .tpl_io import build_tpl, read_tpl
+    stem = os.path.basename(model_rel).split(".")[0].lower()
+    entries = udas_entries(game.payload(model_rel))
+    images = _pack_images(game, _model_pack_id(model_rel))
+
+    def sig(slots):
+        return [images[s.texture_id] if s.texture_id < len(images) else (s.pack_id, s.texture_id)
+                for s in slots]
+
+    out = list(exported)
+    names = {n.lower() for n, _d in exported}
+    for name, data in exported:
+        head, _, digits = name.lower().rsplit(".", 1)[0].rpartition("_")
+        if head != stem or not name.lower().endswith(".tpl") or not digits.isdigit():
+            continue
+        index = int(digits)
+        _m, original = read_tpl(entries[index][1])
+        magic, grown = read_tpl(data)
+        n = len(original)
+        ids = [(s.pack_id, s.texture_id) for s in grown[:n]]
+        if len(grown) <= n or ids != [(s.pack_id, s.texture_id) for s in original]:
+            continue
+        for j, (ext, other) in enumerate(entries):
+            sibling_name = f"{stem}_{j:03d}.tpl"
+            if j == index or ext != "TPL" or sibling_name in names:
+                continue
+            _m2, slots = read_tpl(other)
+            if not slots or len(slots) > n or sig(slots) != sig(original[:len(slots)]):
+                continue
+            synced = slots + [slots[0]] * (n - len(slots)) + grown[n:]
+            out.append((sibling_name, build_tpl(magic, synced)))
+            names.add(sibling_name)
+    return out
+
+
 def add_twin(arc, src_rel, twin_rel, game):
     """Also apply `arc`'s edit of the model archive `src_rel` to `twin_rel`,
     a second copy of the same model with a texture pack of its own (Pop Star

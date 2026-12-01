@@ -5400,7 +5400,14 @@
       "udas",
       "pack"
      ],
-     "cutscene_target": "cutscene.normal"
+     "cutscene_target": "cutscene.normal",
+     "tpl_overrides": {
+      "pl01_002.bin": "pl01_007.tpl",
+      "pl01_003.bin": "pl01_007.tpl"
+     },
+     "twins": [
+      "Em/pl11.udas"
+     ]
     },
     {
      "id": "gameplay.popstar",
@@ -5423,7 +5430,11 @@
      "cutscene_target": "cutscene.popstar",
      "twins": [
       "Em/pl15.udas"
-     ]
+     ],
+     "tpl_overrides": {
+      "pl05_002.bin": "pl05_007.tpl",
+      "pl05_003.bin": "pl05_007.tpl"
+     }
     },
     {
      "id": "gameplay.armor",
@@ -5493,6 +5504,9 @@
       "pack"
      ],
      "source": "static scan of the r*/s*.evd cutscenes 2026-12-01 (gen_ashley_catalog.py); part roles from the evp_tp_set_om/set_parts packets",
+     "tpl_overrides": {
+      "ev0105.bin": "ev0104.tpl"
+     },
      "note": "Ashley's cutscene model is her own six parts (nothing from the gameplay model). An edit also goes to the gameplay model through a bone map (crossrig.py).",
      "canonical": "Evd/r117s00.evd",
      "parts": {
@@ -8545,6 +8559,9 @@
       "pack"
      ],
      "source": "static scan of the r*/s*.evd cutscenes 2026-12-01 (gen_ashley_catalog.py); part roles from the evp_tp_set_om/set_parts packets",
+     "tpl_overrides": {
+      "ev0105.bin": "ev0104.tpl"
+     },
      "note": "Ashley's cutscene model is her own six parts (nothing from the gameplay model). An edit also goes to the gameplay model through a bone map (crossrig.py). event/model/ev0100/ev0104.tpl cannot be read in 27 scenes (its table entry points at padding) and is never rewritten there",
      "canonical": "Evd/s117s00.evd",
      "parts": {

@@ -56,6 +56,30 @@ def _gameplay(bio4, col, rel):
     return gameplay_exports(bpy.context, col, target, game)
 
 
+def _images(asset):
+    return sorted({n.image.name for m in assembly.asset_meshes(asset) for mat in m.data.materials
+                   for n in mat.node_tree.nodes if getattr(n, "image", None)})
+
+
+def test_cutscene_parts_import_with_the_tpl_the_scene_gives_them(bio4, _clean_scene):  # noqa: F811
+    """A part in an .evd has no entry number for the "nearest .tpl" rule:
+    Ashley's face imported with slots 2-4 of the scene pack (not hers, 21-23)
+    and its repaint never reached the game."""
+    from albam.engines.cie.tpl_io import read_tpl
+    col = _import(bio4, POPSTAR)
+    face = {name.split(".")[0] for name in _images(_part(col, "ev0101.bin"))}
+    assert face == {"0e117000_021", "0e117000_022", "0e117000_023"}
+    # ev0105 is drawn with ev0104.tpl (the scene's set_parts packet says so);
+    # s*.evd's copy of it is unreadable, so the normal outfit is checked.
+    col = _import(bio4, NORMAL)
+    payload = chararc.GameFiles(bio4).payload(NORMAL)
+    _t, ents = chararc.evd_entries(payload)
+    tpl = next(payload[o:o + s] for _i, n, o, s, _z in ents if n == PART + "ev0104.tpl")
+    wanted = sorted({f"{x.pack_id:08x}_{x.texture_id:03d}" for x in read_tpl(tpl)[1]})
+    got = sorted({name.split(".")[0] for name in _images(_part(col, "ev0105.bin"))})
+    assert got and set(got) <= set(wanted)
+
+
 def test_an_unedited_cutscene_model_exports_nothing_to_gameplay(bio4, _clean_scene):  # noqa: F811
     col = _import(bio4, POPSTAR)
     _rel, exported, _warnings = _gameplay(bio4, col, POPSTAR)
@@ -97,6 +121,26 @@ def test_the_converted_body_keeps_the_gameplay_skeleton(bio4, _clean_scene):  # 
     _rel, exported, _warnings = _gameplay(bio4, col, NORMAL)
     original = chararc.udas_entries(chararc.GameFiles(bio4).payload("Em/pl01.udas"))[0][1]
     assert _bone_table(dict(exported)["pl01_000.bin"]) >= _bone_table(original)
+
+
+def test_the_face_s_new_textures_work_with_either_head_tpl(bio4, _clean_scene):  # noqa: F811
+    """The game draws Pop Star's face with the 4-slot head .tpl in pl05 and
+    the 7-slot one in pl15 (slots 4-6 there are hair): the converted face's
+    textures went to 4-6 and showed hair in game."""
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    from albam.engines.cie.tpl_io import read_tpl
+    col = _import(bio4, POPSTAR)
+    _nudge(_part(col, "ev0101.bin"))
+    _rel, exported, _warnings = _gameplay(bio4, col, POPSTAR)
+    files = dict(exported)
+    face = Re4UhdBin.from_bytes(files["pl05_002.bin"])
+    face._read()
+    slots = ("diffuse_map", "bump_map", "opacity_map", "custom_specular_map")
+    used = {getattr(m, s) for m in face.materials for s in slots if getattr(m, s) != 0xFF}
+    assert not used & {4, 5, 6}
+    short, long_ = (read_tpl(files[n])[1] for n in ("pl05_005.tpl", "pl05_007.tpl"))
+    assert [(s.pack_id, s.texture_id) for s in short[7:]] == [(s.pack_id, s.texture_id) for s in long_[7:]]
+    assert len(long_) > 7
 
 
 def test_the_cutscene_body_s_fingers_stay_out_of_the_gameplay_body(bio4, _clean_scene):  # noqa: F811

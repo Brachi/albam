@@ -217,7 +217,8 @@ def gameplay_exports(context, cut_assembly, cut_target, game, cut_textures=()):
         match = re.fullmatch(r"([0-9a-f]{8})_(\d+)\.(dds|tga)", base)
         if match:
             extra[(int(match.group(1), 16), int(match.group(2)))] = data
-    return model, chararc.localize_textures(sorted(files.items()), model, game, extra), warnings
+    localized = chararc.localize_textures(sorted(files.items()), model, game, extra)
+    return model, chararc.sync_sibling_tpls(localized, model, game), warnings
 
 
 def add_twins(arc, rel, target, game):

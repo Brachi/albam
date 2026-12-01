@@ -25,6 +25,7 @@ def test_ashley_gameplay_targets_point_at_their_cutscene_and_twin():
     assert targets["gameplay.normal"]["cutscene_target"] == "cutscene.normal"
     assert targets["gameplay.popstar"]["cutscene_target"] == "cutscene.popstar"
     assert targets["gameplay.popstar"]["twins"] == ["Em/pl15.udas"]
+    assert targets["gameplay.normal"]["twins"] == ["Em/pl11.udas"]   # the castle's copy
 
 
 def test_an_ashley_cutscene_file_resolves_to_her_outfit_when_asked_for_her():

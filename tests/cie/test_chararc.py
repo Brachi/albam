@@ -302,6 +302,29 @@ def test_scene_pack_textures_move_into_the_model_s_own_pack(twins, tmp_path):
     assert out["010000aa_002.dds"] == TEX_C and out["010000aa_003.dds"] == new_scene_texture
 
 
+def test_a_grown_tpl_s_shorter_sibling_grows_the_same_way(tmp_path):
+    """Ashley's head .tpl files: one of 4 slots and one of 7 starting with the
+    same 4 images, the game picking either for the face depending on the
+    file. New face textures in the 7-slot one (slots 7, 8) must also be at
+    7, 8 in the 4-slot one, padded in between."""
+    bio4 = tmp_path / "BIO4"
+    (bio4 / "Em").mkdir(parents=True)
+    for folder in ("ImagePackHD", "ImagePack"):
+        (bio4 / folder).mkdir()
+        (bio4 / folder / "010000aa.pack.yz2").write_bytes(
+            _build_pack(0x010000AA, [(FAKE_DDS + bytes([i]), 1) for i in range(7)]))
+    short = build_tpl(0x78563412, [TplSlot(INFO, 0x010000AA, t) for t in range(4)])
+    long_ = build_tpl(0x78563412, [TplSlot(INFO, 0x010000AA, t) for t in range(7)])
+    (bio4 / "Em" / "plaa.udas").write_bytes(_build_udas([("BIN", b"FACE...." * 8), ("TPL", short),
+                                                         ("BIN", b"HAIR...." * 8), ("TPL", long_)]))
+    game = chararc.GameFiles(str(bio4))
+    grown = build_tpl(0x78563412, [TplSlot(INFO, 0x010000AA, t) for t in (*range(7), 7, 8)])
+    out = dict(chararc.sync_sibling_tpls([("plaa_003.tpl", grown)], "Em/plaa.udas", game))
+    slots = [s.texture_id for s in read_tpl(out["plaa_001.tpl"])[1]]
+    assert slots == [0, 1, 2, 3, 0, 0, 0, 7, 8]
+    assert out["plaa_003.tpl"] == grown
+
+
 def test_an_entry_the_twin_lacks_is_reported(twins):
     arc = _arc(twins, "src", [("udas:Em/plaa.udas#002", "replace", b"EDITED.." * 6, {})])
     assert chararc.add_twin(arc, "Em/plaa.udas", "Em/plbb.udas", twins) == ["udas:Em/plaa.udas#002"]

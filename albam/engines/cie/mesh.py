@@ -690,7 +690,25 @@ def _resolve_tpl(vfile, bin, context):
     known = _catalog_tpl(vfs, vfile)
     if known is not None:
         return known
+    named = _same_name_tpl(vfs, vfile)
+    if named is not None:
+        return named
     return choose_tpl(vfs, vfile, bin)
+
+
+def _same_name_tpl(vfs, vfile):
+    """For a cutscene part (an .evd entry such as event/model/ev0100/ev0101.bin)
+    the .tpl of the same name next to it - what the scene's set_parts packet
+    pairs it with. Entries of an .evd carry no number, so choose_tpl's
+    "nearest .tpl" rule cannot tell them apart: Ashley's face got the
+    scene's slots 2-4 instead of her own 21-23."""
+    path = (vfile.relative_path or "").replace("\\", "/").lstrip("/")
+    if "/" not in path or not path.lower().endswith(".bin"):
+        return None
+    wanted = path[:-4] + ".tpl"
+    root_id = vfile.tree_node.root_id
+    return next((vf for vf in vfs.file_list if vf.tree_node.root_id == root_id and
+                 (vf.relative_path or "").replace("\\", "/").lstrip("/") == wanted), None)
 
 
 def _catalog_tpl(vfs, vfile):
@@ -702,16 +720,20 @@ def _catalog_tpl(vfs, vfile):
     "prefer the .tpl that follows" picked the radio's, far away - the hands
     imported wearing a phone keypad. The catalog records those cases.
     """
-    from .chararc import bio4_relative, catalog_lookup
+    from .chararc import bio4_relative, catalog_lookup, load_catalog
     root = vfile.root_vfile
     _bio4, rel = bio4_relative(root.absolute_path if root else "")
     if not rel:
         return None
     try:
-        _char, target = catalog_lookup(rel)
+        # A cutscene holds several characters: any of theirs may name this part.
+        overrides = {}
+        for char_id in load_catalog().get("characters", {}):
+            _char, target = catalog_lookup(rel, char_id=char_id)
+            overrides.update((target or {}).get("tpl_overrides") or {})
     except (OSError, ValueError):
         return None
-    wanted = ((target or {}).get("tpl_overrides") or {}).get(vfile.display_name)
+    wanted = overrides.get(vfile.display_name)
     if not wanted:
         return None
     root_id = vfile.tree_node.root_id
