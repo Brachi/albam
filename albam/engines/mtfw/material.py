@@ -27,7 +27,7 @@ MTFW_SHADER_NODEGROUP_NAME = "MT Framework shader"
 
 # Bumped whenever the group's own wiring changes, so a group left in a .blend by
 # an older albam is rebuilt in place (see _create_mtfw_shader).
-SHADER_GROUP_VERSION = 2
+SHADER_GROUP_VERSION = 3
 NORMAL_DECODE_NODEGROUP_NAME = "MT Framework normal decode"
 
 MAPPER_SERIALIZE_FUNCS = {
@@ -1075,13 +1075,27 @@ def _ensure_socket(sg, name, description="", in_out="INPUT",
     sg.new_socket(name, description=description, in_out=in_out, socket_type=socket_type)
 
 
+def _remove_socket(sg, name, in_out="INPUT"):
+    """Remove a retired group socket when rebuilding an older shader graph."""
+    sockets = sg.inputs if in_out == "INPUT" else sg.outputs
+    socket = sockets.get(name) if hasattr(sockets, "get") else None
+    if socket is None:
+        try:
+            socket = sockets[name]
+        except (KeyError, TypeError):
+            return
+    if sg.compat == "NEW":
+        sg.shader_group.interface.remove(socket)
+    else:
+        sockets.remove(socket)
+
+
 def _create_normal_decode_group():
     """The nested group that turns a two-channel normal map into xyz.
 
-    Inputs are the image colour, the image alpha, and the two layout switches the
-    shader group exposes. Output is the (x, y, z) triple the shader's Normal Map
-    node expects, in 0..1: x from alpha or red, both x and y doubled for the
-    half-range maps DMC4SE's BC5 textures use, and z pinned to 1 in that case.
+    The single layout input selects alpha-X, standard RGB, or the legacy
+    half-range BC5 representation. Output is the (x, y, z) triple the shader's
+    Normal Map node expects, in 0..1.
     """
     bl_major, _, _ = bpy.app.version
     compat = "OLD" if bl_major <= 3 else "NEW"
@@ -1101,10 +1115,14 @@ def _create_normal_decode_group():
     outputs.location = (400, 0)
 
     sg = ShaderGroupCompat(group, compat)
+    _remove_socket(sg, "X in Red")
+    _remove_socket(sg, "Half Range")
     _ensure_socket(sg, "Normal Map", in_out="INPUT", socket_type="NodeSocketColor")
     _ensure_socket(sg, "Alpha", in_out="INPUT", socket_type="NodeSocketFloat")
-    _ensure_socket(sg, "X in Red", in_out="INPUT", socket_type="NodeSocketInt")
-    _ensure_socket(sg, "Half Range", in_out="INPUT", socket_type="NodeSocketInt")
+    _ensure_socket(sg, "Layout", description="0: alpha-X, 1: standard RGB, 2: legacy BC5",
+                   in_out="INPUT", socket_type="NodeSocketInt")
+    sg.inputs["Layout"].min_value = 0
+    sg.inputs["Layout"].max_value = 2
     _ensure_socket(sg, "Color", in_out="OUTPUT", socket_type="NodeSocketColor")
 
     separate = group.nodes.new("ShaderNodeSeparateColor")
@@ -1117,6 +1135,18 @@ def _create_normal_decode_group():
 
     link = group.links.new
     link(inputs.outputs["Normal Map"], separate.inputs[0])
+
+    def layout_switch(name, threshold, location):
+        node = group.nodes.new("ShaderNodeMath")
+        node.name = name
+        node.operation = "GREATER_THAN"
+        node.location = location
+        link(inputs.outputs["Layout"], node.inputs[0])
+        node.inputs[1].default_value = threshold
+        return node.outputs[0]
+
+    x_in_red = layout_switch("layout_x_in_red", 0.5, (-600, 250))
+    half_range = layout_switch("layout_half_range", 1.5, (-600, -250))
 
     def mix(name, label, blend_type, first, second, factor, location):
         node = group.nodes.new("ShaderNodeMixRGB")
@@ -1137,16 +1167,16 @@ def _create_normal_decode_group():
 
     x_source = mix("x_source", "x: alpha or red", "MIX",
                    inputs.outputs["Alpha"], separate.outputs["Red"],
-                   inputs.outputs["X in Red"], (-400, 150))
+                   x_in_red, (-400, 150))
     x_scaled = mix("x_scale", "x: half range", "MULTIPLY",
                    x_source.outputs[0], (2.0, 2.0, 2.0, 1.0),
-                   inputs.outputs["Half Range"], (-200, 150))
+                   half_range, (-200, 150))
     y_scaled = mix("y_scale", "y: half range", "MULTIPLY",
                    separate.outputs["Green"], (2.0, 2.0, 2.0, 1.0),
-                   inputs.outputs["Half Range"], (-200, -50))
+                   half_range, (-200, -50))
     z_flat = mix("z_flat", "z: blue or 1", "MIX",
                  separate.outputs["Blue"], (1.0, 1.0, 1.0, 1.0),
-                 inputs.outputs["Half Range"], (-200, -250))
+                 half_range, (-200, -250))
 
     link(x_scaled.outputs[0], combine.inputs[0])
     link(y_scaled.outputs[0], combine.inputs[1])
@@ -1159,7 +1189,7 @@ def _create_normal_decode_group():
 
 def _add_decode_instance(shader_group, group_inputs, decode_group, color_socket,
                          alpha_socket, label):
-    """One nested decode node, wired to the shader group's inputs and switches."""
+    """One nested decode node, wired to the shader group's normal layout."""
     node = shader_group.nodes.new("ShaderNodeGroup")
     node.node_tree = decode_group
     node.name = label.lower().replace(" ", "_")
@@ -1167,8 +1197,7 @@ def _add_decode_instance(shader_group, group_inputs, decode_group, color_socket,
     link = shader_group.links.new
     link(group_inputs.outputs[color_socket], node.inputs["Normal Map"])
     link(group_inputs.outputs[alpha_socket], node.inputs["Alpha"])
-    link(group_inputs.outputs["Normal X in Red"], node.inputs["X in Red"])
-    link(group_inputs.outputs["Normal Half Range"], node.inputs["Half Range"])
+    link(group_inputs.outputs["Normal Layout"], node.inputs["Layout"])
     return node
 
 
@@ -1195,6 +1224,8 @@ def _create_mtfw_shader():
     group_inputs.location = (-2000, -200)
 
     sg = ShaderGroupCompat(shader_group, compat)
+    _remove_socket(sg, "Normal X in Red")
+    _remove_socket(sg, "Normal Half Range")
 
     # Create group inputs
     _ensure_socket(sg, "Diffuse BM", in_out="INPUT", socket_type="NodeSocketColor")
@@ -1205,10 +1236,10 @@ def _create_mtfw_shader():
     _ensure_socket(sg, "Normal NM", in_out="INPUT", socket_type="NodeSocketColor")
     sg.inputs["Normal NM"].default_value = (1, 0.5, 1, 1)
     _ensure_socket(sg, "Alpha NM", in_out="INPUT", socket_type="NodeSocketFloat", )
-    # 1 when x is stored in red rather than alpha; see _create_normal_decode_group
-    _ensure_socket(sg, "Normal X in Red", in_out="INPUT", socket_type="NodeSocketInt")
-    # 1 when x and y are stored doubled, as DMC4SE's BC5 maps do
-    _ensure_socket(sg, "Normal Half Range", in_out="INPUT", socket_type="NodeSocketInt")
+    _ensure_socket(sg, "Normal Layout", description="0: alpha-X, 1: standard RGB, 2: legacy BC5",
+                   in_out="INPUT", socket_type="NodeSocketInt")
+    sg.inputs["Normal Layout"].min_value = 0
+    sg.inputs["Normal Layout"].max_value = 2
     sg.inputs["Alpha NM"].default_value = 0.5
     _ensure_socket(sg, "Specular MM", in_out="INPUT", socket_type="NodeSocketColor")
     _ensure_socket(sg, "Lightmap LM", in_out="INPUT", socket_type="NodeSocketColor")

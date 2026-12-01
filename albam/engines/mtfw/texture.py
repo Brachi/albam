@@ -3,6 +3,8 @@ import io
 import functools
 from pathlib import PureWindowsPath
 import math
+import struct
+import zlib
 
 import bpy
 from kaitaistruct import KaitaiStream
@@ -29,6 +31,7 @@ from .structs.mrl import Mrl
 
 
 APP_USES_64BIT_OFS = {"umvc3"}
+NORMAL_IMAGE_LAYOUT = "_albam_normal_layout"
 
 
 class TextureType(Enum):  # TODO: TextureTypeSlot
@@ -418,6 +421,42 @@ def convert_tex_to_dds(tex: [Tex112, Tex157]) -> bytes:
     return dds
 
 
+def _new_dmc4se_normal_image(name, dds, width, height, compression_format):
+    """Build a regular DirectX RGBA normal image from DMC4SE compression data."""
+    if compression_format == 31:
+        rgba = bcn.decode_dmc4se_normal(dds, width, height)
+    else:
+        # The three observed code-30 normal maps use BCX_NM1/BC1 and already
+        # carry a standard RGB normal vector; only decode their BC1 blocks.
+        rgba = bcn.decode_level(b"DXT1", dds[128:], width, height)
+    png_bytes = _encode_rgba_png(width, height, rgba.tobytes())
+    bl_image = bpy.data.images.new(name, width, height, alpha=True)
+    bl_image.source = "FILE"
+    bl_image.pack(data=png_bytes, data_len=len(png_bytes))
+    bl_image.colorspace_settings.name = "Non-Color"
+    # Layout 1 is a standard red/green normal map; the shader still flips Y
+    # for the DirectX convention used by MT Framework.
+    bl_image[NORMAL_IMAGE_LAYOUT] = 1
+    return bl_image
+
+
+def _encode_rgba_png(width, height, rgba_bytes):
+    """Encode top-down RGBA8 pixels as an in-memory PNG for Blender to pack."""
+    row_stride = width * 4
+    scanlines = b"".join(
+        b"\x00" + rgba_bytes[y * row_stride:(y + 1) * row_stride]
+        for y in range(height)
+    )
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data +
+                struct.pack(">I", zlib.crc32(kind + data)))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) +
+            chunk(b"IDAT", zlib.compress(scanlines, 1)) + chunk(b"IEND", b""))
+
+
 def build_blender_textures(app_id, context, parsed_mod, mrl=None, *, root_id):
     textures = []
 
@@ -487,6 +526,7 @@ def build_blender_textures(app_id, context, parsed_mod, mrl=None, *, root_id):
                 continue
 
         tex_name = PureWindowsPath(texture_path).name
+        is_dmc4se_normal = not is_rtex and app_id == "dmc4se" and tex.compression_format in (30, 31)
         if is_rtex:
             bl_image = bpy.data.images.new(f"{tex_name}.rtex", tex.width, tex.height)
             bl_image.generated_type = 'UV_GRID'
@@ -494,9 +534,13 @@ def build_blender_textures(app_id, context, parsed_mod, mrl=None, *, root_id):
             bl_image.albam_asset.relative_path = texture_path + ".rtex"
             bl_image.albam_asset.extension = "rtex"
         else:
-            bl_image = bpy.data.images.new(f"{tex_name}.dds", tex.width, tex.height)
-            bl_image.source = "FILE"
-            bl_image.pack(data=dds, data_len=len(dds))
+            if is_dmc4se_normal:
+                bl_image = _new_dmc4se_normal_image(
+                    f"{tex_name}.png", dds, tex.width, tex.height, tex.compression_format)
+            else:
+                bl_image = bpy.data.images.new(f"{tex_name}.dds", tex.width, tex.height)
+                bl_image.source = "FILE"
+                bl_image.pack(data=dds, data_len=len(dds))
 
             bl_image.albam_asset.original_bytes = tex_bytes
             bl_image.albam_asset.app_id = app_id
@@ -633,31 +677,27 @@ def _link_detail_factor_driver(mapping_node, blender_material, data_path):
 
 
 def _normal_layout_of(blender_texture_node):
-    """Which layout the normal map behind a texture node is stored in.
-
-    DMC4SE keeps x and y in red and green and its BC5 (BCX_NM2) maps double
-    them, so the shader group is told through its two input switches instead of
-    an extra node chain in the material. Returns (x_in_red, half_range) as the
-    0/1 values those switches take.
-    """
+    """Return one shader layout: 0 alpha-X, 1 standard RGB, or 2 legacy BC5."""
     image = blender_texture_node.image
+    if image is None:
+        return 0
+    if NORMAL_IMAGE_LAYOUT in image:
+        return int(image[NORMAL_IMAGE_LAYOUT])
     data = image.packed_file.data if image is not None and image.packed_file else None
     if not data or data[:4] != b"DDS " or len(data) < 128:
-        return 0, 0
+        return 0
     fourcc = data[84:88]
     if fourcc == b"ATI2":
-        return 1, 1
+        return 2
     if fourcc in (b"DXT1", b"BC1"):
-        return 1, 0
-    return 0, 0
+        return 1
+    return 0
 
 
 def _set_normal_layout(blender_texture_node, shader_node_grp):
-    """Point the shader group's normal switches at this image's layout."""
-    x_in_red, half_range = _normal_layout_of(blender_texture_node)
-    if "Normal X in Red" in shader_node_grp.inputs:
-        shader_node_grp.inputs["Normal X in Red"].default_value = x_in_red
-        shader_node_grp.inputs["Normal Half Range"].default_value = half_range
+    """Set the shader group's single normal layout switch for this image."""
+    if "Normal Layout" in shader_node_grp.inputs:
+        shader_node_grp.inputs["Normal Layout"].default_value = _normal_layout_of(blender_texture_node)
 
 
 def texture_code_to_blender_texture(texture_code, blender_texture_node, blender_material,
@@ -980,13 +1020,14 @@ def _retarget_dds_for_app(app_id, dds_header, custom_properties):
     """Re-encode a DDS into BC4/BC5 when the game's compression code needs one.
 
     DMC4SE stores normal maps as BC5 (BCX_NM2, code 31) and specular/thin maps as
-    BC4 (BCX_GRAYSCALE, code 25), and Blender can save neither. An image that is
-    already ATI1/ATI2 is returned untouched, which is what keeps an unmodified
-    import byte-identical; anything else is decoded per level and encoded here.
+    BC4 (BCX_GRAYSCALE, code 25), and Blender's image encoder does not write
+    those formats. An image that is already ATI1/ATI2 is returned untouched;
+    edited standard normal images are decoded per level and encoded here.
 
     A normal map that is not already ATI2 is read as a standard tangent-space one:
     x in red, y in green, 0.5 meaning zero. The game's stored value is
-    (n + 1) * 255/4, so each component is halved on the way in - see bcn.py.
+    (n + 1) * 255/4, so each component is shifted to the game's 63.5 midpoint
+    and its range is halved on the way out - see bcn.py.
     """
     code = custom_properties.compression_format
     try:
@@ -1425,9 +1466,17 @@ def _plan_non_dds_image_encode(bl_im_dict):
     app_id = bl_im.albam_asset.app_id
     texture_slot = _texture_slot_for_image(bl_im_dict)
     has_alpha = bl_im.depth in (32, 64, 128)
-    dds_fourcc = _choose_export_dds_fourcc(texture_slot, has_alpha)
+    custom_properties = bl_im.albam_custom_properties.get_custom_properties_for_appid(app_id)
+    source_compression_format = getattr(custom_properties, "compression_format", 0)
+    if app_id == "dmc4se" and source_compression_format in (30, 31):
+        # BCX_NM1 is DXT1 and BCX_NM2 is BC5, even though the input encoder
+        # only writes the standard DXT family; BC5 is produced by retargeting.
+        dds_fourcc = "DXT1" if source_compression_format == 30 else "DXT5"
+        compression_format = source_compression_format
+    else:
+        dds_fourcc = _choose_export_dds_fourcc(texture_slot, has_alpha)
+        compression_format = _choose_export_compression_format(app_id, texture_slot, has_alpha)
     dds_bytes = image_to_dds(bl_im, fourcc=dds_fourcc)
-    compression_format = _choose_export_compression_format(app_id, texture_slot, has_alpha)
     return dds_bytes, compression_format
 
 

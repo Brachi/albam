@@ -218,6 +218,27 @@ def decode_level(fourcc, payload, width, height):
     raise ValueError(f"cannot decode DDS format {fourcc}")
 
 
+def decode_dmc4se_normal(dds, width, height):
+    """Decode a DMC4SE BC5 DDS level to ordinary tangent-space RGBA8.
+
+    DMC4SE's BCX_NM2 stores each signed XY component with 63.5 as its zero
+    point and half the usual range. Expand the channels around that midpoint,
+    then reconstruct Z as for a conventional two-channel normal map.
+    ``dds`` includes its 128-byte DDS header; the returned pixels are top-down.
+    """
+    if len(dds) < 128 or dds[84:88] != b"ATI2":
+        raise ValueError("expected a BC5/ATI2 DMC4SE normal DDS")
+
+    pixels = decode_level(b"ATI2", dds[128:], width, height)
+    xy = (pixels[..., :2].astype(np.float32) - 63.5) * 2.0 + 127.5
+    xy = np.clip(np.rint(xy), 0, 255).astype(np.uint8)
+    signed_xy = xy.astype(np.float32) / 127.5 - 1.0
+    z = np.sqrt(np.clip(1.0 - np.sum(signed_xy * signed_xy, axis=2), 0.0, 1.0))
+    blue = np.rint((z + 1.0) * 127.5).astype(np.uint8)
+    alpha = np.full((height, width), 255, dtype=np.uint8)
+    return np.dstack([xy, blue, alpha])
+
+
 def _iter_dds_levels(dds_header):
     """(level, width, height, payload) for every level of every face."""
     sizes = dds_header.mipmap_sizes
@@ -247,8 +268,10 @@ def reencode_dds(dds_header, target):
                               width, height)
         red = pixels[..., 0]
         if target == b"ATI2":
-            red = np.rint(red.astype(np.float32) * 0.5).astype(np.uint8)
-            green = np.rint(pixels[..., 1].astype(np.float32) * 0.5).astype(np.uint8)
+            # Inverse of decode_dmc4se_normal(): standard 0.5 maps to the
+            # game's 63.5 midpoint, while the range is halved.
+            red = np.rint((red.astype(np.float32) - 127.5) * 0.5 + 63.5).astype(np.uint8)
+            green = np.rint((pixels[..., 1].astype(np.float32) - 127.5) * 0.5 + 63.5).astype(np.uint8)
             embedded += encode_bc5(red, green)
         else:
             embedded += encode_bc4(red)
