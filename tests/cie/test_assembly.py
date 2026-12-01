@@ -267,6 +267,35 @@ def test_a_fluffy_mod_compresses_what_the_install_ships_compressed(game, tmp_pat
 
 
 # ----------------------------------------------------------- real install
+@pytest.mark.parametrize("rel, expected", [
+    ("Em/pl01.udas", ("cutscene.normal", "Evd/r117s00.evd")),
+    ("Em/pl05.udas", ("cutscene.popstar", "Evd/s117s00.evd")),
+    ("Em/pl15.udas", ("cutscene.popstar", "Evd/s117s00.evd")),
+    ("Em/pl00.udas", None),
+    ("Em/pl17.udas", None),
+])
+def test_ashley_s_gameplay_models_lead_to_her_cutscene_model(rel, expected):
+    found = assembly.cutscene_source_for(rel)
+    assert (found and (found[0]["id"], found[1])) == expected
+
+
+def test_whole_ashley_import_brings_her_cutscene_model(pytestconfig, _clean_scene):  # noqa: F811
+    dirs = dict(e.split("::", 1) for e in (pytestconfig.getoption("game_dir") or []))
+    if "re4uhd" not in dirs:
+        skip_missing("No --game-dir supplied for re4uhd")
+    path = os.path.join(dirs["re4uhd"], "BIO4", "Em", "pl05.udas.lfs")
+    if not os.path.isfile(path):
+        skip_missing("Em/pl05.udas is not in this install")
+    _mount("re4uhd", path)
+    try:
+        assert bpy.ops.albam.import_character(simple=False) == {"FINISHED"}
+        col = next(c for c in bpy.data.collections if c.get(assembly.ASSEMBLY_PROPERTY))
+        assert col[assembly.ASSEMBLY_PROPERTY].startswith("s117s00.evd")
+        assert len(assembly.assembly_assets(col)) == 6
+    finally:
+        _remove_assemblies()
+
+
 def _mount(local_app_id, archive_path):
     vfs = bpy.context.scene.albam.vfs
     bpy.context.scene.albam.apps.app_selected = local_app_id

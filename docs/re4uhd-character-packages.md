@@ -46,6 +46,21 @@ otherwise.
   cutscenes), Ada `pl16` (Separate Ways), `pl0c` (Assignment Ada), `pl0b`
   (The Mercenaries), each including its inventory screen. The other entries
   come from community documentation of the 2007 port.
+- **Ashley, cutscene first**: her cutscene model is better than the gameplay
+  one (6801 vertices on the body against 5265, a face with facial animation)
+  and is her own six parts (`event/model/ev0100/ev0100`-`ev0105`): the
+  `r*.evd` cutscenes hold the normal outfit, the `s*.evd` ones Pop Star.
+  Import whole character on `pl01`, `pl05` or `pl15` imports that model (from
+  `r117s00` / `s117s00`). Export Character ARC applies the edit to the 27
+  cutscenes of the outfit and, with *Also apply to gameplay*, to the gameplay
+  model: each edited cutscene part is copied into the gameplay part the
+  catalog pairs it with (`gameplay.parts`), its weights renumbered through a
+  bone map (`crossrig.py`: same id, or nearest bone, else the parent) and its
+  vertices moved by the rest-pose difference (the fingers, Pop Star's skirt).
+  Faces held by bones the gameplay part never uses are left out - the
+  gameplay body has no fingers, the hands are parts of their own. Pop Star
+  ships twice (`pl05` and `pl15`, the same meshes with packs of their own);
+  every edit goes to both (`twins` in the catalog).
 
 ## Edit
 

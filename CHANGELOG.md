@@ -28,6 +28,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
     backup while mods are installed; fast uncompressed test builds
   - Leon's cutscene parts: one edit applied to all 139 cutscenes and their
     scene packs
+  - Ashley (normal and Pop Star): Import whole character brings her cutscene
+    model; Export Character ARC applies the edit to her 27 cutscenes of that
+    outfit and to her gameplay model, weights renumbered through a bone map
+    between the two skeletons (not re-transferred)
+  - New textures on cutscene parts, appended to every scene pack
+  - An edit of Pop Star Ashley also goes to her second gameplay copy (pl15)
   - Parts over 65535 corners spill into the other parts of their group
   - Crash checks before a mod is written (no bones, changed skeleton, texture
     slots or entries that do not exist) and a warning, with the measured

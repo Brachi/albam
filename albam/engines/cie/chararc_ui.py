@@ -10,6 +10,7 @@ Writes an R4CA package (chararc.py) and, optionally, a ready-to-install
 Fluffy Mod Manager mod folder baked from it.
 """
 import os
+import re
 
 import bpy
 
@@ -116,6 +117,124 @@ def drop_unused_new_textures(exported, game):
     return kept
 
 
+def gameplay_exports(context, cut_assembly, cut_target, game, cut_textures=()):
+    """The gameplay model's exports made from an edit of a cutscene model:
+    (gameplay rel, [(entry name, bytes)], [warnings]). `cut_textures` are the
+    cutscene export's pack textures ("<pack>_NNN.dds"): images the gameplay
+    .tpl names on a scene pack are copied into the character's own pack
+    (chararc.localize_textures), these winning over the game's.
+
+    Only cutscene parts edited since import are converted (crossrig): each
+    goes, as rigged copies, into the gameplay part the catalog pairs it with
+    (`gameplay.parts`), parts sharing a destination together. The gameplay
+    model is imported for this - its parts carry the header, bone table and
+    materials the export writes - and removed again afterwards; it stays in
+    the import list."""
+    from . import crossrig
+    from .assembly import (asset_meshes, assembly_assets, import_character, is_mesh_bin, is_unedited,
+                           spill_oversized_parts)
+    from .replace import replace_part
+    from .textures import reset_export_session
+    pairing = cut_target["gameplay"]
+    model = pairing["model"]
+    edited = {}
+    for asset in assembly_assets(cut_assembly):
+        name = asset.albam_asset.relative_path.replace("\\", "/").lstrip("/")
+        if name in pairing["parts"] and not is_unedited(asset):
+            edited.setdefault(pairing["parts"][name], []).append(asset)
+    if not edited:
+        return model, [], []
+
+    path = game.locate(model)
+    if path is None:
+        raise chararc.ArcError(f"{model} is not in the game folder")
+    vfs = context.scene.albam.vfs
+    root = vfs.add_real_file(APP_ID, path)
+    gp_assembly, _groups = import_character(context, root)
+    gp_entries = chararc.udas_entries(game.payload(model))
+    warnings, files = [], {}
+    created = set(gp_assembly.all_objects)
+    try:
+        gp_assets = {a.albam_asset.relative_path.replace("\\", "/").rsplit("/", 1)[-1]: a
+                     for a in assembly_assets(gp_assembly)}
+        targets = []
+        for gp_name, cut_assets in sorted(edited.items()):
+            gp_asset = gp_assets[gp_name]
+            index = int(gp_name.rsplit(".", 1)[0].rpartition("_")[2])
+            gp_bytes = gp_entries[index][1]
+            keep = crossrig.weighted_bones(gp_bytes)
+            elsewhere = set().union(*(crossrig.weighted_bones(d) for j, (e, d) in enumerate(gp_entries)
+                                      if j != index and e == "BIN" and is_mesh_bin(d))) - keep
+            parents = crossrig.gameplay_parents(gp_bytes)
+            new_objs = []
+            for cut_asset in cut_assets:
+                bone_map = crossrig.build_bone_map(bytes(cut_asset.albam_asset.original_bytes), gp_bytes)
+                if bone_map.unmatched:
+                    part = cut_asset.albam_asset.relative_path.replace("\\", "/").rsplit("/", 1)[-1]
+                    warnings.append(f"{part}: {len(bone_map.unmatched)} of {len(bone_map.mapping)} bones "
+                                    f"have no counterpart in {gp_name} and follow their parent there")
+                new_objs += crossrig.convert_objects(asset_meshes(cut_asset), bone_map, keep,
+                                                     elsewhere, parents)
+            created.update(new_objs)
+            if not new_objs:
+                warnings.append(f"{gp_name}: nothing of the edited cutscene part is used in gameplay")
+                continue
+            replace_part(new_objs, gp_asset, transfer=False, convert=True, fit=True)
+            targets.append(gp_asset)
+        for src, dst, corners in spill_oversized_parts(gp_assembly):
+            warnings.append(f"{src} was over the 65535 limit: {corners} corners moved to {dst}")
+        reset_export_session()
+        export_function = blender_registry.export_registry[(APP_ID, "bin")]
+        stem = model.rsplit("/", 1)[-1].split(".")[0].lower()
+        pack = f"{chararc._model_pack_id(model):08x}"
+        for asset in targets:
+            for vfile in export_function(asset):
+                name = (vfile.relative_path or vfile.display_name).replace("\\", "/").rsplit("/", 1)[-1]
+                if name.lower().startswith((stem + "_", pack + "_")):
+                    files[name] = vfile.get_bytes() if hasattr(vfile, "get_bytes") else vfile.data_bytes
+    finally:
+        exportable = context.scene.albam.exportable
+        created |= set(gp_assembly.all_objects)
+        names = set()
+        for obj in created:
+            try:
+                names.add(obj.name)
+            except ReferenceError:      # already removed (replace_part drops the originals)
+                pass
+        for i in reversed(range(len(exportable.file_list))):
+            item = exportable.file_list[i].bl_object
+            if item is None or item.name in names:
+                exportable.file_list.remove(i)
+        for name in names:
+            if name in bpy.data.objects:
+                bpy.data.objects.remove(bpy.data.objects[name])
+        for col in [gp_assembly, *gp_assembly.children_recursive]:
+            if col.name in bpy.data.collections:
+                bpy.data.collections.remove(col)
+    extra = {}
+    for name, data in cut_textures:
+        base = name.replace("\\", "/").rsplit("/", 1)[-1].lower()
+        match = re.fullmatch(r"([0-9a-f]{8})_(\d+)\.(dds|tga)", base)
+        if match:
+            extra[(int(match.group(1), 16), int(match.group(2)))] = data
+    return model, chararc.localize_textures(sorted(files.items()), model, game, extra), warnings
+
+
+def add_twins(arc, rel, target, game):
+    """Apply `arc` to the other copies the catalog lists for this model
+    (`twins`: Pop Star Ashley's pl15 next to pl05). Returns report lines."""
+    notes = []
+    for twin in (target or {}).get("twins", []):
+        if not game.exists(twin):
+            continue
+        missing = chararc.add_twin(arc, rel, twin, game)
+        note = f"also applied to {twin}"
+        if missing:
+            note += f" (it has no copy of {', '.join(missing)})"
+        notes.append(note)
+    return notes
+
+
 def _assembly_for(archive):
     from .assembly import ASSEMBLY_PROPERTY
     if archive is None:
@@ -124,6 +243,11 @@ def _assembly_for(archive):
         if col.get(ASSEMBLY_PROPERTY) == archive.display_name:
             return col
     return None
+
+
+def _assembly_character(assembly):
+    from .assembly import CHARACTER_PROPERTY
+    return assembly.get(CHARACTER_PROPERTY) if assembly is not None else None
 
 
 SPILL_PROPERTY = "cie.last_spill"
@@ -207,6 +331,10 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
         description="Also write a ready-to-install mod folder next to the .arc "
                     "(copy it into Fluffy's Games\\RE4\\Mods)")
     screenshot: bpy.props.StringProperty(name="Screenshot", subtype="FILE_PATH", default="")  # noqa: F821
+    also_gameplay: bpy.props.BoolProperty(  # noqa: F821
+        name="Also apply to gameplay", default=True,
+        description="A cutscene model the catalog pairs with a gameplay model (Ashley): the edit "
+                    "goes to the gameplay model too, its weights renumbered to the gameplay skeleton")
     compress_fmm: bpy.props.BoolProperty(  # noqa: F821
         name="Compress for release", default=False,
         description="Compress the Fluffy mod's game files: about half the size, but the export "
@@ -222,7 +350,8 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
     def invoke(self, context, event):  # pragma: no cover
         archive = _selected_archive(context)
         _bio4, rel = chararc.bio4_relative(archive.absolute_path)
-        char_id, _target = chararc.catalog_lookup(rel or "")
+        char = _assembly_character(_assembly_for(archive))
+        char_id, _target = chararc.catalog_lookup(rel or "", char_id=char)
         stem = (char_id or os.path.basename(archive.absolute_path).split(".")[0]).capitalize()
         remembered = _remembered(context, rel)
         if remembered:
@@ -250,6 +379,10 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
         archive = _selected_archive(context)
         if archive and _assembly_for(archive):
             layout.label(text="Whole character: only edited parts are packaged", icon="INFO")
+            _bio4, rel = chararc.bio4_relative(archive.absolute_path or "")
+            char = _assembly_character(_assembly_for(archive))
+            if (chararc.catalog_lookup(rel or "", char_id=char)[1] or {}).get("gameplay"):
+                layout.prop(self, "also_gameplay")
 
     def execute(self, context):
         try:
@@ -273,7 +406,8 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
                 f"package stores only what changed, so the model must be imported from "
                 f"the install it will be applied to.")
         game = chararc.GameFiles(bio4)
-        char_id, target = chararc.catalog_lookup(rel)
+        assembly = _assembly_for(archive)
+        char_id, target = chararc.catalog_lookup(rel, char_id=_assembly_character(assembly))
         contexts = target["contexts"] if target else ["unknown"]
         meta = {
             "id": f"{(char_id or 'unknown')}.{self.mod_name.strip().lower().replace(' ', '_') or 'mod'}",
@@ -285,8 +419,8 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
             "catalog_version": chararc.load_catalog().get("version"),
             "source_archive": rel,
         }
-        assembly = _assembly_for(archive)
         skipped = []
+        gameplay_notes = []
         if assembly is not None:
             exported, skipped = export_whole_character(assembly)
         else:
@@ -298,9 +432,25 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
                 raise chararc.ArcError(f"{rel} is not a cutscene of a character the catalog knows")
             meta["source_archive"] = rel
             arc = chararc.build_cutscene_from_exports(meta, target, rel, exported, game)
+            if self.also_gameplay and target.get("gameplay") and assembly is not None:
+                # Imports the gameplay model: VFS items fetched above are stale after this.
+                gp_rel, gp_exported, gp_warnings = gameplay_exports(context, assembly, target, game,
+                                                                    cut_textures=exported)
+                gameplay_notes = list(gp_warnings)
+                gp_exported = drop_unused_new_textures(gp_exported, game)
+                if gp_exported:
+                    _c, gp_target = chararc.catalog_lookup(gp_rel)
+                    gp_arc = chararc.build_from_exports(
+                        meta, gp_rel, gp_exported, game,
+                        contexts=(gp_target or {}).get("contexts", contexts))
+                    gameplay_notes += [f"gameplay: {gp_rel}"] + add_twins(gp_arc, gp_rel, gp_target, game)
+                    arc = chararc.merge_arcs(meta, [arc, gp_arc])
         else:
             exported = [(os.path.basename(n), d) for n, d in exported]
             arc = chararc.build_from_exports(meta, rel, exported, game, contexts=contexts)
+        twin_notes = []
+        if arc.bindings and rel.lower().endswith(".udas"):
+            twin_notes = add_twins(arc, rel, target, game)
         if not arc.bindings:
             raise chararc.ArcError("nothing differs from the install: there is nothing to package")
         errors, _warnings = chararc.validate_arc(arc)
@@ -319,6 +469,8 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
                    f"{len(data) // 1024} KB")
         if skipped:
             message += f", {len(skipped)} unedited parts left out"
+        for note in twin_notes + gameplay_notes:
+            message += "; " + note
         if assembly is not None:
             import json
             for src, dst, corners in json.loads(assembly.get(SPILL_PROPERTY, "[]")):

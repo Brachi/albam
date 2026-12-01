@@ -180,14 +180,39 @@ def _layer_collection(layer, collection):
     return None
 
 
-def import_character(context, root):
+def cutscene_source_for(rel):
+    """(cutscene target, its canonical .evd) when the catalog says a gameplay
+    model is better edited from its cutscene model (`cutscene_target`:
+    Ashley's normal and Pop Star outfits, pl15 through Pop Star's `twins`),
+    else None."""
+    from .chararc import load_catalog
+    wanted = (rel or "").replace("\\", "/").lower()
+    for char_id, char in load_catalog().get("characters", {}).items():
+        targets = char.get("targets", [])
+        for target in targets:
+            names = [target.get("model", "")] + target.get("twins", [])
+            if wanted not in (n.lower() for n in names) or not target.get("cutscene_target"):
+                continue
+            cut = next((t for t in targets if t.get("id") == target["cutscene_target"]), None)
+            if cut and cut.get("canonical"):
+                return cut, cut["canonical"], char_id
+    return None
+
+
+# The character an assembly was imported as: a cutscene holds several (Leon
+# and Ashley share hers), and the file alone names the first one listed.
+CHARACTER_PROPERTY = "cie.character"
+
+
+def import_character(context, root, char_id=None):
     """Import every mesh part of the archive `root` (a VFS root item) and
-    organise it. Returns (assembly collection, {group: [asset objects]})."""
+    organise it - as character `char_id` when given (a cutscene holds
+    several). Returns (assembly collection, {group: [asset objects]})."""
     from .chararc import bio4_relative, catalog_lookup, load_catalog
 
     vfs = context.scene.albam.vfs
     _bio4, rel = bio4_relative(root.absolute_path or "")
-    char_id, target = catalog_lookup(rel or "")
+    char_id, target = catalog_lookup(rel or "", char_id=char_id)
     # A cutscene archive holds many models; only the character's own parts,
     # as the catalog lists them, are imported - grouped by their known role.
     parts = (target or {}).get("parts") if (rel or "").lower().endswith(".evd") else None
@@ -217,6 +242,8 @@ def import_character(context, root):
 
     assembly = bpy.data.collections.new(title)
     assembly[ASSEMBLY_PROPERTY] = root.display_name
+    if char_id:
+        assembly[CHARACTER_PROPERTY] = char_id
     context.scene.collection.children.link(assembly)
     group_cols = {}
     for key, label in GROUPS:
@@ -906,18 +933,46 @@ class ALBAM_OT_ImportCharacter(bpy.types.Operator):
         return bool(root and root.app_id == APP_ID and kind in (["udas"], ["evd"]))
 
     def execute(self, context):
+        note = ""
         try:
-            assembly, by_group = import_character(context, _selected_root(context))
+            root, char_id = _cutscene_root(context, _selected_root(context))
+            if root is not None:
+                note = (f" - imported the cutscene model ({root.display_name}); "
+                        f"Export Character ARC also updates gameplay")
+            else:
+                root = _selected_root(context)
+            assembly, by_group = import_character(context, root, char_id=char_id)
             simple = build_group_objects(context, assembly) if self.simple else []
         except Exception:
             handle_operator_exception(self, "Import whole character failed")
             return {"CANCELLED"}
         if simple:
-            self.report({"INFO"}, f"Imported {assembly.name}: " + ", ".join(o.name for o in simple))
+            self.report({"INFO"}, f"Imported {assembly.name}: " + ", ".join(o.name for o in simple) + note)
         else:
             counts = ", ".join(f"{GROUP_LABELS[k]} {len(v)}" for k, v in by_group.items() if v)
-            self.report({"INFO"}, f"Imported {assembly.name}: {counts}")
+            self.report({"INFO"}, f"Imported {assembly.name}: {counts}{note}")
         return {"FINISHED"}
+
+
+def _cutscene_root(context, root):
+    """The VFS root of the cutscene model to import instead of `root` (see
+    cutscene_source_for), mounted from the same install folder, and its
+    character - or (None, None). The installed file, like any import: Export
+    Character ARC reads the originals from Fluffy's backup by itself."""
+    import os
+    from .chararc import bio4_relative
+    bio4, rel = bio4_relative(root.absolute_path or "")
+    found = cutscene_source_for(rel) if bio4 else None
+    if not found:
+        return None, None
+    base = os.path.join(bio4, *found[1].split("/"))
+    path = next((p for p in (base + ".lfs", base) if os.path.isfile(p)), None)
+    if path is None:
+        return None, None
+    vfs = context.scene.albam.vfs
+    mounted = vfs.add_real_file(APP_ID, path)
+    vfs.file_list_selected_index = vfs.file_list.find(mounted.name)
+    return mounted, found[2]
 
 
 def _group_items(self, context):

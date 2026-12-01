@@ -280,6 +280,28 @@ def test_a_repainted_texture_goes_where_the_twin_keeps_that_image(twins):
     assert [d for _n, d in _entries(out["ImagePackHD/010000bb.pack.yz2"])] == [TEX_B, TEX_A + b"!"]
 
 
+SCENE_PACK = 0x0E117000
+TEX_C = FAKE_DDS + b"\x0c"
+
+
+def test_scene_pack_textures_move_into_the_model_s_own_pack(twins, tmp_path):
+    """A gameplay part made from a cutscene part comes with .tpl slots on the
+    scene's pack, which gameplay never loads: the images go into the
+    character's own pack (reused when it has them) and the slots follow."""
+    for folder in ("ImagePackHD", "ImagePack"):
+        with open(os.path.join(twins.bio4, folder, "0e117000.pack.yz2"), "wb") as f:
+            f.write(_build_pack(SCENE_PACK, [(TEX_C, 1), (TEX_A, 1)]))
+    game = chararc.GameFiles(twins.bio4)
+    tpl = build_tpl(0x78563412, [TplSlot(INFO, 0x010000AA, 1), TplSlot(INFO, SCENE_PACK, 0),
+                                 TplSlot(INFO, SCENE_PACK, 1), TplSlot(INFO, SCENE_PACK, 2)])
+    new_scene_texture = FAKE_DDS + b"\x0d"
+    out = dict(chararc.localize_textures([("plaa_001.tpl", tpl)], "Em/plaa.udas", game,
+                                         {(SCENE_PACK, 2): new_scene_texture}))
+    slots = [(s.pack_id, s.texture_id) for s in read_tpl(out["plaa_001.tpl"])[1]]
+    assert slots == [(0x010000AA, 1), (0x010000AA, 2), (0x010000AA, 0), (0x010000AA, 3)]
+    assert out["010000aa_002.dds"] == TEX_C and out["010000aa_003.dds"] == new_scene_texture
+
+
 def test_an_entry_the_twin_lacks_is_reported(twins):
     arc = _arc(twins, "src", [("udas:Em/plaa.udas#002", "replace", b"EDITED.." * 6, {})])
     assert chararc.add_twin(arc, "Em/plaa.udas", "Em/plbb.udas", twins) == ["udas:Em/plaa.udas#002"]

@@ -654,6 +654,66 @@ def _pack_images(game, pack_id):
     return [sha1_hex(bytes(e.data.raw_data)) for e in pack.file_entries]
 
 
+def localize_textures(exported, model_rel, game, extra=None):
+    """`exported` (a model's entries and pack textures, as albam names them)
+    with every .tpl slot on another pack moved onto the model's own pack.
+
+    A gameplay part made from a cutscene part names the scene's pack, which
+    gameplay never loads (a pack is opened by the model's id only). Each such
+    image goes into the model's pack - the index it already has there, or
+    appended once, numbered after the pack and after the new textures the
+    export already holds. `extra` is {(pack id, index): bytes} for images not
+    in the game yet (new textures of the cutscene edit)."""
+    from .tpl_io import TplSlot, build_tpl, read_tpl
+    extra = extra or {}
+    own = _model_pack_id(model_rel)
+    own_hex = f"{own:08x}"
+    images = _pack_images(game, own)
+    next_index = len(images)
+    for name, _data in exported:
+        head, _, rest = name.rpartition("/")[2].partition("_")
+        digits = rest.split(".", 1)[0]
+        if head.lower() == own_hex and digits.isdigit():
+            next_index = max(next_index, int(digits) + 1)
+    added, out = {}, []
+    by_pack = {}
+
+    def foreign(pack_id, index):
+        if (pack_id, index) in extra:
+            return extra[(pack_id, index)]
+        if pack_id not in by_pack:
+            rels = game.pack_files(pack_id)
+            by_pack[pack_id] = (rels[0], game.payload(rels[0])) if rels else None
+        if by_pack[pack_id] is None:
+            return None
+        rel, payload = by_pack[pack_id]
+        return _original_entry("pack", rel, payload, index, {})
+
+    for name, data in exported:
+        if not name.lower().endswith(".tpl"):
+            out.append((name, data))
+            continue
+        magic, slots = read_tpl(data)
+        new_slots = []
+        for s in slots:
+            image = foreign(s.pack_id, s.texture_id) if s.pack_id != own else None
+            if image is None:
+                new_slots.append(s)
+                continue
+            digest = sha1_hex(image)
+            if digest in images:
+                index = images.index(digest)
+            elif digest in added:
+                index = added[digest]
+            else:
+                index = added[digest] = next_index
+                next_index += 1
+                out.append((f"{own_hex}_{index:03d}.{_texture_extension(image)}", image))
+            new_slots.append(TplSlot(s.info, own, index))
+        out.append((name, build_tpl(magic, new_slots)))
+    return out
+
+
 def add_twin(arc, src_rel, twin_rel, game):
     """Also apply `arc`'s edit of the model archive `src_rel` to `twin_rel`,
     a second copy of the same model with a texture pack of its own (Pop Star

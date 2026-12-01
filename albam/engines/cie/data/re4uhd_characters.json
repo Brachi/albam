@@ -5526,7 +5526,7 @@
       "parts": {
        "event/model/ev0100/ev0100.bin": "pl01_000.bin",
        "event/model/ev0100/ev0101.bin": "pl01_002.bin",
-       "event/model/ev0100/ev0102.bin": "pl01_003.bin",
+       "event/model/ev0100/ev0102.bin": "pl01_002.bin",
        "event/model/ev0100/ev0103.bin": "pl01_004.bin",
        "event/model/ev0100/ev0105.bin": "pl01_004.bin",
        "event/model/ev0100/ev0104.bin": "pl01_006.bin"
@@ -8578,7 +8578,7 @@
       "parts": {
        "event/model/ev0100/ev0100.bin": "pl05_000.bin",
        "event/model/ev0100/ev0101.bin": "pl05_002.bin",
-       "event/model/ev0100/ev0102.bin": "pl05_003.bin",
+       "event/model/ev0100/ev0102.bin": "pl05_002.bin",
        "event/model/ev0100/ev0103.bin": "pl05_004.bin",
        "event/model/ev0100/ev0104.bin": "pl05_006.bin",
        "event/model/ev0100/ev0105.bin": "pl05_006.bin"

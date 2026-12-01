@@ -89,6 +89,24 @@ def test_an_edited_model_becomes_a_package_holding_only_the_edit(
     assert changed == [index]
 
 
+def test_an_edit_of_pop_star_ashley_also_goes_to_her_second_copy(
+        pytestconfig, _clean_scene, tmp_path):  # noqa: F811
+    """Pop Star Ashley ships twice (pl05 and pl15, same meshes); the game
+    showed pl15 while a mod replaced only pl05."""
+    from albam.engines.cie import chararc
+    dirs = dict(e.split("::", 1) for e in (pytestconfig.getoption("game_dir") or []))
+    if "re4uhd" not in dirs:
+        skip_missing("No --game-dir supplied for re4uhd")
+    path = os.path.join(dirs["re4uhd"], "BIO4", "Em", "pl05.udas.lfs")
+    if not os.path.isfile(path):
+        skip_missing("Em/pl05.udas is not in this install")
+    _import_and_export("re4uhd", path, edit=True)
+    out = tmp_path / "Ashley.arc"
+    assert bpy.ops.albam.export_character_arc(filepath=str(out), mod_name="t", make_fmm=False) == {"FINISHED"}
+    targets = {b.target.split("#")[0] for b in chararc.read_arc(out.read_bytes()).bindings}
+    assert {"udas:Em/pl05.udas", "udas:Em/pl15.udas"} <= targets
+
+
 def test_an_unedited_model_packages_at_most_its_own_entry(
         game_root, local_app_id, local_archive_path_hash, _clean_scene, tmp_path):  # noqa: F811
     """An unedited export is not byte-identical to the shipped .bin (strip

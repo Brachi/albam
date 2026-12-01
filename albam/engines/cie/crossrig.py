@@ -113,6 +113,11 @@ def build_bone_map(cut_bin, gp_bin):
                 result.mapping[bone_id] = g
                 result.delta[bone_id] = _sub(gp_pos[g], p)
 
+    _fall_back(result, cut_table, cut_pos, gp_pos, nearest)
+    return result
+
+
+def _fall_back(result, cut_table, cut_pos, gp_pos, nearest):
     def ancestor_mapped(bone_id):
         seen = set()
         parent = cut_table[bone_id][0]
@@ -135,4 +140,101 @@ def build_bone_map(cut_bin, gp_bin):
             g = nearest(cut_pos[bone_id])
             result.mapping[bone_id] = g
             result.delta[bone_id] = _sub(gp_pos[g], cut_pos[bone_id])
-    return result
+
+
+# --------------------------------------------------------------- blender side
+def gameplay_parents(gp_bin):
+    """{bone id: parent id} of a gameplay part's bone table."""
+    return {bone_id: parent for bone_id, (parent, _offset) in _table(gp_bin).items()}
+
+
+def _fold(bone_id, keep, parents):
+    """`bone_id`, or the nearest ancestor of it in `keep`, or None."""
+    seen = set()
+    while bone_id is not None and bone_id not in keep and bone_id not in seen:
+        seen.add(bone_id)
+        bone_id = parents.get(bone_id)
+    return bone_id if bone_id in keep else None
+
+
+def convert_objects(objs, bone_map, keep, elsewhere=frozenset(), parents=None):
+    """Copies of the meshes `objs` (a cutscene part) rigged to the gameplay
+    skeleton: vertex groups renumbered through `bone_map` (two cutscene
+    bones on one gameplay bone add up) and each vertex moved by the weighted
+    rest-pose difference of its bones.
+
+    The gameplay part is weighted to the bones in `keep` only. A vertex held
+    mostly by a bone gameplay draws in another part (`elsewhere`: Ashley's
+    fingers, in her hand parts) is dropped with its faces; any other weight
+    outside `keep` moves up `parents` (gameplay bone -> parent) to the first
+    bone in `keep` (the eyes onto the head). The originals are left as
+    they are."""
+    parents = parents or {}
+    import bmesh
+    import bpy
+    from mathutils import Vector
+    from .mesh import _yz_flip
+
+    out = []
+    for obj in objs:
+        new = obj.copy()
+        new.data = obj.data.copy()
+        for col in obj.users_collection:
+            col.objects.link(new)
+        for mod in [m for m in new.modifiers if m.type == "ARMATURE"]:
+            new.modifiers.remove(mod)
+        if new.data.shape_keys:
+            new.shape_key_clear()
+        names = {g.index: g.name for g in new.vertex_groups}
+        per_vertex = []
+        for v in new.data.vertices:
+            weights = {}
+            shift = Vector((0.0, 0.0, 0.0))
+            total = sum(g.weight for g in v.groups if names.get(g.group, "").isdigit())
+            for g in v.groups:
+                name = names.get(g.group, "")
+                if not name.isdigit() or g.weight <= 0:
+                    continue
+                cut_id = int(name)
+                gp_id = bone_map.mapping.get(cut_id, cut_id)
+                weights[gp_id] = weights.get(gp_id, 0.0) + g.weight
+                shift += Vector(_yz_flip(*bone_map.delta.get(cut_id, ZERO))) * (g.weight / total)
+            v.co += shift
+            per_vertex.append(weights)
+        new.vertex_groups.clear()
+        groups = {}
+        drop = set()
+        for index, weights in enumerate(per_vertex):
+            dominant = max(weights, key=weights.get) if weights else None
+            if dominant is not None and dominant not in keep and dominant in elsewhere:
+                drop.add(index)
+                continue
+            kept = {}
+            for bone_id, weight in weights.items():
+                target = _fold(bone_id, keep, parents)
+                if target is not None:
+                    kept[target] = kept.get(target, 0.0) + weight
+            if weights and not kept:
+                drop.add(index)
+                continue
+            total = sum(kept.values())
+            for bone_id, weight in kept.items():
+                if bone_id not in groups:
+                    groups[bone_id] = new.vertex_groups.new(name=str(bone_id))
+                groups[bone_id].add([index], weight / total, "REPLACE")
+        if drop:
+            bm = bmesh.new()
+            bm.from_mesh(new.data)
+            bm.verts.ensure_lookup_table()
+            faces = {f for i in drop for f in bm.verts[i].link_faces}
+            bmesh.ops.delete(bm, geom=list(faces), context="FACES")
+            loose = [v for v in bm.verts if not v.link_faces]
+            bmesh.ops.delete(bm, geom=loose, context="VERTS")
+            bm.to_mesh(new.data)
+            bm.free()
+        new.data.update()
+        if len(new.data.polygons):
+            out.append(new)
+        else:
+            bpy.data.objects.remove(new)
+    return out
