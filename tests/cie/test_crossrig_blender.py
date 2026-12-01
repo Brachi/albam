@@ -182,3 +182,20 @@ def test_one_export_covers_cutscenes_gameplay_and_the_twin(bio4, _clean_scene, t
     assert bpy.ops.albam.export_character_arc(filepath=str(out), mod_name="t", make_fmm=False) == {"FINISHED"}
     targets = {b.target.split("#")[0] for b in chararc.read_arc(out.read_bytes()).bindings}
     assert {f"evd:{POPSTAR}", "udas:Em/pl05.udas", "udas:Em/pl15.udas"} <= targets
+
+
+def test_the_normal_outfit_reaches_pl21_without_its_face(bio4, _clean_scene, tmp_path):  # noqa: F811
+    """pl21 (the normal outfit with meshes of its own) gets the body; its face
+    stays its own - pl01's face grimaces with pl21's facial animations."""
+    col = _import(bio4, NORMAL)
+    _nudge(_part(col, "ev0100.bin"))
+    _nudge(_part(col, "ev0101.bin"))
+    vfs = bpy.context.scene.albam.vfs
+    vfs.file_list_selected_index = next(i for i, vf in enumerate(vfs.file_list)
+                                        if vf.is_root and vf.display_name.startswith("r117s00"))
+    out = tmp_path / "Ashley.arc"
+    assert bpy.ops.albam.export_character_arc(filepath=str(out), mod_name="t", make_fmm=False) == {"FINISHED"}
+    targets = {b.target for b in chararc.read_arc(out.read_bytes()).bindings}
+    assert "udas:Em/pl21.udas#000" in targets
+    assert not {"udas:Em/pl21.udas#002", "udas:Em/pl21.udas#003"} & targets
+    assert "udas:Em/pl01.udas#002" in targets

@@ -330,6 +330,76 @@ def test_an_entry_the_twin_lacks_is_reported(twins):
     assert chararc.add_twin(arc, "Em/plaa.udas", "Em/plbb.udas", twins) == ["udas:Em/plaa.udas#002"]
 
 
+# ----------------------------------------------------------- copies with their own meshes
+CC_PACK = 0x010000CC
+TEX_X, TEX_N = FAKE_DDS + b"\x0e", FAKE_DDS + b"\x0f"
+
+
+@pytest.fixture
+def own_mesh_copy(tmp_path):
+    """plaa; plbb, its byte copy laid out in another order (pl01 and the
+    castle's pl11); plcc, laid out like plbb but with meshes and a pack of its
+    own (pl21: the same outfit, its face rigged to its own expressions)."""
+    bio4 = tmp_path / "BIO4"
+    (bio4 / "Em").mkdir(parents=True)
+    packs = {"010000aa": [TEX_A, TEX_B], "010000bb": [TEX_B, TEX_A], "010000cc": [TEX_B, TEX_X]}
+    for folder in ("ImagePackHD", "ImagePack"):
+        (bio4 / folder).mkdir()
+        for name, images in packs.items():
+            (bio4 / folder / f"{name}.pack.yz2").write_bytes(
+                _build_pack(int(name, 16), [(img, 1) for img in images]))
+
+    def tpl(pack, ids):
+        return build_tpl(0x78563412, [TplSlot(INFO, pack, t) for t in ids])
+    (bio4 / "Em" / "plaa.udas").write_bytes(_build_udas([
+        ("BIN", b"BODY...." * 8), ("TPL", tpl(0x010000AA, (0, 1))), ("BIN", b"FACE...." * 8)]))
+    (bio4 / "Em" / "plbb.udas").write_bytes(_build_udas([
+        ("TPL", tpl(0x010000BB, (1, 0))), ("BIN", b"FACE...." * 8), ("BIN", b"BODY...." * 8)]))
+    (bio4 / "Em" / "plcc.udas").write_bytes(_build_udas([
+        ("TPL", tpl(CC_PACK, (1, 0))), ("BIN", b"FACEcc.." * 8), ("BIN", b"BODYcc.." * 8)]))
+    return chararc.GameFiles(str(bio4))
+
+
+def test_an_edit_reaches_a_copy_with_its_own_meshes_but_not_its_face(own_mesh_copy):
+    game = own_mesh_copy
+    grown = build_tpl(0x78563412, [TplSlot(INFO, 0x010000AA, t) for t in (0, 1, 2)])
+    arc = _arc(game, "src", [
+        ("udas:Em/plaa.udas#000", "replace", b"EDITED.." * 6, {}),
+        ("udas:Em/plaa.udas#001", "replace", grown, {}),
+        ("pack:ImagePackHD/010000aa.pack.yz2#002", "append", TEX_N, {"ext": "dds"}),
+        ("pack:ImagePack/010000aa.pack.yz2#002", "append", TEX_N, {"ext": "dds"}),
+    ])
+    skipped = chararc.add_layout_twin(arc, "Em/plaa.udas", "Em/plcc.udas", "Em/plbb.udas", [1], game)
+    assert skipped == []
+    out = chararc.bake([arc], game).outputs
+    entries = chararc.udas_entries(out["Em/plcc.udas"])
+    assert entries[2][1] == b"EDITED.." * 6
+    assert entries[1][1] == b"FACEcc.." * 8                 # its own face stays
+    # the copied body is drawn with the source's images, not the copy's variants
+    assert [(s.pack_id, s.texture_id) for s in read_tpl(entries[0][1])[1]] == \
+        [(CC_PACK, 2), (CC_PACK, 0), (CC_PACK, 3)]
+    for folder in ("ImagePackHD", "ImagePack"):
+        assert [d for _n, d in _entries(out[f"{folder}/010000cc.pack.yz2"])] == [TEX_B, TEX_X, TEX_A, TEX_N]
+
+
+def test_an_unedited_body_still_brings_the_source_s_tpl(own_mesh_copy):
+    """The copy's .tpl names its own image variants (other UV layouts): a
+    body copied over without its .tpl would be drawn with them."""
+    game = own_mesh_copy
+    arc = _arc(game, "src", [("udas:Em/plaa.udas#000", "replace", b"EDITED.." * 6, {})])
+    chararc.add_layout_twin(arc, "Em/plaa.udas", "Em/plcc.udas", "Em/plbb.udas", [1], game)
+    entries = chararc.udas_entries(chararc.bake([arc], game).outputs["Em/plcc.udas"])
+    assert [(s.pack_id, s.texture_id) for s in read_tpl(entries[0][1])[1]] == [(CC_PACK, 2), (CC_PACK, 0)]
+
+
+def test_a_face_only_edit_leaves_the_copy_alone(own_mesh_copy):
+    game = own_mesh_copy
+    arc = _arc(game, "src", [("udas:Em/plaa.udas#002", "replace", b"EDITED.." * 6, {})])
+    skipped = chararc.add_layout_twin(arc, "Em/plaa.udas", "Em/plcc.udas", "Em/plbb.udas", [1], game)
+    assert skipped == ["udas:Em/plaa.udas#002"]
+    assert not [b for b in arc.bindings if "plcc" in b.target or "010000cc" in b.target]
+
+
 # ----------------------------------------------------------- real install
 def test_rebuilding_leon_unchanged_is_identical(pytestconfig):
     """Byte-identical rebuild of the real pl00.udas, through chararc."""

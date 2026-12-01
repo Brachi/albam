@@ -827,6 +827,116 @@ def add_twin(arc, src_rel, twin_rel, game):
     return skipped
 
 
+def add_layout_twin(arc, src_rel, twin_rel, layout_rel, keep, game):
+    """Also apply `arc`'s edit of `src_rel` to `twin_rel`, a copy of the same
+    outfit with meshes and images of its own, laid out like `layout_rel` (a
+    byte copy of `src_rel`): Ashley's pl21 next to pl01, laid out like pl11.
+
+    Each edited mesh replaces the twin's entry at the place the layout copy
+    keeps it, except the entries in `keep` (pl21's face, rigged to its own
+    facial animations: another face makes it grimace). The copied meshes come
+    with the source's .tpl files - edited or not - retargeted to the twin's
+    pack, the source's images appended there when the twin has only its own
+    variants of them. Returns the targets the twin gets nothing for."""
+    from .tpl_io import TplSlot, build_tpl, read_tpl
+    src_pack, twin_pack = _model_pack_id(src_rel), _model_pack_id(twin_rel)
+    layout_pack = _model_pack_id(layout_rel)
+    src_images, twin_images = _pack_images(game, src_pack), _pack_images(game, twin_pack)
+    layout_images = _pack_images(game, layout_pack)
+    src_entries = udas_entries(game.payload(src_rel))
+    layout_entries = udas_entries(game.payload(layout_rel))
+    twin_entries = udas_entries(game.payload(twin_rel))
+    twin_base = sha256_hex(game.payload(twin_rel))
+    stem = os.path.basename(twin_rel).split(".")[0]
+
+    def place(index):
+        ext, data = src_entries[index]
+        if ext == "TPL":
+            sig = [src_images[s.texture_id] if s.texture_id < len(src_images) else None
+                   for s in read_tpl(data)[1]]
+            found = [j for j, (e, d) in enumerate(layout_entries) if e == "TPL" and
+                     [layout_images[s.texture_id] if s.texture_id < len(layout_images) else None
+                      for s in read_tpl(d)[1]] == sig]
+        else:
+            found = [j for j, (e, d) in enumerate(layout_entries) if e == ext and d == data]
+        return [j for j in found if j < len(twin_entries) and twin_entries[j][0] == ext]
+
+    edited = {}
+    added = {}                                   # source pack index -> image the arc gives it
+    skipped = []
+    for b in arc.bindings:
+        kind, rel, index = parse_target(b.target)
+        if kind == "udas" and rel == src_rel:
+            if b.op == "replace" and index < len(src_entries):
+                edited[index] = arc.blobs[b.blob]
+            else:
+                skipped.append(b.target)
+        elif kind == "pack" and os.path.basename(rel).lower().startswith(f"{src_pack:08x}"):
+            added.setdefault(index, arc.blobs[b.blob])
+
+    meshes = {}
+    for index, data in edited.items():
+        if src_entries[index][0] == "TPL":
+            continue
+        places = [j for j in place(index) if j not in keep]
+        if not places:
+            skipped.append(make_target("udas", src_rel, index))
+        for j in places:
+            meshes[j] = data
+    if not meshes:
+        return skipped + [make_target("udas", src_rel, i) for i in edited if src_entries[i][0] == "TPL"]
+
+    copies = game.pack_files(twin_pack)
+    appended = {}
+
+    def twin_texture(tid):
+        image = src_images[tid] if tid < len(src_images) else None
+        if tid in added:
+            data = added[tid]
+            if image is not None and image in twin_images:
+                j = twin_images.index(image)
+                for rel in copies:
+                    arc.bind(make_target("pack", rel, j), "replace", data,
+                             base_sha256=sha256_hex(game.payload(rel)), label=f"{twin_pack:08x}_{j:03d}")
+                return j
+        elif image is None:
+            return tid
+        elif image in twin_images:
+            return twin_images.index(image)
+        else:
+            data = _pack_image_bytes(game, src_pack, tid)
+        key = ("new", tid) if tid in added else image
+        if key not in appended:
+            j = len(twin_images) + len(appended)
+            appended[key] = j
+            for rel in copies:
+                arc.bind(make_target("pack", rel, j), "append", data,
+                         base_sha256=sha256_hex(game.payload(rel)),
+                         ext=_texture_extension(data), label=f"{twin_pack:08x}_{j:03d}")
+        return appended[key]
+
+    for j, data in sorted(meshes.items()):
+        arc.bind(make_target("udas", twin_rel, j), "replace", data,
+                 base_sha256=twin_base, label=f"{stem}_{j:03d}")
+    for index, (ext, original) in enumerate(src_entries):
+        if ext != "TPL":
+            continue
+        magic, slots = read_tpl(edited.get(index, original))
+        slots = [TplSlot(s.info, twin_pack, twin_texture(s.texture_id)) if s.pack_id == src_pack else s
+                 for s in slots]
+        for j in place(index):
+            arc.bind(make_target("udas", twin_rel, j), "replace", build_tpl(magic, slots),
+                     base_sha256=twin_base, label=f"{stem}_{j:03d}")
+    return skipped
+
+
+def _pack_image_bytes(game, pack_id, index):
+    from .structs.pack import Pack
+    pack = Pack.from_bytes(game.payload(game.pack_files(pack_id)[0]))
+    pack._read()
+    return bytes(pack.file_entries[index].data.raw_data)
+
+
 # ------------------------------------------------------------- bake
 @dataclass
 class BakeReport:

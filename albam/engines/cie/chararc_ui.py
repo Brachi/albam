@@ -233,6 +233,15 @@ def add_twins(arc, rel, target, game):
         if missing:
             note += f" (it has no copy of {', '.join(missing)})"
         notes.append(note)
+    # copies with meshes of their own (Ashley's pl21): only the parts their
+    # own facial animations do not drive
+    for twin in (target or {}).get("layout_twins", []):
+        model = twin["model"]
+        if not (game.exists(model) and game.exists(twin["layout"])):
+            continue
+        chararc.add_layout_twin(arc, rel, model, twin["layout"], twin.get("keep", []), game)
+        if any(chararc.parse_target(b.target)[1] == model for b in arc.bindings):
+            notes.append(f"also applied to {model} (its face stays its own)")
     return notes
 
 

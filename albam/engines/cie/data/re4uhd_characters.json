@@ -5407,6 +5407,17 @@
      },
      "twins": [
       "Em/pl11.udas"
+     ],
+     "layout_twins": [
+      {
+       "model": "Em/pl21.udas",
+       "layout": "Em/pl11.udas",
+       "keep": [
+        2,
+        3
+       ],
+       "note": "same outfit with meshes of its own; its face (2) and head piece (3) are rigged to its own facial animations"
+      }
      ]
     },
     {
@@ -5475,12 +5486,12 @@
      ]
     },
     {
-     "id": "gameplay.unknown",
+     "id": "gameplay.normal_pl21",
      "contexts": [
-      "gameplay.campaign.costume.unknown"
+      "gameplay.campaign.costume.normal"
      ],
      "status": "unverified",
-     "source": "E1 static scan by skeleton signature",
+     "source": "E1 static scan; 2026-12-01 preview of its meshes in the castle (pl11): body fine, face grimaces with pl11's facial animations. Where the game uses it is not confirmed (island?)",
      "model": "Em/pl21.udas",
      "packs": [
       "ImagePackHD/01000021.pack.yz2",
