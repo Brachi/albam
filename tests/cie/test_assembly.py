@@ -272,6 +272,7 @@ def test_a_fluffy_mod_compresses_what_the_install_ships_compressed(game, tmp_pat
     ("Em/pl05.udas", ("cutscene.popstar", "Evd/s117s00.evd")),
     ("Em/pl15.udas", ("cutscene.popstar", "Evd/s117s00.evd")),
     ("Em/pl11.udas", ("cutscene.normal", "Evd/r117s00.evd")),
+    ("Em/pl21.udas", ("cutscene.normal", "Evd/r117s00.evd")),   # a layout twin
     ("Em/pl00.udas", None),
     ("Em/pl17.udas", None),
 ])

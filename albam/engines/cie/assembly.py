@@ -183,14 +183,15 @@ def _layer_collection(layer, collection):
 def cutscene_source_for(rel):
     """(cutscene target, its canonical .evd) when the catalog says a gameplay
     model is better edited from its cutscene model (`cutscene_target`:
-    Ashley's normal and Pop Star outfits, pl15 through Pop Star's `twins`),
-    else None."""
+    Ashley's normal and Pop Star outfits, pl15 through Pop Star's `twins`,
+    pl21 through the normal outfit's `layout_twins`), else None."""
     from .chararc import load_catalog
     wanted = (rel or "").replace("\\", "/").lower()
     for char_id, char in load_catalog().get("characters", {}).items():
         targets = char.get("targets", [])
         for target in targets:
             names = [target.get("model", "")] + target.get("twins", [])
+            names += [t["model"] for t in target.get("layout_twins", [])]
             if wanted not in (n.lower() for n in names) or not target.get("cutscene_target"):
                 continue
             cut = next((t for t in targets if t.get("id") == target["cutscene_target"]), None)
