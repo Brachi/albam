@@ -127,3 +127,58 @@ def test_an_unedited_model_packages_at_most_its_own_entry(
         return
     arc = chararc.read_arc(out.read_bytes())
     assert [b.target for b in arc.bindings] == [chararc.make_target("udas", rel, index)]
+
+
+def test_new_face_textures_resolve_alike_in_both_head_tpls_of_pl15(
+        pytestconfig, _clean_scene, tmp_path):  # noqa: F811
+    """Cowgirl Ashley: a face imported with the 4-slot head .tpl (as older
+    scenes have it) got its new textures at slots 4-5. pl15 draws the face
+    with its 7-slot head .tpl, where 4-5 are hair: the face showed hair."""
+    from albam.engines.cie import chararc
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    from albam.engines.cie.tpl_io import read_tpl
+    dirs = dict(e.split("::", 1) for e in (pytestconfig.getoption("game_dir") or []))
+    if "re4uhd" not in dirs:
+        skip_missing("No --game-dir supplied for re4uhd")
+    path = os.path.join(dirs["re4uhd"], "BIO4", "Em", "pl05.udas.lfs")
+    if not os.path.isfile(path):
+        skip_missing("Em/pl05.udas is not in this install")
+    vfs = bpy.context.scene.albam.vfs
+    bpy.context.scene.albam.apps.app_selected = "re4uhd"
+    root = vfs.add_real_file("re4uhd", path)
+    in_root = [vf for vf in vfs.file_list if vf.tree_node.root_id == root.name]
+    face = next(vf for vf in in_root if vf.display_name == "pl05_002.bin")
+    short = next(vf for vf in in_root if vf.display_name == "pl05_005.tpl")
+    vfs.file_list_selected_index = vfs.file_list.find(face.name)
+    from albam.engines.cie.mesh import AUTO_TPL
+    bpy.context.scene.albam.import_options_bin.tpl_file_id = short.name
+    try:
+        assert bpy.ops.albam.import_vfile() == {"FINISHED"}
+    finally:
+        bpy.context.scene.albam.import_options_bin.tpl_file_id = AUTO_TPL
+    new = bpy.data.images.new("cowgirl_face", 64, 64)
+    for obj in (o for o in bpy.data.objects if o.type == "MESH"):
+        for mat in obj.data.materials:
+            for node in mat.node_tree.nodes:
+                if getattr(node, "image", None) is not None:
+                    node.image = new
+    exportable = bpy.context.scene.albam.exportable
+    exportable.file_list_selected_index = 0
+    before = _exported_root_names()
+    assert bpy.ops.albam.export() == {"FINISHED"}
+    exported = bpy.context.scene.albam.exported
+    new_root = next(iter(_exported_root_names() - before))
+    exported.file_list_selected_index = exported.file_list.find(new_root)
+    vfs.file_list_selected_index = vfs.file_list.find(root.name)
+    out = tmp_path / "Ashley.arc"
+    assert bpy.ops.albam.export_character_arc(filepath=str(out), mod_name="t", make_fmm=False) == {"FINISHED"}
+    game = chararc.GameFiles(os.path.join(dirs["re4uhd"], "BIO4"))
+    baked = chararc.bake([chararc.read_arc(out.read_bytes())], game).outputs
+    pl15 = chararc.udas_entries(baked["Em/pl15.udas"])
+    face_bin = Re4UhdBin.from_bytes(pl15[2][1])
+    face_bin._read()
+    used = {getattr(m, s) for m in face_bin.materials
+            for s in ("diffuse_map", "bump_map", "opacity_map", "custom_specular_map")} - {0xFF}
+    heads = [[(s.pack_id, s.texture_id) for s in read_tpl(pl15[i][1])[1]] for i in (4, 7)]
+    for slot in used:
+        assert all(slot < len(h) for h in heads) and heads[0][slot] == heads[1][slot], slot

@@ -1484,7 +1484,29 @@ def _texture_export(bl_obj, bl_mesh_objs, bl_materials, app_id):
                 bindings.append((bl_material, field, image))
     mesh_properties = bl_mesh_objs[0].data.albam_custom_properties.get_custom_properties_for_appid(
         app_id)
-    return TextureExport(app_id, bl_obj.name, mesh_properties.tpl_id, bindings, carried)
+    tpl_id = _catalog_export_tpl(bl_obj.name, mesh_properties.tpl_id)
+    return TextureExport(app_id, bl_obj.name, tpl_id, bindings, carried)
+
+
+def _catalog_export_tpl(model_name, tpl_id):
+    """The .tpl to write a model's texture slots against: the catalog's
+    (tpl_overrides) when it names one, else the one it was imported with.
+
+    A scene imported before the catalog named a part's .tpl keeps the old
+    choice: Ashley's face imported with the 4-slot head .tpl got its new
+    textures at slots 4-5, which pl15 draws from its 7-slot one - hair."""
+    from .textures import _find_vfile
+    vfs = bpy.context.scene.albam.vfs
+    imported = _find_vfile(tpl_id) if tpl_id else None
+    if imported is None:
+        return tpl_id
+    root_id = imported.tree_node.root_id
+    if model_name.endswith("_armature"):            # the export's object is the model's armature
+        model_name = model_name[:-len("_armature")]
+    part = next((vf for vf in vfs.file_list if vf.tree_node.root_id == root_id and
+                 vf.display_name == model_name), None)
+    known = _catalog_tpl(vfs, part) if part is not None else None
+    return known.display_name if known is not None else tpl_id
 
 
 # material_flag says which texture slots the game binds (see re4-uhd-bin.ksy):

@@ -457,6 +457,8 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
                     arc = chararc.merge_arcs(meta, [arc, gp_arc])
         else:
             exported = [(os.path.basename(n), d) for n, d in exported]
+            if (target or {}).get("tpl_overrides"):     # a character whose head .tpl files are siblings
+                exported = chararc.sync_sibling_tpls(exported, rel, game)
             arc = chararc.build_from_exports(meta, rel, exported, game, contexts=contexts)
         twin_notes = []
         if arc.bindings and rel.lower().endswith(".udas"):
