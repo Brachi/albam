@@ -702,9 +702,9 @@ def _same_name_tpl(vfs, vfile):
     pairs it with. Entries of an .evd carry no number, so choose_tpl's
     "nearest .tpl" rule cannot tell them apart: Ashley's face got the
     scene's slots 2-4 instead of her own 21-23."""
-    path = (vfile.relative_path or "").replace("\\", "/").lstrip("/")
-    if "/" not in path or not path.lower().endswith(".bin"):
-        return None
+    path = (getattr(vfile, "relative_path", "") or "").replace("\\", "/").lstrip("/")
+    if "/" not in path or not path.lower().endswith(".bin") or not hasattr(vfile, "tree_node"):
+        return None   # a room's embedded model (scenario.py) has no path of its own
     wanted = path[:-4] + ".tpl"
     root_id = vfile.tree_node.root_id
     return next((vf for vf in vfs.file_list if vf.tree_node.root_id == root_id and
