@@ -1130,7 +1130,9 @@ def _check_meshes(outputs, game):
             if used and tpl_sizes and max(used) >= max(tpl_sizes):
                 raise ArcError(
                     f"{name} uses texture slot {max(used)}, but the largest .tpl of the archive has "
-                    f"{max(tpl_sizes)} slots: it would crash the game.")
+                    f"{max(tpl_sizes)} slots: it would crash the game. Parts exported one at a "
+                    f"time can disagree about a .tpl they share (one exported before it changed): "
+                    f"export every part of the model again, then Export Character ARC.")
             # num_tpl (the slot count a part states) is not checked: only
             # albam's import reads it, to pair a part with its .tpl. The game
             # does not - Leon's face ran stating 3 slots of a .tpl grown to 5,

@@ -426,3 +426,26 @@ def test_rebuilding_leon_unchanged_is_identical(pytestconfig):
         skip_missing("Em/pl00.udas not found in this install")
     payload = game.payload("Em/pl00.udas")
     assert chararc.rebuild_udas(payload, chararc.udas_entries(payload)) == payload
+
+
+def test_a_part_left_from_an_older_export_is_named_with_the_way_out(pytestconfig):
+    """Cowgirl Ashley: parts exported one at a time across albam versions -
+    the hair from before the hands moved onto the body .tpl, the .tpl from
+    after - left the hair addressing a slot the newer .tpl did not have. The
+    refusal must say what to do: export every part again."""
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    dirs = dict(e.split("::", 1) for e in (pytestconfig.getoption("game_dir") or []))
+    if "re4uhd" not in dirs:
+        skip_missing("No --game-dir supplied for re4uhd")
+    game = chararc.GameFiles(os.path.join(dirs["re4uhd"], "BIO4"))
+    if not game.exists("Em/pl05.udas"):
+        skip_missing("Em/pl05.udas not found in this install")
+    payload = game.payload("Em/pl05.udas")
+    entries = chararc.udas_entries(payload)
+    hair = bytearray(entries[4][1])
+    b = Re4UhdBin.from_bytes(bytes(hair))
+    b._read()
+    hair[b.header.offset_materials + 12] = 60          # first material's diffuse slot
+    entries[4] = ("BIN", bytes(hair))
+    with pytest.raises(chararc.ArcError, match="export every part"):
+        chararc._check_meshes({"Em/pl05.udas": chararc.rebuild_udas(payload, entries)}, game)
