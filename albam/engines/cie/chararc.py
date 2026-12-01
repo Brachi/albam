@@ -302,11 +302,16 @@ def load_catalog(path=CATALOG_PATH):
     return _catalog
 
 
-def catalog_lookup(archive_rel, catalog=None):
-    """(character id, target) whose model is `archive_rel`, or (None, None)."""
+def catalog_lookup(archive_rel, catalog=None, char_id=None):
+    """(character id, target) whose model is `archive_rel`, or (None, None).
+    A cutscene holds several characters: `char_id` picks one (the first
+    listed otherwise - Leon, in Ashley's cutscenes)."""
     catalog = catalog or load_catalog()
     wanted = archive_rel.replace("\\", "/").lower()
+    wanted_char = char_id
     for char_id, char in catalog.get("characters", {}).items():
+        if wanted_char and char_id != wanted_char:
+            continue
         for target in char.get("targets", []):
             if target.get("model", "").lower() == wanted:
                 return char_id, target
@@ -614,6 +619,22 @@ def build_from_exports(meta, archive_rel, exported, game, contexts=()):
         else:
             raise ArcError(f"{name}: belongs neither to {archive_rel} nor to a texture pack")
     return arc
+
+
+def merge_arcs(meta, arcs):
+    """One package holding every binding of `arcs` (a cutscene edit and the
+    gameplay edit made from it), each target once - a later arc's binding
+    replacing an earlier one's."""
+    merged = CharacterArc(meta=dict(meta))
+    by_target = {}
+    for arc in arcs:
+        for b in arc.bindings:
+            by_target.pop(b.target, None)
+            by_target[b.target] = (b, arc.blobs[b.blob])
+    for b, data in by_target.values():
+        merged.bind(b.target, b.op, data, contexts=list(b.contexts), required=b.required,
+                    base_sha256=b.base_sha256, ext=b.ext, label=b.label, original_sha1=b.original_sha1)
+    return merged
 
 
 def _model_pack_id(model_rel):
@@ -1169,7 +1190,12 @@ def _cutscene_tpl_bindings(arc, tpls, src_by_name, source_rel, cutscenes, new_te
             for _i, name, off, span, _z in ents:
                 if not _variant_of(name, base):
                     continue
-                _m2, own = read_tpl(payload[off:off + span])
+                try:
+                    _m2, own = read_tpl(payload[off:off + span])
+                except (struct.error, NotImplementedError):
+                    # Pop Star Ashley's s*.evd: ev0104.tpl's table entry points
+                    # at padding. Not a .tpl the game draws from: left alone.
+                    continue
                 scene_pack = own[0].pack_id if own else src_pack
                 out = []
                 for i, slot in enumerate(edited):

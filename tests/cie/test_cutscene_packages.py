@@ -201,6 +201,18 @@ def test_a_variant_tpl_grows_with_its_base(tex_game, tex_target):
     assert _slots(out["Evd/r101s00.evd"], FACE_TPL_VARIANT) == [(0x0D101000, 2), (0x0D101000, 3)]
 
 
+def test_a_scene_tpl_that_cannot_be_read_is_left_alone(tex_game, tex_target):
+    """Pop Star Ashley's s*.evd: ev0104.tpl's table entry points at padding."""
+    path = os.path.join(tex_game.bio4, "Evd", "r101s00.evd")
+    with open(path, "wb") as f:
+        f.write(_build_evd([(CAMERA, b"c" * 64, None), (FACE, b"f" * 320, 7),
+                            (FACE_TPL_VARIANT, b" " * 64, None)]))
+    game = chararc.GameFiles(tex_game.bio4)
+    out = _bake_tex(game, tex_target, [(FACE_TPL, _tpl((0x0D100200, 0), (0x0D100200, 2))),
+                                       ("0d100200_002.dds", NEW_TEX)])
+    assert "Evd/r101s00.evd" not in out and "Evd/r100s20.evd" in out
+
+
 def test_reusing_an_existing_image_points_to_it_in_each_scene(tex_game, tex_target):
     out = _bake_tex(tex_game, tex_target, [(FACE_TPL, _tpl((0x0D100200, 0), (0x0D100200, 1)))])
     assert _slots(out["Evd/r101s00.evd"], FACE_TPL_VARIANT) == [(0x0D101000, 2), (0x0D101000, 0)]

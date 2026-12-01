@@ -215,6 +215,17 @@ def test_an_optional_unknown_target_is_skipped(game):
     assert any("fix:Title/x.fix" in s for s in report.skipped)
 
 
+def test_merging_packages_keeps_every_target_once_the_last_winning():
+    a, b = chararc.CharacterArc(), chararc.CharacterArc()
+    a.bind("udas:Em/pl00.udas#000", "replace", b"A0", contexts=["x"])
+    a.bind("udas:Em/pl00.udas#002", "replace", b"A2")
+    b.bind("udas:Em/pl00.udas#002", "replace", b"B2")
+    merged = chararc.merge_arcs({"id": "m"}, [a, b])
+    got = {x.target: merged.blobs[x.blob] for x in merged.bindings}
+    assert got == {"udas:Em/pl00.udas#000": b"A0", "udas:Em/pl00.udas#002": b"B2"}
+    assert merged.meta == {"id": "m"} and merged.bindings[0].contexts == ["x"]
+
+
 # ----------------------------------------------------------- twin copies
 TWIN_PACK = 0x010000BB
 TEX_A, TEX_B = FAKE_DDS + b"\x0a", FAKE_DDS + b"\x0b"
