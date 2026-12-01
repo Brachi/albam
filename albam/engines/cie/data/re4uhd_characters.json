@@ -5403,7 +5403,11 @@
      "cutscene_target": "cutscene.normal",
      "tpl_overrides": {
       "pl01_002.bin": "pl01_007.tpl",
-      "pl01_003.bin": "pl01_007.tpl"
+      "pl01_003.bin": "pl01_007.tpl",
+      "pl01_013.bin": "pl01_001.tpl",
+      "pl01_014.bin": "pl01_001.tpl",
+      "pl01_016.bin": "pl01_001.tpl",
+      "pl01_017.bin": "pl01_001.tpl"
      },
      "twins": [
       "Em/pl11.udas"
@@ -5444,7 +5448,11 @@
      ],
      "tpl_overrides": {
       "pl05_002.bin": "pl05_007.tpl",
-      "pl05_003.bin": "pl05_007.tpl"
+      "pl05_003.bin": "pl05_007.tpl",
+      "pl05_013.bin": "pl05_001.tpl",
+      "pl05_014.bin": "pl05_001.tpl",
+      "pl05_016.bin": "pl05_001.tpl",
+      "pl05_017.bin": "pl05_001.tpl"
      },
      "twin_fills": {
       "Em/pl15.udas": {

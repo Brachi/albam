@@ -216,3 +216,57 @@ def test_an_edited_pop_star_hand_also_fills_the_pose_only_pl15_has(
     arc = chararc.read_arc(out.read_bytes())
     blobs = {b.target: arc.blobs[b.blob] for b in arc.bindings}
     assert blobs["udas:Em/pl15.udas#010"] == blobs["udas:Em/pl05.udas#014"]
+
+
+def test_a_hand_imported_with_the_head_tpl_still_gets_its_new_texture(
+        pytestconfig, _clean_scene, tmp_path):  # noqa: F811
+    """Cowgirl Ashley's pl05_014 hand sat in an older scene bound to the head's
+    7-slot .tpl: its new skin was written as a slot of that .tpl, while the
+    game draws the hands with the body's (slot 11 there: a bump map)."""
+    from albam.engines.cie import chararc
+    from albam.engines.cie.mesh import AUTO_TPL
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    from albam.engines.cie.tpl_io import read_tpl
+    dirs = dict(e.split("::", 1) for e in (pytestconfig.getoption("game_dir") or []))
+    if "re4uhd" not in dirs:
+        skip_missing("No --game-dir supplied for re4uhd")
+    path = os.path.join(dirs["re4uhd"], "BIO4", "Em", "pl05.udas.lfs")
+    if not os.path.isfile(path):
+        skip_missing("Em/pl05.udas is not in this install")
+    vfs = bpy.context.scene.albam.vfs
+    bpy.context.scene.albam.apps.app_selected = "re4uhd"
+    root = vfs.add_real_file("re4uhd", path)
+    in_root = [vf for vf in vfs.file_list if vf.tree_node.root_id == root.name]
+    hand = next(vf for vf in in_root if vf.display_name == "pl05_014.bin")
+    head = next(vf for vf in in_root if vf.display_name == "pl05_007.tpl")
+    vfs.file_list_selected_index = vfs.file_list.find(hand.name)
+    bpy.context.scene.albam.import_options_bin.tpl_file_id = head.name
+    try:
+        assert bpy.ops.albam.import_vfile() == {"FINISHED"}
+    finally:
+        bpy.context.scene.albam.import_options_bin.tpl_file_id = AUTO_TPL
+    new = bpy.data.images.new("cowgirl_hands", 64, 64)
+    for obj in (o for o in bpy.data.objects if o.type == "MESH"):
+        for mat in obj.data.materials:
+            for node in mat.node_tree.nodes:
+                if getattr(node, "image", None) is not None:
+                    node.image = new
+    exportable = bpy.context.scene.albam.exportable
+    exportable.file_list_selected_index = 0
+    before = _exported_root_names()
+    assert bpy.ops.albam.export() == {"FINISHED"}
+    new_root = next(iter(_exported_root_names() - before))
+    exported = bpy.context.scene.albam.exported
+    exported.file_list_selected_index = exported.file_list.find(new_root)
+    vfs.file_list_selected_index = vfs.file_list.find(root.name)
+    out = tmp_path / "Ashley.arc"
+    assert bpy.ops.albam.export_character_arc(filepath=str(out), mod_name="t", make_fmm=False) == {"FINISHED"}
+    game = chararc.GameFiles(os.path.join(dirs["re4uhd"], "BIO4"))
+    baked = chararc.bake([chararc.read_arc(out.read_bytes())], game).outputs
+    entries = chararc.udas_entries(baked["Em/pl05.udas"])
+    original_count = len(chararc.pack_info(game.payload("ImagePackHD/01000005.pack.yz2"))[1])
+    body = read_tpl(entries[1][1])[1]
+    bin_ = Re4UhdBin.from_bytes(entries[14][1])
+    bin_._read()
+    used = {m.diffuse_map for m in bin_.materials}
+    assert used and all(s < len(body) and body[s].texture_id >= original_count for s in used)
