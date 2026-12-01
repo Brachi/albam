@@ -181,6 +181,11 @@ def convert_objects(objs, bone_map, keep, elsewhere=frozenset(), parents=None):
         new.data = obj.data.copy()
         for col in obj.users_collection:
             col.objects.link(new)
+        # The cutscene part's bone table record ("cie.bone_ids", parents...)
+        # is not the gameplay part's: written out, the gameplay body lost
+        # bones its skeleton has. The gameplay part gives its own on attach.
+        for key in [k for k in new.keys() if k.startswith("cie.")]:
+            del new[key]
         for mod in [m for m in new.modifiers if m.type == "ARMATURE"]:
             new.modifiers.remove(mod)
         if new.data.shape_keys:

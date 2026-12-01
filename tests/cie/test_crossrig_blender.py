@@ -84,6 +84,21 @@ def test_gameplay_tpls_name_only_the_character_s_own_pack(bio4, _clean_scene):  
     assert packs == {0x01000005}
 
 
+def _bone_table(bin_bytes):
+    from tests.cie.synthetic_bin import bone_table
+    return {(bone_id, parent) for bone_id, parent, _xyz in bone_table(bin_bytes)}
+
+
+def test_the_converted_body_keeps_the_gameplay_skeleton(bio4, _clean_scene):  # noqa: F811
+    """The copies came with the cutscene part's bone table record; written
+    out, the gameplay body lost (93, parent 18) and baking refused it."""
+    col = _import(bio4, NORMAL)
+    _nudge(_part(col, "ev0100.bin"))
+    _rel, exported, _warnings = _gameplay(bio4, col, NORMAL)
+    original = chararc.udas_entries(chararc.GameFiles(bio4).payload("Em/pl01.udas"))[0][1]
+    assert _bone_table(dict(exported)["pl01_000.bin"]) >= _bone_table(original)
+
+
 def test_the_cutscene_body_s_fingers_stay_out_of_the_gameplay_body(bio4, _clean_scene):  # noqa: F811
     col = _import(bio4, NORMAL)
     _nudge(_part(col, "ev0100.bin"))
