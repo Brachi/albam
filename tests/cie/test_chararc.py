@@ -325,6 +325,21 @@ def test_a_grown_tpl_s_shorter_sibling_grows_the_same_way(tmp_path):
     assert out["plaa_003.tpl"] == grown
 
 
+def test_a_pose_only_the_twin_has_takes_the_edit_of_its_named_source(twins):
+    """pl15_010 is a left-hand pose pl05 lacks, the same mesh as pl05_014
+    posed otherwise: left alone, it showed the original hand in a mod that
+    replaced every hand of pl05. The catalog names its source part."""
+    rel = os.path.join(twins.bio4, "Em", "plbb.udas")
+    entries = chararc.udas_entries(open(rel, "rb").read())
+    with open(rel, "wb") as f:
+        f.write(_build_udas(entries + [("BIN", b"POSE...." * 10)]))
+    game = chararc.GameFiles(twins.bio4)
+    arc = _arc(game, "src", [("udas:Em/plaa.udas#000", "replace", b"EDITED.." * 6, {})])
+    assert chararc.add_twin(arc, "Em/plaa.udas", "Em/plbb.udas", game, fills={2: 0}) == []
+    entries = chararc.udas_entries(chararc.bake([arc], game).outputs["Em/plbb.udas"])
+    assert entries[0][1] == entries[2][1] == b"EDITED.." * 6
+
+
 def test_an_entry_the_twin_lacks_is_reported(twins):
     arc = _arc(twins, "src", [("udas:Em/plaa.udas#002", "replace", b"EDITED.." * 6, {})])
     assert chararc.add_twin(arc, "Em/plaa.udas", "Em/plbb.udas", twins) == ["udas:Em/plaa.udas#002"]

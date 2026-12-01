@@ -228,7 +228,8 @@ def add_twins(arc, rel, target, game):
     for twin in (target or {}).get("twins", []):
         if not game.exists(twin):
             continue
-        missing = chararc.add_twin(arc, rel, twin, game)
+        fills = {int(j): int(i) for j, i in (target.get("twin_fills") or {}).get(twin, {}).items()}
+        missing = chararc.add_twin(arc, rel, twin, game, fills=fills)
         note = f"also applied to {twin}"
         if missing:
             note += f" (it has no copy of {', '.join(missing)})"

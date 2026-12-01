@@ -5445,7 +5445,13 @@
      "tpl_overrides": {
       "pl05_002.bin": "pl05_007.tpl",
       "pl05_003.bin": "pl05_007.tpl"
-     }
+     },
+     "twin_fills": {
+      "Em/pl15.udas": {
+       "10": 14
+      }
+     },
+     "twin_fills_note": "pl15_010 is a left-hand pose pl05 lacks: pl05_014's mesh (765 vertices) posed otherwise"
     },
     {
      "id": "gameplay.armor",

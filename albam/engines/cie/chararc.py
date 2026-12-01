@@ -758,7 +758,7 @@ def sync_sibling_tpls(exported, model_rel, game):
     return out
 
 
-def add_twin(arc, src_rel, twin_rel, game):
+def add_twin(arc, src_rel, twin_rel, game, fills=None):
     """Also apply `arc`'s edit of the model archive `src_rel` to `twin_rel`,
     a second copy of the same model with a texture pack of its own (Pop Star
     Ashley ships as pl05 and pl15: the same meshes byte for byte, the same
@@ -766,7 +766,11 @@ def add_twin(arc, src_rel, twin_rel, game):
 
     A .bin goes to every twin entry with the same original bytes; a .tpl to
     the twin .tpl naming the same images, its slots pointing at the twin's
-    pack - the same image there, or a new texture appended to it as well."""
+    pack - the same image there, or a new texture appended to it as well.
+
+    `fills` ({twin index: source index}) names parts only the twin has that
+    take the edit of a source part: pl15_010, a hand pose pl05 lacks, is
+    pl05_014's mesh posed otherwise."""
     from .tpl_io import TplSlot, build_tpl, read_tpl
     src_pack, twin_pack = _model_pack_id(src_rel), _model_pack_id(twin_rel)
     src_images, twin_images = _pack_images(game, src_pack), _pack_images(game, twin_pack)
@@ -804,6 +808,8 @@ def add_twin(arc, src_rel, twin_rel, game):
         data = arc.blobs[b.blob]
         if kind == "udas" and rel == src_rel:
             matches = twin_indices(index) if b.op == "replace" and index < len(src_entries) else []
+            if b.op == "replace":
+                matches += [j for j, i in (fills or {}).items() if i == index and j < len(twin_entries)]
             if not matches:
                 skipped.append(b.target)
                 continue

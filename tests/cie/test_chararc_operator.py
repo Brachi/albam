@@ -182,3 +182,37 @@ def test_new_face_textures_resolve_alike_in_both_head_tpls_of_pl15(
     heads = [[(s.pack_id, s.texture_id) for s in read_tpl(pl15[i][1])[1]] for i in (4, 7)]
     for slot in used:
         assert all(slot < len(h) for h in heads) and heads[0][slot] == heads[1][slot], slot
+
+
+def test_an_edited_pop_star_hand_also_fills_the_pose_only_pl15_has(
+        pytestconfig, _clean_scene, tmp_path):  # noqa: F811
+    from albam.engines.cie import chararc
+    dirs = dict(e.split("::", 1) for e in (pytestconfig.getoption("game_dir") or []))
+    if "re4uhd" not in dirs:
+        skip_missing("No --game-dir supplied for re4uhd")
+    path = os.path.join(dirs["re4uhd"], "BIO4", "Em", "pl05.udas.lfs")
+    if not os.path.isfile(path):
+        skip_missing("Em/pl05.udas is not in this install")
+    vfs = bpy.context.scene.albam.vfs
+    bpy.context.scene.albam.apps.app_selected = "re4uhd"
+    root = vfs.add_real_file("re4uhd", path)
+    hand = next(vf for vf in vfs.file_list
+                if vf.tree_node.root_id == root.name and vf.display_name == "pl05_014.bin")
+    vfs.file_list_selected_index = vfs.file_list.find(hand.name)
+    assert bpy.ops.albam.import_vfile() == {"FINISHED"}
+    for obj in (o for o in bpy.data.objects if o.type == "MESH"):
+        for v in obj.data.vertices:
+            v.co.z += 0.01
+    exportable = bpy.context.scene.albam.exportable
+    exportable.file_list_selected_index = 0
+    before = _exported_root_names()
+    assert bpy.ops.albam.export() == {"FINISHED"}
+    new_root = next(iter(_exported_root_names() - before))
+    exported = bpy.context.scene.albam.exported
+    exported.file_list_selected_index = exported.file_list.find(new_root)
+    vfs.file_list_selected_index = vfs.file_list.find(root.name)
+    out = tmp_path / "Ashley.arc"
+    assert bpy.ops.albam.export_character_arc(filepath=str(out), mod_name="t", make_fmm=False) == {"FINISHED"}
+    arc = chararc.read_arc(out.read_bytes())
+    blobs = {b.target: arc.blobs[b.blob] for b in arc.bindings}
+    assert blobs["udas:Em/pl15.udas#010"] == blobs["udas:Em/pl05.udas#014"]
