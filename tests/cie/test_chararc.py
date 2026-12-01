@@ -215,6 +215,65 @@ def test_an_optional_unknown_target_is_skipped(game):
     assert any("fix:Title/x.fix" in s for s in report.skipped)
 
 
+# ----------------------------------------------------------- twin copies
+TWIN_PACK = 0x010000BB
+TEX_A, TEX_B = FAKE_DDS + b"\x0a", FAKE_DDS + b"\x0b"
+
+
+@pytest.fixture
+def twins(tmp_path):
+    """Two model archives with the same mesh and their own packs holding the
+    same two images in opposite order - Pop Star Ashley's pl05 and pl15."""
+    bio4 = tmp_path / "BIO4"
+    (bio4 / "Em").mkdir(parents=True)
+    for folder in ("ImagePackHD", "ImagePack"):
+        (bio4 / folder).mkdir()
+        (bio4 / folder / "010000aa.pack.yz2").write_bytes(_build_pack(0x010000AA, [(TEX_A, 1), (TEX_B, 1)]))
+        (bio4 / folder / "010000bb.pack.yz2").write_bytes(_build_pack(TWIN_PACK, [(TEX_B, 1), (TEX_A, 1)]))
+    tpl_a = build_tpl(0x78563412, [TplSlot(INFO, 0x010000AA, t) for t in (0, 1)])
+    tpl_b = build_tpl(0x78563412, [TplSlot(INFO, TWIN_PACK, t) for t in (1, 0)])
+    (bio4 / "Em" / "plaa.udas").write_bytes(_build_udas([("BIN", b"MESH0..." * 10), ("TPL", tpl_a),
+                                                         ("BIN", b"ONLYAA.." * 10)]))
+    (bio4 / "Em" / "plbb.udas").write_bytes(_build_udas([("BIN", b"MESH0..." * 10), ("TPL", tpl_b)]))
+    return chararc.GameFiles(str(bio4))
+
+
+def _twin_source_arc(game):
+    grown = build_tpl(0x78563412, [TplSlot(INFO, 0x010000AA, t) for t in (0, 1, 2)])
+    return _arc(game, "src", [
+        ("udas:Em/plaa.udas#000", "replace", b"EDITED.." * 6, {}),
+        ("udas:Em/plaa.udas#001", "replace", grown, {}),
+        ("pack:ImagePackHD/010000aa.pack.yz2#002", "append", FAKE_DDS + b"\x99", {"ext": "dds"}),
+        ("pack:ImagePack/010000aa.pack.yz2#002", "append", FAKE_DDS + b"\x99", {"ext": "dds"}),
+    ])
+
+
+def test_an_edit_goes_to_the_twin_with_its_own_pack(twins):
+    arc = _twin_source_arc(twins)
+    skipped = chararc.add_twin(arc, "Em/plaa.udas", "Em/plbb.udas", twins)
+    assert skipped == []
+    out = chararc.bake([arc], twins).outputs
+    entries = chararc.udas_entries(out["Em/plbb.udas"])
+    assert entries[0][1] == b"EDITED.." * 6
+    slots = read_tpl(entries[1][1])[1]
+    assert [(s.pack_id, s.texture_id) for s in slots] == [(TWIN_PACK, 1), (TWIN_PACK, 0), (TWIN_PACK, 2)]
+    for folder in ("ImagePackHD", "ImagePack"):
+        textures = [d for _n, d in _entries(out[f"{folder}/010000bb.pack.yz2"])]
+        assert textures == [TEX_B, TEX_A, FAKE_DDS + b"\x99"]
+
+
+def test_a_repainted_texture_goes_where_the_twin_keeps_that_image(twins):
+    arc = _arc(twins, "src", [("pack:ImagePackHD/010000aa.pack.yz2#000", "replace", TEX_A + b"!", {})])
+    assert chararc.add_twin(arc, "Em/plaa.udas", "Em/plbb.udas", twins) == []
+    out = chararc.bake([arc], twins).outputs
+    assert [d for _n, d in _entries(out["ImagePackHD/010000bb.pack.yz2"])] == [TEX_B, TEX_A + b"!"]
+
+
+def test_an_entry_the_twin_lacks_is_reported(twins):
+    arc = _arc(twins, "src", [("udas:Em/plaa.udas#002", "replace", b"EDITED.." * 6, {})])
+    assert chararc.add_twin(arc, "Em/plaa.udas", "Em/plbb.udas", twins) == ["udas:Em/plaa.udas#002"]
+
+
 # ----------------------------------------------------------- real install
 def test_rebuilding_leon_unchanged_is_identical(pytestconfig):
     """Byte-identical rebuild of the real pl00.udas, through chararc."""

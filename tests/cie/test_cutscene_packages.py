@@ -13,6 +13,7 @@ import pytest
 from tests.skip_policy import skip_missing
 
 from albam.engines.cie import chararc
+from albam.engines.cie.tpl_io import TplSlot, build_tpl, read_tpl
 from tests.cie.test_pack_writer import FAKE_DDS, FAKE_TGA, _build_pack, _entries
 
 FACE = "event/model/ev0000/ev0001.bin"
@@ -137,10 +138,73 @@ def test_a_cutscene_install_that_differs_is_refused(game, target, tmp_path):
         chararc.bake([arc], chararc.GameFiles(game.bio4))
 
 
-def test_growing_a_cutscene_tpl_is_refused(game, target):
-    with pytest.raises(chararc.ArcError, match="not supported yet"):
-        chararc.build_cutscene_from_exports({"id": "x"}, target, "Evd/r100s20.evd",
-                                            [("event/model/ev0000/ev0001.tpl", b"x")], game)
+# ----------------------------------------------------------- new textures
+FACE_TPL = "event/model/ev0000/ev0001.tpl"
+FACE_TPL_VARIANT = "event/model/ev0000/ev0001_r101.tpl"
+INFO = struct.pack("<2H6If4B", 64, 64, 14, 0, 0, 0, 1, 1, 0.0, 0, 0, 0, 1)
+FACE_TEX = FAKE_DDS + b"\x11"
+NEW_TEX = FAKE_DDS + b"\x77"
+
+
+def _tpl(*slots):
+    return build_tpl(0x78563412, [TplSlot(INFO, p, t) for p, t in slots])
+
+
+@pytest.fixture
+def tex_game(tmp_path):
+    """Scene 1 draws the face with ev0001.tpl from its pack; scene 2 with a
+    variant of it (ev0001_r101.tpl, like Ashley's ev0101_r215.tpl) from a
+    pack holding the face image at another index."""
+    bio4 = tmp_path / "BIO4"
+    for d in ("Evd", "ImagePackHD", "ImagePack"):
+        (bio4 / d).mkdir(parents=True)
+    scenes = (("r100s20", 0x0D100200, [(FACE_TEX, 1), (FAKE_TGA, 0)], FACE_TPL, [(0x0D100200, 0)]),
+              ("r101s00", 0x0D101000, [(FAKE_TGA, 0), (FAKE_DDS + b"\x22", 1), (FACE_TEX, 1)],
+               FACE_TPL_VARIANT, [(0x0D101000, 2)]))
+    for evd, pack_id, files, tpl_name, slots in scenes:
+        (bio4 / "Evd" / f"{evd}.evd").write_bytes(_build_evd(
+            [(CAMERA, evd.encode() * 8, None), (FACE, b"f" * 320, 7), (tpl_name, _tpl(*slots), None)]))
+        for folder in ("ImagePackHD", "ImagePack"):
+            (bio4 / folder / f"{pack_id:08x}.pack.yz2").write_bytes(_build_pack(pack_id, files))
+    return chararc.GameFiles(str(bio4))
+
+
+@pytest.fixture
+def tex_target(target):
+    target["cutscenes"] = [{"file": "Evd/r100s20.evd", "entries": [FACE]},
+                           {"file": "Evd/r101s00.evd", "entries": [FACE]}]
+    target["texture_index"] = {chararc.sha1_hex(FACE_TEX): [["0d100200", 0], ["0d101000", 2]]}
+    return target
+
+
+def _bake_tex(tex_game, tex_target, exported):
+    arc = chararc.build_cutscene_from_exports({"id": "x"}, tex_target, "Evd/r100s20.evd", exported, tex_game)
+    return chararc.bake([chararc.read_arc(chararc.write_arc(arc))], tex_game).outputs
+
+
+def _slots(evd_payload, name):
+    return [(s.pack_id, s.texture_id) for s in read_tpl(_evd_dict(evd_payload)[name][0])[1]]
+
+
+def test_a_new_texture_is_appended_to_every_scene_pack(tex_game, tex_target):
+    out = _bake_tex(tex_game, tex_target, [(FACE_TPL, _tpl((0x0D100200, 0), (0x0D100200, 2))),
+                                           ("0d100200_002.dds", NEW_TEX)])
+    assert _slots(out["Evd/r100s20.evd"], FACE_TPL) == [(0x0D100200, 0), (0x0D100200, 2)]
+    for folder in ("ImagePackHD", "ImagePack"):
+        assert [d for _n, d in _entries(out[f"{folder}/0d100200.pack.yz2"])][-1] == NEW_TEX
+        assert [d for _n, d in _entries(out[f"{folder}/0d101000.pack.yz2"])][-1] == NEW_TEX
+
+
+def test_a_variant_tpl_grows_with_its_base(tex_game, tex_target):
+    out = _bake_tex(tex_game, tex_target, [(FACE_TPL, _tpl((0x0D100200, 0), (0x0D100200, 2))),
+                                           ("0d100200_002.dds", NEW_TEX)])
+    assert _slots(out["Evd/r101s00.evd"], FACE_TPL_VARIANT) == [(0x0D101000, 2), (0x0D101000, 3)]
+
+
+def test_reusing_an_existing_image_points_to_it_in_each_scene(tex_game, tex_target):
+    out = _bake_tex(tex_game, tex_target, [(FACE_TPL, _tpl((0x0D100200, 0), (0x0D100200, 1)))])
+    assert _slots(out["Evd/r101s00.evd"], FACE_TPL_VARIANT) == [(0x0D101000, 2), (0x0D101000, 0)]
+    assert "ImagePackHD/0d101000.pack.yz2" not in out
 
 
 def test_evd_targets_are_addressed_by_entry_name():

@@ -118,6 +118,11 @@ otherwise.
   all 139 event archives; a package made from one is applied to all of them and
   to every scene pack holding the same texture. Large cutscene mods are built in
   a background process (`chararc_cli.py`), with a progress log.
+- **New textures on cutscene parts**: each scene draws the parts from its own
+  pack, so an edited `.tpl` is rewritten per scene - slots the edit left alone
+  keep that scene's texture (per-scene variants such as `ev0101_r215.tpl`
+  included), a new image is appended once to each scene pack (HD and SD, same
+  index) and the scene's `.tpl` points at it.
 
 ## Crash checks
 
@@ -143,6 +148,6 @@ game (probably the decapitation death) is not confirmed.
 
 ## Not done yet
 
-2D menu images, adding new textures to cutscene parts, an installer that bakes
+2D menu images, an installer that bakes
 several packages into the install, and in-game confirmation of the catalog's
 other characters.

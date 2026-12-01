@@ -616,6 +616,92 @@ def build_from_exports(meta, archive_rel, exported, game, contexts=()):
     return arc
 
 
+def _model_pack_id(model_rel):
+    """A character model's own texture pack: Em/pl15.udas -> 0x01000015."""
+    stem = os.path.basename(model_rel).split(".")[0]
+    return 0x01000000 | int(stem[2:], 16)
+
+
+def _pack_images(game, pack_id):
+    """[sha1 of each texture] of a pack's HD copy (its first copy without one)."""
+    from .structs.pack import Pack
+    rels = game.pack_files(pack_id)
+    if not rels:
+        raise ArcError(f"texture pack {pack_id:08x} is not in the game folder")
+    pack = Pack.from_bytes(game.payload(rels[0]))
+    pack._read()
+    return [sha1_hex(bytes(e.data.raw_data)) for e in pack.file_entries]
+
+
+def add_twin(arc, src_rel, twin_rel, game):
+    """Also apply `arc`'s edit of the model archive `src_rel` to `twin_rel`,
+    a second copy of the same model with a texture pack of its own (Pop Star
+    Ashley ships as pl05 and pl15: the same meshes byte for byte, the same
+    images in another order). Returns the targets the twin has no copy of.
+
+    A .bin goes to every twin entry with the same original bytes; a .tpl to
+    the twin .tpl naming the same images, its slots pointing at the twin's
+    pack - the same image there, or a new texture appended to it as well."""
+    from .tpl_io import TplSlot, build_tpl, read_tpl
+    src_pack, twin_pack = _model_pack_id(src_rel), _model_pack_id(twin_rel)
+    src_images, twin_images = _pack_images(game, src_pack), _pack_images(game, twin_pack)
+    src_entries = udas_entries(game.payload(src_rel))
+    twin_entries = udas_entries(game.payload(twin_rel))
+    twin_base = sha256_hex(game.payload(twin_rel))
+
+    def signature(data, images):
+        return [images[s.texture_id] if s.texture_id < len(images) else None for s in read_tpl(data)[1]]
+
+    def twin_indices(index):
+        ext, data = src_entries[index]
+        if ext == "TPL":
+            sig = signature(data, src_images)
+            return [j for j, (e, d) in enumerate(twin_entries)
+                    if e == "TPL" and signature(d, twin_images) == sig]
+        return [j for j, (e, d) in enumerate(twin_entries) if e == ext and d == data]
+
+    def retarget(data):
+        magic, slots = read_tpl(data)
+        out = []
+        for s in slots:
+            if s.pack_id == src_pack:
+                tid = s.texture_id
+                if tid < len(src_images):
+                    tid = twin_images.index(src_images[tid]) if src_images[tid] in twin_images else tid
+                s = TplSlot(s.info, twin_pack, tid)
+            out.append(s)
+        return build_tpl(magic, out)
+
+    skipped = []
+    src_hex, twin_hex = f"{src_pack:08x}", f"{twin_pack:08x}"
+    for b in list(arc.bindings):
+        kind, rel, index = parse_target(b.target)
+        data = arc.blobs[b.blob]
+        if kind == "udas" and rel == src_rel:
+            matches = twin_indices(index) if b.op == "replace" and index < len(src_entries) else []
+            if not matches:
+                skipped.append(b.target)
+                continue
+            if _is_tpl(data):
+                data = retarget(data)
+            for j in matches:
+                arc.bind(make_target("udas", twin_rel, j), "replace", data, contexts=b.contexts,
+                         base_sha256=twin_base, label=f"{os.path.basename(twin_rel).split('.')[0]}_{j:03d}")
+        elif kind == "pack" and os.path.basename(rel).lower().startswith(src_hex):
+            twin_pack_rel = rel.replace(os.path.basename(rel)[:8], twin_hex)
+            if b.op == "replace" and index < len(src_images) and src_images[index] in twin_images:
+                index = twin_images.index(src_images[index])
+            elif b.op != "append":
+                skipped.append(b.target)
+                continue
+            if not game.exists(twin_pack_rel):
+                skipped.append(b.target)
+                continue
+            arc.bind(make_target("pack", twin_pack_rel, index), b.op, data, contexts=b.contexts,
+                     base_sha256=sha256_hex(game.payload(twin_pack_rel)), ext=b.ext, label=b.label)
+    return skipped
+
+
 # ------------------------------------------------------------- bake
 @dataclass
 class BakeReport:
@@ -684,7 +770,7 @@ def bake(arcs, game, check_base=True):
             if kind == "pack" and b.op == "append":
                 pack_id, _ = pack_info(original)
                 index = remap[pack_id][index]
-            if kind == "udas" and _is_tpl(data) and renumbered:
+            if kind in ("udas", "evd") and _is_tpl(data) and renumbered:
                 data = _remap_tpl(data, renumbered)
             slot = per_file.setdefault((kind, rel), {})
             key = index
@@ -954,9 +1040,9 @@ def build_cutscene_from_exports(meta, target, source_rel, exported, game, contex
     imported from `source_rel`: evd entries by their own path, textures as
     "<pack id>_NNN.<ext>". Edited parts are bound in every cutscene; an
     edited texture in every place holding the same original image (HD) and
-    at the same index of each pack's SD copy. Growing a cutscene .tpl (new
-    texture slots) is refused: every scene's .tpl and pack would have to
-    grow, which this version does not do.
+    at the same index of each pack's SD copy. An edited .tpl (new or
+    re-pointed texture slots) is rewritten for every scene, see
+    _cutscene_tpl_bindings.
     """
     arc = CharacterArc(meta=dict(meta))
     contexts = list(contexts) or list(target.get("contexts", []))
@@ -966,13 +1052,18 @@ def build_cutscene_from_exports(meta, target, source_rel, exported, game, contex
     known = target.get("entry_sha1", {})
     texture_index = target.get("texture_index", {})
     cutscenes = target.get("cutscenes", [])
+    new_textures = {}
 
     for name, data in exported:
         norm = name.replace("\\", "/").lstrip("/")
         if norm.lower().endswith(".tpl"):
-            raise ArcError(
-                f"{norm}: adding new textures to cutscene parts is not supported yet - repaint "
-                f"the textures the parts already use instead")
+            continue
+        match = re.fullmatch(r"([0-9a-f]{8})_(\d+)\.(dds|tga)", os.path.basename(norm).lower())
+        if match and norm not in src_by_name:
+            pack_id, index = int(match.group(1), 16), int(match.group(2))
+            if index >= _pack_count(game, pack_id):
+                new_textures[(pack_id, index)] = data
+                continue
         if norm in src_by_name:
             original = src_by_name[norm]
             if original == data:
@@ -1005,7 +1096,96 @@ def build_cutscene_from_exports(meta, target, source_rel, exported, game, contex
                 arc.bind(make_target("pack", rel, place_index), "replace", data, contexts=contexts,
                          original_sha1=digest if rel.startswith("ImagePackHD") else "",
                          label=os.path.basename(norm))
+    tpls = [(n.replace("\\", "/").lstrip("/"), d) for n, d in exported
+            if n.lower().endswith(".tpl")]
+    _cutscene_tpl_bindings(arc, tpls, src_by_name, source_rel, cutscenes, new_textures, game, contexts)
     return arc
+
+
+def _pack_count(game, pack_id):
+    rels = game.pack_files(pack_id)
+    return len(pack_info(game.payload(rels[0]))[1]) if rels else 0
+
+
+def _variant_of(name, base):
+    """Whether evd entry `name` is a per-scene variant of the .tpl `base`
+    (ev0101.tpl -> ev0101_r215.tpl, ev0100.tpl -> ev0100a.tpl), or it."""
+    head, _, stem = base.rpartition("/")
+    other_head, _, other = name.rpartition("/")
+    if head != other_head or not other.lower().endswith(".tpl"):
+        return False
+    stem, other = stem[:-4], other[:-4]
+    return other == stem or bool(re.fullmatch(re.escape(stem) + r"([a-z]|_.+)", other))
+
+
+def _cutscene_tpl_bindings(arc, tpls, src_by_name, source_rel, cutscenes, new_textures, game, contexts):
+    """Bind an edited cutscene .tpl in every scene carrying it or a variant.
+
+    Each scene draws its parts from its own pack, so each scene's .tpl is
+    rewritten on its own: a slot the edit left alone keeps that scene's own
+    texture (a variant's wounded face stays wounded), a slot pointing at an
+    image of the source pack points at the same image in the scene's pack -
+    appended to it when the pack lacks it - and a new texture is appended to
+    every scene pack (HD and SD, at the same index) once."""
+    from .tpl_io import TplSlot, build_tpl, read_tpl
+    image_cache = {}
+    appended = {}   # scene pack id -> {sha1: index}
+
+    def images(pack_id):
+        if pack_id not in image_cache:
+            image_cache[pack_id] = _pack_images(game, pack_id) if game.pack_files(pack_id) else []
+        return image_cache[pack_id]
+
+    def texture_bytes(pack_id, index):
+        if (pack_id, index) in new_textures:
+            return new_textures[(pack_id, index)]
+        rels = game.pack_files(pack_id)
+        return _original_entry("pack", rels[0], game.payload(rels[0]), index, {})
+
+    def place(scene_pack, data):
+        digest = sha1_hex(data)
+        known = images(scene_pack)
+        if digest in known:
+            return known.index(digest)
+        added = appended.setdefault(scene_pack, {})
+        if digest not in added:
+            added[digest] = len(known) + len(added)
+            for rel in game.pack_files(scene_pack):
+                arc.bind(make_target("pack", rel, added[digest]), "append", data, contexts=contexts,
+                         base_sha256=sha256_hex(game.payload(rel)), ext=_texture_extension(data),
+                         label=f"{scene_pack:08x}_{added[digest]:03d}")
+        return added[digest]
+
+    for base, data in tpls:
+        original = src_by_name.get(base)
+        if original is None or original == data:
+            continue
+        magic, edited = read_tpl(data)
+        _m, before = read_tpl(original)
+        src_pack = before[0].pack_id if before else None
+        for scene in [c["file"] for c in cutscenes] or [source_rel]:
+            payload = game.payload(scene)
+            _t, ents = evd_entries(payload)
+            for _i, name, off, span, _z in ents:
+                if not _variant_of(name, base):
+                    continue
+                _m2, own = read_tpl(payload[off:off + span])
+                scene_pack = own[0].pack_id if own else src_pack
+                out = []
+                for i, slot in enumerate(edited):
+                    if i < len(before) and i < len(own) and slot.pack_id == before[i].pack_id \
+                            and slot.texture_id == before[i].texture_id:
+                        out.append(own[i])
+                    elif slot.pack_id == src_pack:
+                        tex = texture_bytes(src_pack, slot.texture_id)
+                        if tex is None:
+                            raise ArcError(f"{base}: slot {i} names texture {slot.texture_id} of pack "
+                                           f"{src_pack:08x}, which neither the pack nor the export has")
+                        out.append(TplSlot(slot.info, scene_pack, place(scene_pack, tex)))
+                    else:
+                        out.append(slot)
+                arc.bind(make_target("evd", scene, name), "replace", build_tpl(magic, out),
+                         contexts=contexts, original_sha1=sha1_hex(payload[off:off + span]), label=name)
 
 
 def _is_tpl(data):
