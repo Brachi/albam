@@ -11833,7 +11833,8 @@
      "adapters": [
       "udas",
       "pack"
-     ]
+     ],
+     "cutscene_target": "cutscene.dress"
     },
     {
      "id": "gameplay.mercenaries",
@@ -11885,7 +11886,8 @@
       "pl0c_019.bin": "pl0c_012.tpl",
       "pl0c_021.bin": "pl0c_012.tpl",
       "pl0c_147.bin": "pl0c_012.tpl"
-     }
+     },
+     "cutscene_target": "cutscene.spy"
     },
     {
      "id": "gameplay.separate_ways",
@@ -11917,6 +11919,1943 @@
       "pl16_021.bin": "pl16_012.tpl",
       "pl16_147.bin": "pl16_012.tpl"
      }
+    },
+    {
+     "id": "cutscene.dress",
+     "contexts": [
+      "cutscene.dress"
+     ],
+     "status": "supported",
+     "adapters": [
+      "evd",
+      "pack"
+     ],
+     "source": "static scan of the .evd cutscenes 2026-12-01 (gen_ada_catalog.py); part roles from the evp_tp_set_om/set_parts packets",
+     "tpl_overrides": {
+      "pl020e.bin": "pl020a.tpl"
+     },
+     "note": "Ada's red dress cutscene model: her own parts, rigged to the 225-bone cutscene skeleton. An edit also goes to the gameplay model through a bone map (crossrig.py); the face is shared by both outfits' scenes but written only to this outfit's.",
+     "canonical": "Evd/r332s20.evd",
+     "parts": {
+      "em/pl02/pl020a.bin": {
+       "group": "body",
+       "role": "body"
+      },
+      "em/pl02/pl020e.bin": {
+       "group": "body",
+       "role": "dress cloth (drawn with pl020a.tpl)"
+      },
+      "event/model/ev0200/ev0201.bin": {
+       "group": "head",
+       "role": "face (facial animation, evp_shp)"
+      },
+      "event/model/ev0200/ev0202.bin": {
+       "group": "head",
+       "role": "eyes"
+      },
+      "event/model/ev0200/ev0203.bin": {
+       "group": "head",
+       "role": "hair"
+      },
+      "event/model/ev0200/pl020g.bin": {
+       "group": "accessories",
+       "role": "accessory"
+      }
+     },
+     "gameplay": {
+      "model": "Em/pl02.udas",
+      "parts": {
+       "em/pl02/pl020a.bin": "pl02_000.bin",
+       "em/pl02/pl020e.bin": "pl02_007.bin",
+       "event/model/ev0200/ev0201.bin": "pl02_002.bin",
+       "event/model/ev0200/ev0202.bin": "pl02_002.bin",
+       "event/model/ev0200/ev0203.bin": "pl02_005.bin"
+      }
+     },
+     "entry_sha1": {
+      "em/pl02/pl020a.bin": "66695ce331a60cc4e511e04124e05b14cb79c6d5",
+      "em/pl02/pl020e.bin": "09e34b645905f7ff786a0a401768b98e2c9558e8",
+      "event/model/ev0200/ev0201.bin": "67abb007b782aa1285d8863284eae125135eb359",
+      "event/model/ev0200/ev0202.bin": "9914205533298667ebe3e2bbbc840cfa3387d50f",
+      "event/model/ev0200/ev0203.bin": "23e49b2752bbba8cc2539131f2400bc0fa6d0bde",
+      "event/model/ev0200/pl020g.bin": "f2638c5ba3b8d61ff1a567985113afd66ba65c36"
+     },
+     "texture_index": {
+      "1367089f8b3e8f6912912f3ef601467dbdbe5122": [
+       [
+        "0d105100",
+        18
+       ],
+       [
+        "0d22a000",
+        13
+       ],
+       [
+        "0d30a000",
+        15
+       ],
+       [
+        "0d317050",
+        19
+       ],
+       [
+        "0d325000",
+        14
+       ],
+       [
+        "0d329000",
+        34
+       ],
+       [
+        "0d332000",
+        13
+       ],
+       [
+        "0d332200",
+        5
+       ]
+      ],
+      "2f3fa501095c819ce8408d78c0c788354ff46bc4": [
+       [
+        "0d105100",
+        23
+       ],
+       [
+        "0d20b000",
+        28
+       ],
+       [
+        "0d22a000",
+        18
+       ],
+       [
+        "0d300000",
+        16
+       ],
+       [
+        "0d30a000",
+        20
+       ],
+       [
+        "0d317050",
+        24
+       ],
+       [
+        "0d325000",
+        19
+       ],
+       [
+        "0d329000",
+        39
+       ],
+       [
+        "0d332000",
+        18
+       ],
+       [
+        "0d332100",
+        16
+       ],
+       [
+        "0d332200",
+        10
+       ]
+      ],
+      "403da49c3d06062921eb21c369c52cf4f331a421": [
+       [
+        "0d105100",
+        20
+       ],
+       [
+        "0d20b000",
+        24
+       ],
+       [
+        "0d22a000",
+        15
+       ],
+       [
+        "0d300000",
+        13
+       ],
+       [
+        "0d30a000",
+        17
+       ],
+       [
+        "0d317050",
+        21
+       ],
+       [
+        "0d325000",
+        16
+       ],
+       [
+        "0d329000",
+        36
+       ],
+       [
+        "0d332000",
+        15
+       ],
+       [
+        "0d332100",
+        13
+       ],
+       [
+        "0d332200",
+        7
+       ]
+      ],
+      "48f2d2f69f4b8a0091dae5912bafd7d0be69d36b": [
+       [
+        "0d105100",
+        7
+       ],
+       [
+        "0d105100",
+        24
+       ],
+       [
+        "0d20b000",
+        12
+       ],
+       [
+        "0d20b000",
+        29
+       ],
+       [
+        "0d22a000",
+        3
+       ],
+       [
+        "0d22a000",
+        19
+       ],
+       [
+        "0d300000",
+        1
+       ],
+       [
+        "0d300000",
+        17
+       ],
+       [
+        "0d30a000",
+        10
+       ],
+       [
+        "0d30a000",
+        21
+       ],
+       [
+        "0d317050",
+        9
+       ],
+       [
+        "0d317050",
+        25
+       ],
+       [
+        "0d325000",
+        1
+       ],
+       [
+        "0d325000",
+        20
+       ],
+       [
+        "0d329000",
+        3
+       ],
+       [
+        "0d329000",
+        40
+       ],
+       [
+        "0d332000",
+        3
+       ],
+       [
+        "0d332000",
+        19
+       ],
+       [
+        "0d332100",
+        1
+       ],
+       [
+        "0d332100",
+        17
+       ],
+       [
+        "0d332200",
+        1
+       ],
+       [
+        "0d332200",
+        11
+       ]
+      ],
+      "4ee17030616d83a12539b89696a5d4f8f5b03384": [
+       [
+        "0d105100",
+        19
+       ],
+       [
+        "0d20b000",
+        23
+       ],
+       [
+        "0d22a000",
+        14
+       ],
+       [
+        "0d300000",
+        12
+       ],
+       [
+        "0d30a000",
+        16
+       ],
+       [
+        "0d317050",
+        20
+       ],
+       [
+        "0d325000",
+        15
+       ],
+       [
+        "0d329000",
+        35
+       ],
+       [
+        "0d332000",
+        14
+       ],
+       [
+        "0d332100",
+        12
+       ],
+       [
+        "0d332200",
+        6
+       ]
+      ],
+      "68a2940a18e6cf45fd7f6ba88bef7bd3ab28329b": [
+       [
+        "0d30a000",
+        18
+       ]
+      ],
+      "7973ffe81ca9ee35231fcbdf478c535733bfb22a": [
+       [
+        "0d20b000",
+        26
+       ],
+       [
+        "0d325000",
+        17
+       ]
+      ],
+      "88fc35cb959c51067ce3b4392628f58256ecd690": [
+       [
+        "0d300000",
+        11
+       ]
+      ],
+      "96fde8fc9433dcdc56b012849a0139bad1e7c7ed": [
+       [
+        "0d105100",
+        6
+       ],
+       [
+        "0d20b000",
+        11
+       ],
+       [
+        "0d22a000",
+        2
+       ],
+       [
+        "0d300000",
+        0
+       ],
+       [
+        "0d30a000",
+        9
+       ],
+       [
+        "0d317050",
+        8
+       ],
+       [
+        "0d325000",
+        0
+       ],
+       [
+        "0d329000",
+        2
+       ],
+       [
+        "0d332000",
+        2
+       ],
+       [
+        "0d332100",
+        0
+       ],
+       [
+        "0d332200",
+        0
+       ]
+      ],
+      "a27fb30a1d6560b1fda71dcf40bba54fba878bea": [
+       [
+        "0d105100",
+        8
+       ],
+       [
+        "0d20b000",
+        13
+       ],
+       [
+        "0d22a000",
+        4
+       ],
+       [
+        "0d300000",
+        2
+       ],
+       [
+        "0d30a000",
+        11
+       ],
+       [
+        "0d317050",
+        10
+       ],
+       [
+        "0d325000",
+        2
+       ],
+       [
+        "0d329000",
+        4
+       ],
+       [
+        "0d332000",
+        4
+       ],
+       [
+        "0d332100",
+        2
+       ],
+       [
+        "0d332200",
+        2
+       ]
+      ],
+      "bca09718e2e1ac8061d078bbafdfcc4cc7632477": [
+       [
+        "0d105100",
+        22
+       ],
+       [
+        "0d20b000",
+        27
+       ],
+       [
+        "0d22a000",
+        17
+       ],
+       [
+        "0d300000",
+        15
+       ],
+       [
+        "0d30a000",
+        19
+       ],
+       [
+        "0d317050",
+        23
+       ],
+       [
+        "0d325000",
+        18
+       ],
+       [
+        "0d329000",
+        38
+       ],
+       [
+        "0d332000",
+        17
+       ],
+       [
+        "0d332100",
+        15
+       ],
+       [
+        "0d332200",
+        9
+       ]
+      ],
+      "ceec9d1cdc73cdbd8ccfe6c6076cbcfcbc6bfbed": [
+       [
+        "0d20b000",
+        22
+       ]
+      ],
+      "d274a645d124864645ad9503ef5e982e15820217": [
+       [
+        "0d105100",
+        21
+       ],
+       [
+        "0d20b000",
+        25
+       ],
+       [
+        "0d22a000",
+        16
+       ],
+       [
+        "0d300000",
+        14
+       ],
+       [
+        "0d317050",
+        22
+       ],
+       [
+        "0d329000",
+        37
+       ],
+       [
+        "0d332000",
+        16
+       ],
+       [
+        "0d332100",
+        14
+       ],
+       [
+        "0d332200",
+        8
+       ]
+      ],
+      "f364136a33517ec72cd7146d1a462ca70ad18c05": [
+       [
+        "0d105100",
+        9
+       ],
+       [
+        "0d20b000",
+        14
+       ],
+       [
+        "0d22a000",
+        5
+       ],
+       [
+        "0d300000",
+        3
+       ],
+       [
+        "0d30a000",
+        12
+       ],
+       [
+        "0d317050",
+        11
+       ],
+       [
+        "0d325000",
+        3
+       ],
+       [
+        "0d329000",
+        5
+       ],
+       [
+        "0d332000",
+        5
+       ],
+       [
+        "0d332100",
+        3
+       ],
+       [
+        "0d332200",
+        3
+       ]
+      ],
+      "f9c149869f759b72e7eb5449ef5fd3d19d6163bf": [
+       [
+        "0d105100",
+        10
+       ],
+       [
+        "0d20b000",
+        15
+       ],
+       [
+        "0d22a000",
+        6
+       ],
+       [
+        "0d300000",
+        4
+       ],
+       [
+        "0d30a000",
+        13
+       ],
+       [
+        "0d317050",
+        12
+       ],
+       [
+        "0d325000",
+        4
+       ],
+       [
+        "0d329000",
+        6
+       ],
+       [
+        "0d332000",
+        6
+       ],
+       [
+        "0d332100",
+        4
+       ],
+       [
+        "0d332200",
+        4
+       ]
+      ],
+      "fc4fbf31c50901bb07ca86c7862f9029235a08c8": [
+       [
+        "0d332100",
+        11
+       ]
+      ]
+     },
+     "cutscenes": [
+      {
+       "file": "Evd/r105s10.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0d105100"
+       ]
+      },
+      {
+       "file": "Evd/r20bs00.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201_r20b.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0202_r20b.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0d20b000"
+       ]
+      },
+      {
+       "file": "Evd/r22as00.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0d22a000"
+       ]
+      },
+      {
+       "file": "Evd/r300s00.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201_r300s00.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0d300000"
+       ]
+      },
+      {
+       "file": "Evd/r30as00.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202_r30as00.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0d30a000"
+       ]
+      },
+      {
+       "file": "Evd/r317s05.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0d317050"
+       ]
+      },
+      {
+       "file": "Evd/r325s00.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202_r325.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0d325000"
+       ]
+      },
+      {
+       "file": "Evd/r329s00.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0d329000"
+       ]
+      },
+      {
+       "file": "Evd/r332s00.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0d332000"
+       ]
+      },
+      {
+       "file": "Evd/r332s10.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201_r332s10.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0d332100"
+       ]
+      },
+      {
+       "file": "Evd/r332s20.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0d332200"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "cutscene.spy",
+     "contexts": [
+      "cutscene.spy"
+     ],
+     "status": "supported",
+     "adapters": [
+      "evd",
+      "pack"
+     ],
+     "source": "static scan of the .evd cutscenes 2026-12-01 (gen_ada_catalog.py); part roles from the evp_tp_set_om/set_parts packets",
+     "tpl_overrides": {
+      "pl020e.bin": "pl020a.tpl"
+     },
+     "note": "Ada's spy outfit cutscene model: her own parts, rigged to the 225-bone cutscene skeleton. An edit also goes to the gameplay model through a bone map (crossrig.py); the face is shared by both outfits' scenes but written only to this outfit's.",
+     "canonical": "Evd/s332s20.evd",
+     "parts": {
+      "em/pl02/pl020a.bin": {
+       "group": "body",
+       "role": "body"
+      },
+      "em/pl02/pl020e.bin": {
+       "group": "body",
+       "role": "dress cloth (drawn with pl020a.tpl)"
+      },
+      "event/model/ev0200/ev0201.bin": {
+       "group": "head",
+       "role": "face (facial animation, evp_shp)"
+      },
+      "event/model/ev0200/ev0202.bin": {
+       "group": "head",
+       "role": "eyes"
+      },
+      "event/model/ev0200/ev0203.bin": {
+       "group": "head",
+       "role": "hair"
+      },
+      "event/model/ev0200/pl020g.bin": {
+       "group": "accessories",
+       "role": "accessory"
+      }
+     },
+     "gameplay": {
+      "model": "Em/pl0c.udas",
+      "parts": {
+       "em/pl02/pl020a.bin": "pl0c_000.bin",
+       "event/model/ev0200/ev0201.bin": "pl0c_002.bin",
+       "event/model/ev0200/ev0202.bin": "pl0c_002.bin",
+       "event/model/ev0200/ev0203.bin": "pl0c_005.bin"
+      }
+     },
+     "entry_sha1": {
+      "em/pl02/pl020a.bin": "b16fb06ad9dc488d7c5e1f3d9b403a1c087f4938",
+      "em/pl02/pl020e.bin": "b5a1b86d5cf33df11f30df3f006ccac72901cb1a",
+      "event/model/ev0200/ev0201.bin": "67abb007b782aa1285d8863284eae125135eb359",
+      "event/model/ev0200/ev0202.bin": "9914205533298667ebe3e2bbbc840cfa3387d50f",
+      "event/model/ev0200/ev0203.bin": "23e49b2752bbba8cc2539131f2400bc0fa6d0bde",
+      "event/model/ev0200/pl020g.bin": "f2638c5ba3b8d61ff1a567985113afd66ba65c36"
+     },
+     "texture_index": {
+      "1367089f8b3e8f6912912f3ef601467dbdbe5122": [
+       [
+        "0d405000",
+        5
+       ],
+       [
+        "0d40e000",
+        5
+       ],
+       [
+        "0e105100",
+        20
+       ],
+       [
+        "0e22a000",
+        15
+       ],
+       [
+        "0e30a000",
+        17
+       ],
+       [
+        "0e317050",
+        21
+       ],
+       [
+        "0e325000",
+        16
+       ],
+       [
+        "0e329000",
+        38
+       ],
+       [
+        "0e332000",
+        15
+       ],
+       [
+        "0e332200",
+        7
+       ]
+      ],
+      "1a338a342a6eff1d498fbfb8c7da6526b2521bd9": [
+       [
+        "0d405000",
+        13
+       ],
+       [
+        "0d40e000",
+        13
+       ],
+       [
+        "0e105100",
+        7
+       ],
+       [
+        "0e20b000",
+        12
+       ],
+       [
+        "0e22a000",
+        3
+       ],
+       [
+        "0e300000",
+        1
+       ],
+       [
+        "0e30a000",
+        10
+       ],
+       [
+        "0e317050",
+        9
+       ],
+       [
+        "0e325000",
+        1
+       ],
+       [
+        "0e329000",
+        3
+       ],
+       [
+        "0e332000",
+        3
+       ],
+       [
+        "0e332100",
+        1
+       ],
+       [
+        "0e332200",
+        1
+       ]
+      ],
+      "2f3fa501095c819ce8408d78c0c788354ff46bc4": [
+       [
+        "0d405000",
+        10
+       ],
+       [
+        "0d40e000",
+        10
+       ],
+       [
+        "0e105100",
+        25
+       ],
+       [
+        "0e20b000",
+        30
+       ],
+       [
+        "0e22a000",
+        20
+       ],
+       [
+        "0e300000",
+        18
+       ],
+       [
+        "0e30a000",
+        22
+       ],
+       [
+        "0e317050",
+        26
+       ],
+       [
+        "0e325000",
+        21
+       ],
+       [
+        "0e329000",
+        43
+       ],
+       [
+        "0e332000",
+        20
+       ],
+       [
+        "0e332100",
+        18
+       ],
+       [
+        "0e332200",
+        12
+       ]
+      ],
+      "403da49c3d06062921eb21c369c52cf4f331a421": [
+       [
+        "0d405000",
+        7
+       ],
+       [
+        "0d40e000",
+        7
+       ],
+       [
+        "0e105100",
+        22
+       ],
+       [
+        "0e20b000",
+        26
+       ],
+       [
+        "0e22a000",
+        17
+       ],
+       [
+        "0e300000",
+        15
+       ],
+       [
+        "0e30a000",
+        19
+       ],
+       [
+        "0e317050",
+        23
+       ],
+       [
+        "0e325000",
+        18
+       ],
+       [
+        "0e329000",
+        40
+       ],
+       [
+        "0e332000",
+        17
+       ],
+       [
+        "0e332100",
+        15
+       ],
+       [
+        "0e332200",
+        9
+       ]
+      ],
+      "48f2d2f69f4b8a0091dae5912bafd7d0be69d36b": [
+       [
+        "0d405000",
+        1
+       ],
+       [
+        "0d405000",
+        11
+       ],
+       [
+        "0d40e000",
+        1
+       ],
+       [
+        "0d40e000",
+        11
+       ],
+       [
+        "0e105100",
+        26
+       ],
+       [
+        "0e20b000",
+        31
+       ],
+       [
+        "0e22a000",
+        21
+       ],
+       [
+        "0e300000",
+        19
+       ],
+       [
+        "0e30a000",
+        23
+       ],
+       [
+        "0e317050",
+        27
+       ],
+       [
+        "0e325000",
+        22
+       ],
+       [
+        "0e329000",
+        44
+       ],
+       [
+        "0e332000",
+        21
+       ],
+       [
+        "0e332100",
+        19
+       ],
+       [
+        "0e332200",
+        13
+       ]
+      ],
+      "4ee17030616d83a12539b89696a5d4f8f5b03384": [
+       [
+        "0d405000",
+        6
+       ],
+       [
+        "0d40e000",
+        6
+       ],
+       [
+        "0e105100",
+        21
+       ],
+       [
+        "0e20b000",
+        25
+       ],
+       [
+        "0e22a000",
+        16
+       ],
+       [
+        "0e300000",
+        14
+       ],
+       [
+        "0e30a000",
+        18
+       ],
+       [
+        "0e317050",
+        22
+       ],
+       [
+        "0e325000",
+        17
+       ],
+       [
+        "0e329000",
+        39
+       ],
+       [
+        "0e332000",
+        16
+       ],
+       [
+        "0e332100",
+        14
+       ],
+       [
+        "0e332200",
+        8
+       ]
+      ],
+      "62ef6a69083b8e2804a29bc08d989e9d81bf2a72": [
+       [
+        "0d405000",
+        15
+       ],
+       [
+        "0d40e000",
+        15
+       ],
+       [
+        "0e105100",
+        9
+       ],
+       [
+        "0e20b000",
+        14
+       ],
+       [
+        "0e22a000",
+        5
+       ],
+       [
+        "0e300000",
+        3
+       ],
+       [
+        "0e30a000",
+        12
+       ],
+       [
+        "0e317050",
+        11
+       ],
+       [
+        "0e325000",
+        3
+       ],
+       [
+        "0e329000",
+        5
+       ],
+       [
+        "0e332000",
+        5
+       ],
+       [
+        "0e332100",
+        3
+       ],
+       [
+        "0e332200",
+        3
+       ]
+      ],
+      "68a2940a18e6cf45fd7f6ba88bef7bd3ab28329b": [
+       [
+        "0e30a000",
+        20
+       ]
+      ],
+      "7973ffe81ca9ee35231fcbdf478c535733bfb22a": [
+       [
+        "0d405000",
+        8
+       ],
+       [
+        "0e20b000",
+        28
+       ],
+       [
+        "0e325000",
+        19
+       ]
+      ],
+      "88fc35cb959c51067ce3b4392628f58256ecd690": [
+       [
+        "0e300000",
+        13
+       ]
+      ],
+      "939e956cfaa6a8c84032f671a97012b021caec7d": [
+       [
+        "0d405000",
+        12
+       ],
+       [
+        "0d40e000",
+        12
+       ],
+       [
+        "0e105100",
+        6
+       ],
+       [
+        "0e20b000",
+        11
+       ],
+       [
+        "0e22a000",
+        2
+       ],
+       [
+        "0e300000",
+        0
+       ],
+       [
+        "0e30a000",
+        9
+       ],
+       [
+        "0e317050",
+        8
+       ],
+       [
+        "0e325000",
+        0
+       ],
+       [
+        "0e329000",
+        2
+       ],
+       [
+        "0e332000",
+        2
+       ],
+       [
+        "0e332100",
+        0
+       ],
+       [
+        "0e332200",
+        0
+       ]
+      ],
+      "9986b6ef50c6d45084921630fdfa851a43a4d1be": [
+       [
+        "0d405000",
+        17
+       ],
+       [
+        "0d40e000",
+        17
+       ],
+       [
+        "0e105100",
+        11
+       ],
+       [
+        "0e20b000",
+        16
+       ],
+       [
+        "0e22a000",
+        7
+       ],
+       [
+        "0e300000",
+        5
+       ],
+       [
+        "0e30a000",
+        14
+       ],
+       [
+        "0e317050",
+        13
+       ],
+       [
+        "0e325000",
+        5
+       ],
+       [
+        "0e329000",
+        7
+       ],
+       [
+        "0e332000",
+        7
+       ],
+       [
+        "0e332100",
+        5
+       ],
+       [
+        "0e332200",
+        5
+       ]
+      ],
+      "99b53818a82d93bedfe57de4055779de2d7d6b64": [
+       [
+        "0d405000",
+        14
+       ],
+       [
+        "0d40e000",
+        14
+       ],
+       [
+        "0e105100",
+        8
+       ],
+       [
+        "0e20b000",
+        13
+       ],
+       [
+        "0e22a000",
+        4
+       ],
+       [
+        "0e300000",
+        2
+       ],
+       [
+        "0e30a000",
+        11
+       ],
+       [
+        "0e317050",
+        10
+       ],
+       [
+        "0e325000",
+        2
+       ],
+       [
+        "0e329000",
+        4
+       ],
+       [
+        "0e332000",
+        4
+       ],
+       [
+        "0e332100",
+        2
+       ],
+       [
+        "0e332200",
+        2
+       ]
+      ],
+      "bca09718e2e1ac8061d078bbafdfcc4cc7632477": [
+       [
+        "0d405000",
+        9
+       ],
+       [
+        "0d40e000",
+        9
+       ],
+       [
+        "0e105100",
+        24
+       ],
+       [
+        "0e20b000",
+        29
+       ],
+       [
+        "0e22a000",
+        19
+       ],
+       [
+        "0e300000",
+        17
+       ],
+       [
+        "0e30a000",
+        21
+       ],
+       [
+        "0e317050",
+        25
+       ],
+       [
+        "0e325000",
+        20
+       ],
+       [
+        "0e329000",
+        42
+       ],
+       [
+        "0e332000",
+        19
+       ],
+       [
+        "0e332100",
+        17
+       ],
+       [
+        "0e332200",
+        11
+       ]
+      ],
+      "be61d3a8c9e9571305f28f7ea38305f5ca5a1e2a": [
+       [
+        "0d405000",
+        16
+       ],
+       [
+        "0d40e000",
+        16
+       ],
+       [
+        "0e105100",
+        10
+       ],
+       [
+        "0e20b000",
+        15
+       ],
+       [
+        "0e22a000",
+        6
+       ],
+       [
+        "0e300000",
+        4
+       ],
+       [
+        "0e30a000",
+        13
+       ],
+       [
+        "0e317050",
+        12
+       ],
+       [
+        "0e325000",
+        4
+       ],
+       [
+        "0e329000",
+        6
+       ],
+       [
+        "0e332000",
+        6
+       ],
+       [
+        "0e332100",
+        4
+       ],
+       [
+        "0e332200",
+        4
+       ]
+      ],
+      "c738822bf20acb1be480737dc8e173634212e2b3": [
+       [
+        "0d405000",
+        18
+       ],
+       [
+        "0d40e000",
+        18
+       ],
+       [
+        "0e105100",
+        12
+       ],
+       [
+        "0e20b000",
+        17
+       ],
+       [
+        "0e22a000",
+        8
+       ],
+       [
+        "0e300000",
+        6
+       ],
+       [
+        "0e30a000",
+        15
+       ],
+       [
+        "0e317050",
+        14
+       ],
+       [
+        "0e325000",
+        6
+       ],
+       [
+        "0e329000",
+        8
+       ],
+       [
+        "0e332000",
+        8
+       ],
+       [
+        "0e332100",
+        6
+       ],
+       [
+        "0e332200",
+        6
+       ]
+      ],
+      "ceec9d1cdc73cdbd8ccfe6c6076cbcfcbc6bfbed": [
+       [
+        "0e20b000",
+        24
+       ]
+      ],
+      "d274a645d124864645ad9503ef5e982e15820217": [
+       [
+        "0d40e000",
+        8
+       ],
+       [
+        "0e105100",
+        23
+       ],
+       [
+        "0e20b000",
+        27
+       ],
+       [
+        "0e22a000",
+        18
+       ],
+       [
+        "0e300000",
+        16
+       ],
+       [
+        "0e317050",
+        24
+       ],
+       [
+        "0e329000",
+        41
+       ],
+       [
+        "0e332000",
+        18
+       ],
+       [
+        "0e332100",
+        16
+       ],
+       [
+        "0e332200",
+        10
+       ]
+      ],
+      "fc4fbf31c50901bb07ca86c7862f9029235a08c8": [
+       [
+        "0e332100",
+        13
+       ]
+      ]
+     },
+     "cutscenes": [
+      {
+       "file": "Evd/s105s10.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0e105100"
+       ]
+      },
+      {
+       "file": "Evd/s20bs00.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201_r20b.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0202_r20b.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0e20b000"
+       ]
+      },
+      {
+       "file": "Evd/s22as00.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0e22a000"
+       ]
+      },
+      {
+       "file": "Evd/s300s00.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201_r300s00.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0e300000"
+       ]
+      },
+      {
+       "file": "Evd/s30as00.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202_r30as00.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0e30a000"
+       ]
+      },
+      {
+       "file": "Evd/s317s05.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0e317050"
+       ]
+      },
+      {
+       "file": "Evd/s325s00.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202_r325.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0e325000"
+       ]
+      },
+      {
+       "file": "Evd/s329s00.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0e329000"
+       ]
+      },
+      {
+       "file": "Evd/s332s00.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0e332000"
+       ]
+      },
+      {
+       "file": "Evd/s332s10.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201_r332s10.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0e332100"
+       ]
+      },
+      {
+       "file": "Evd/s332s20.evd",
+       "entries": [
+        "em/pl02/pl020a.bin",
+        "em/pl02/pl020a.tpl",
+        "em/pl02/pl020e.bin",
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl"
+       ],
+       "packs": [
+        "0e332200"
+       ]
+      },
+      {
+       "file": "Evd/r405s00.evd",
+       "entries": [
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202_r20b.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl",
+        "event/model/ev0c00/pl0c0a.bin",
+        "event/model/ev0c00/pl0c0a.tpl",
+        "event/model/ev0c00/pl0c0e.bin"
+       ],
+       "packs": [
+        "0d405000"
+       ],
+       "aliases": {
+        "em/pl02/pl020a.bin": "event/model/ev0c00/pl0c0a.bin",
+        "em/pl02/pl020e.bin": "event/model/ev0c00/pl0c0e.bin",
+        "em/pl02/pl020a.tpl": "event/model/ev0c00/pl0c0a.tpl"
+       }
+      },
+      {
+       "file": "Evd/r40es00.evd",
+       "entries": [
+        "event/model/ev0200/ev0201.bin",
+        "event/model/ev0200/ev0201.tpl",
+        "event/model/ev0200/ev0202.bin",
+        "event/model/ev0200/ev0202.tpl",
+        "event/model/ev0200/ev0203.bin",
+        "event/model/ev0200/ev0203.tpl",
+        "event/model/ev0200/pl020g.bin",
+        "event/model/ev0200/pl020g.tpl",
+        "event/model/ev0c00/pl0c0a.bin",
+        "event/model/ev0c00/pl0c0a.tpl",
+        "event/model/ev0c00/pl0c0e.bin"
+       ],
+       "packs": [
+        "0d40e000"
+       ],
+       "aliases": {
+        "em/pl02/pl020a.bin": "event/model/ev0c00/pl0c0a.bin",
+        "em/pl02/pl020e.bin": "event/model/ev0c00/pl0c0e.bin",
+        "em/pl02/pl020a.tpl": "event/model/ev0c00/pl0c0a.tpl"
+       }
+      }
+     ]
     }
    ]
   },

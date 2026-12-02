@@ -1315,10 +1315,13 @@ def build_cutscene_from_exports(meta, target, source_rel, exported, game, contex
             if known.get(norm) not in (None, digest):
                 raise ArcError(f"{norm} in {source_rel} is not the version the catalog knows - "
                                f"is the install modified?")
-            targets = [c["file"] for c in cutscenes if norm in c.get("entries", [])] or [source_rel]
-            for rel in targets:
-                arc.bind(make_target("evd", rel, norm), "replace", data, contexts=contexts,
-                         original_sha1=digest, label=norm)
+            # a scene may carry the part under another name (`aliases`: Ada's
+            # spy body is pl0c0a.bin in two island scenes, pl020a.bin elsewhere)
+            targets = [(c["file"], _scene_name(c, norm)) for c in cutscenes
+                       if _scene_name(c, norm) in c.get("entries", [])] or [(source_rel, norm)]
+            for rel, scene_name in targets:
+                arc.bind(make_target("evd", rel, scene_name), "replace", data, contexts=contexts,
+                         original_sha1=digest, label=scene_name)
             continue
         match = re.fullmatch(r"([0-9a-f]{8})_(\d+)\.(dds|tga)", os.path.basename(norm).lower())
         if not match:
@@ -1343,6 +1346,11 @@ def build_cutscene_from_exports(meta, target, source_rel, exported, game, contex
             if n.lower().endswith(".tpl")]
     _cutscene_tpl_bindings(arc, tpls, src_by_name, source_rel, cutscenes, new_textures, game, contexts)
     return arc
+
+
+def _scene_name(cutscene, name):
+    """What one cutscene of a catalog target calls the part `name`."""
+    return (cutscene.get("aliases") or {}).get(name, name)
 
 
 def _pack_count(game, pack_id):
@@ -1406,11 +1414,11 @@ def _cutscene_tpl_bindings(arc, tpls, src_by_name, source_rel, cutscenes, new_te
         magic, edited = read_tpl(data)
         _m, before = read_tpl(original)
         src_pack = before[0].pack_id if before else None
-        for scene in [c["file"] for c in cutscenes] or [source_rel]:
+        for scene, own_base in [(c["file"], _scene_name(c, base)) for c in cutscenes] or [(source_rel, base)]:
             payload = game.payload(scene)
             _t, ents = evd_entries(payload)
             for _i, name, off, span, _z in ents:
-                if not _variant_of(name, base):
+                if not _variant_of(name, own_base):
                     continue
                 try:
                     _m2, own = read_tpl(payload[off:off + span])

@@ -219,6 +219,46 @@ def test_reusing_an_existing_image_points_to_it_in_each_scene(tex_game, tex_targ
     assert "ImagePackHD/0d101000.pack.yz2" not in out
 
 
+RENAMED = "event/model/ev0c00/pl0c0a.bin"
+RENAMED_TPL = "event/model/ev0c00/pl0c0a.tpl"
+
+
+def test_a_scene_naming_a_part_otherwise_gets_the_edit_under_its_own_name(tmp_path, target):
+    """Ada's spy body is em/pl02/pl020a.bin in the s*.evd but
+    event/model/ev0c00/pl0c0a.bin, the same bytes, in two island scenes."""
+    bio4 = tmp_path / "BIO4"
+    (bio4 / "Evd").mkdir(parents=True)
+    (bio4 / "Evd" / "r100s20.evd").write_bytes(_build_evd([(CAMERA, b"c" * 64, None), (FACE, b"f" * 320, 7)]))
+    (bio4 / "Evd" / "r405s00.evd").write_bytes(
+        _build_evd([(CAMERA, b"d" * 64, None), (RENAMED, b"f" * 320, 7)]))
+    target["cutscenes"] = [{"file": "Evd/r100s20.evd", "entries": [FACE]},
+                           {"file": "Evd/r405s00.evd", "entries": [RENAMED], "aliases": {FACE: RENAMED}}]
+    game = chararc.GameFiles(str(bio4))
+    arc = chararc.build_cutscene_from_exports(
+        {"id": "x"}, target, "Evd/r100s20.evd", [(FACE, b"NEWFACE." * 48)], game)
+    assert sorted(b.target for b in arc.bindings) == [
+        f"evd:Evd/r100s20.evd#{FACE}", f"evd:Evd/r405s00.evd#{RENAMED}"]
+    out = chararc.bake([chararc.read_arc(chararc.write_arc(arc))], game).outputs
+    assert _evd_dict(out["Evd/r405s00.evd"])[RENAMED][0] == b"NEWFACE." * 48
+
+
+def test_a_renamed_tpl_is_rewritten_and_the_scene_tpl_of_the_old_name_left_alone(tex_game, tex_target):
+    """In Ada's island scenes the body draws with pl0c0a.tpl; the
+    em/pl02/pl020a.tpl there belongs to another model (her hookshot)."""
+    path = os.path.join(tex_game.bio4, "Evd", "r101s00.evd")
+    with open(path, "wb") as f:
+        f.write(_build_evd([(CAMERA, b"c" * 64, None), (RENAMED, b"f" * 320, 7),
+                            (RENAMED_TPL, _tpl((0x0D101000, 2)), None),
+                            (FACE_TPL, _tpl((0x0D101000, 0)), None)]))
+    tex_target["cutscenes"][1] = {"file": "Evd/r101s00.evd", "entries": [RENAMED],
+                                  "aliases": {FACE: RENAMED, FACE_TPL: RENAMED_TPL}}
+    game = chararc.GameFiles(tex_game.bio4)
+    out = _bake_tex(game, tex_target, [(FACE_TPL, _tpl((0x0D100200, 0), (0x0D100200, 2))),
+                                       ("0d100200_002.dds", NEW_TEX)])
+    assert _slots(out["Evd/r101s00.evd"], RENAMED_TPL) == [(0x0D101000, 2), (0x0D101000, 3)]
+    assert _slots(out["Evd/r101s00.evd"], FACE_TPL) == [(0x0D101000, 0)]
+
+
 def test_evd_targets_are_addressed_by_entry_name():
     assert chararc.parse_target(f"evd:Evd/r100s20.evd#{FACE}") == ("evd", "Evd/r100s20.evd", FACE)
     assert chararc.make_target("evd", "Evd/r100s20.evd", FACE) == f"evd:Evd/r100s20.evd#{FACE}"
