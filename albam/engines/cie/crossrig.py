@@ -157,6 +157,22 @@ def _fold(bone_id, keep, parents):
     return bone_id if bone_id in keep else None
 
 
+def _drawn_elsewhere(bone_id, keep, elsewhere, parents):
+    """Whether gameplay draws what `bone_id` holds in another part: the bone
+    is in `elsewhere`, or its first ancestor that any part uses is (Ada's
+    cutscene fingers, bones no gameplay part weights, hang from the hand
+    bones her hand parts use)."""
+    seen = set()
+    while bone_id is not None and bone_id not in seen:
+        if bone_id in keep:
+            return False
+        if bone_id in elsewhere:
+            return True
+        seen.add(bone_id)
+        bone_id = parents.get(bone_id)
+    return False
+
+
 def convert_objects(objs, bone_map, keep, elsewhere=frozenset(), parents=None):
     """Copies of the meshes `objs` (a cutscene part) rigged to the gameplay
     skeleton: vertex groups renumbered through `bone_map` (two cutscene
@@ -211,7 +227,7 @@ def convert_objects(objs, bone_map, keep, elsewhere=frozenset(), parents=None):
         drop = set()
         for index, weights in enumerate(per_vertex):
             dominant = max(weights, key=weights.get) if weights else None
-            if dominant is not None and dominant not in keep and dominant in elsewhere:
+            if dominant is not None and _drawn_elsewhere(dominant, keep, elsewhere, parents):
                 drop.add(index)
                 continue
             kept = {}

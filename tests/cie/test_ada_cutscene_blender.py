@@ -97,3 +97,24 @@ def test_a_spy_edit_reaches_the_island_scenes_under_their_name_and_pl0c(
     blobs = [arc.blobs[b.blob] for b in arc.bindings if b.target.startswith("udas:Em/pl0c.udas")]
     packs = {s.pack_id for d in blobs if chararc._is_tpl(d) for s in read_tpl(d)[1]}
     assert packs <= {0x0100000C}
+
+
+def _reach(bin_bytes):
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    parsed = Re4UhdBin.from_bytes(bin_bytes)
+    parsed._read()
+    return max(abs(v.x) for v in parsed.vertex_positions)
+
+
+def test_the_spy_body_s_fingers_stay_out_of_pl0c_s_body(bio4, _clean_scene):  # noqa: F811
+    """The cutscene fingers (bones 34-63) are weighted by no gameplay part:
+    folded up to the forearm they made a second, open hand on Assignment
+    Ada's body - gameplay draws her hands in the hand parts (bones 10/16)."""
+    from albam.engines.cie.chararc_ui import gameplay_exports
+    col = _import_whole(bio4, "Em/pl0c.udas")
+    _nudge(col, "pl020a.bin")
+    game = chararc.GameFiles(bio4)
+    target = chararc.catalog_lookup("Evd/s332s20.evd", char_id="ada")[1]
+    _rel, exported, _warnings = gameplay_exports(bpy.context, col, target, game)
+    original = chararc.udas_entries(game.payload("Em/pl0c.udas"))[0][1]
+    assert _reach(dict(exported)["pl0c_000.bin"]) <= _reach(original) + 10
