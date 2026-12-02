@@ -11860,6 +11860,29 @@
       "pl0b_019.bin": "pl0b_012.tpl",
       "pl0b_021.bin": "pl0b_012.tpl",
       "pl0b_147.bin": "pl0b_012.tpl"
+     },
+     "sw_weapon_hands": {
+      "note": "the hands of the weapons made only for Separate Ways Ada (shotgun: wep13/19/42/45/46) draw slot 0 of this body .tpl with pl16's hand UVs: Export Character ARC puts her glove there (weapon_hands.py); seen in game 02/12/2026",
+      "hand_model": "Em/pl16.udas",
+      "hand_tpl": 12,
+      "hand_parts": [
+       13,
+       14,
+       15,
+       16,
+       17
+      ],
+      "body_tpl": 1,
+      "glove_slot": 6,
+      "parts": [
+       0,
+       10,
+       13,
+       14,
+       15,
+       16,
+       17
+      ]
      }
     },
     {
@@ -11887,7 +11910,30 @@
       "pl0c_021.bin": "pl0c_012.tpl",
       "pl0c_147.bin": "pl0c_012.tpl"
      },
-     "cutscene_target": "cutscene.spy"
+     "cutscene_target": "cutscene.spy",
+     "sw_weapon_hands": {
+      "note": "the hands of the weapons made only for Separate Ways Ada (shotgun: wep13/19/42/45/46) draw slot 0 of this body .tpl with pl16's hand UVs: Export Character ARC puts her glove there (weapon_hands.py); seen in game 02/12/2026",
+      "hand_model": "Em/pl16.udas",
+      "hand_tpl": 12,
+      "hand_parts": [
+       13,
+       14,
+       15,
+       16,
+       17
+      ],
+      "body_tpl": 1,
+      "glove_slot": 6,
+      "parts": [
+       0,
+       10,
+       13,
+       14,
+       15,
+       16,
+       17
+      ]
+     }
     },
     {
      "id": "gameplay.separate_ways",

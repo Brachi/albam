@@ -17,6 +17,7 @@ import bpy
 from ...registry import blender_registry
 from ...blender_ui.error_handling import handle_operator_exception
 from . import chararc
+from .weapon_hands import apply_sw_weapon_hands
 
 APP_ID = "re4uhd"
 
@@ -451,6 +452,8 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
                 gp_exported = drop_unused_new_textures(gp_exported, game)
                 if gp_exported:
                     _c, gp_target = chararc.catalog_lookup(gp_rel)
+                    gp_exported, hands_note = apply_sw_weapon_hands(gp_exported, gp_rel, gp_target, game)
+                    gameplay_notes += [hands_note] if hands_note else []
                     gp_arc = chararc.build_from_exports(
                         meta, gp_rel, gp_exported, game,
                         contexts=(gp_target or {}).get("contexts", contexts))
@@ -460,6 +463,8 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
             exported = [(os.path.basename(n), d) for n, d in exported]
             if (target or {}).get("tpl_overrides"):     # a character whose head .tpl files are siblings
                 exported = chararc.sync_sibling_tpls(exported, rel, game)
+            exported, hands_note = apply_sw_weapon_hands(exported, rel, target, game)
+            gameplay_notes += [hands_note] if hands_note else []
             arc = chararc.build_from_exports(meta, rel, exported, game, contexts=contexts)
         twin_notes = []
         if arc.bindings and rel.lower().endswith(".udas"):
