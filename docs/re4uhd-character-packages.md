@@ -60,7 +60,27 @@ otherwise.
   Faces held by bones the gameplay part never uses are left out - the
   gameplay body has no fingers, the hands are parts of their own. Pop Star
   ships twice (`pl05` and `pl15`, the same meshes with packs of their own);
-  every edit goes to both (`twins` in the catalog).
+  every edit goes to both (`twins` in the catalog). The normal outfit also
+  goes to `pl11` (the castle's copy) and to `pl21`, which has meshes of its
+  own: there the edited parts take `pl11`'s positions and `pl21`'s face and
+  head piece stay its own (`layout_twins`) - `pl01`'s face grimaces with
+  `pl21`'s facial animations.
+- **Ada, cutscene first**: her cutscene model is her own parts on a 225-bone
+  skeleton (`em/pl02/pl020a`, `pl020e`, `event/model/ev0200/ev0201`-`ev0203`,
+  `pl020g`). The `r*.evd` scenes show the red dress (gameplay `pl02`); the
+  `s*.evd` ones, and two island scenes where the body is called
+  `event/model/ev0c00/pl0c0a.bin` (`aliases` in the catalog), the spy outfit
+  (gameplay `pl0c`, Assignment Ada). Import whole character on `pl02` or
+  `pl0c` opens that model; Export Character ARC writes both. Separate Ways
+  (`pl16`) and The Mercenaries (`pl0b`) have no cutscene model.
+- **Ada's weapons**: the game swaps each weapon for Ada's version when she is
+  the player. Most draw her hands with the character's glove (body `.tpl`
+  slot 6); the ones made only for Separate Ways Ada (her shotgun,
+  `wep13/19/42/45/46`) carry no `.tpl` and draw body `.tpl` slot 0 with
+  `pl16`'s hand UVs - the belt on `pl0b`/`pl0c`. Export Character ARC of those
+  two (`sw_weapon_hands` in the catalog, `weapon_hands.py`) appends her glove,
+  transferred onto `pl16`'s hand UVs, puts it in slot 0 and moves the belt to
+  a new last slot; the weapon archives are left alone.
 
 ## Edit
 

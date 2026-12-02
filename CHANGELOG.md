@@ -33,7 +33,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
     outfit and to her gameplay model, weights renumbered through a bone map
     between the two skeletons (not re-transferred)
   - New textures on cutscene parts, appended to every scene pack
-  - An edit of Pop Star Ashley also goes to her second gameplay copy (pl15)
+  - An edit of Pop Star Ashley also goes to her second gameplay copy (pl15);
+    the normal outfit also goes to her castle copy (pl11) and to pl21 (whose
+    own face is kept); importing pl21 opens the normal cutscene model
+  - Ashley's face written alike to both of her head .tpl files, her hands
+    drawn with the body .tpl, and the hand pose only pl15 has filled from the
+    edited pl05 hand (found with a user's mod in game)
+  - Ada's cutscene models: the red dress (11 cutscenes, gameplay pl02) and
+    the spy outfit (13 cutscenes, gameplay pl0c), as for Ashley; a cutscene
+    may name a part otherwise (catalog `aliases`)
+  - Cutscene fingers no gameplay part weights stay out of the gameplay body
+    (they made a second, open hand on Assignment Ada)
+  - Export Character ARC of Mercenaries / Assignment Ada (pl0b/pl0c) puts her
+    glove where the weapons made only for Separate Ways Ada (her shotgun)
+    look for their hands' texture - body .tpl slot 0, until now the belt
+  - The slot-overflow refusal says how to get out of it (export every part
+    again)
   - Parts over 65535 corners spill into the other parts of their group
   - Crash checks before a mod is written (no bones, changed skeleton, texture
     slots or entries that do not exist) and a warning, with the measured
