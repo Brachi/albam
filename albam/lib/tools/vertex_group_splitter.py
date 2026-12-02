@@ -1,6 +1,7 @@
 """Connected mesh splitting for MTFW's 32-bone mesh palette."""
 
 from collections import Counter, defaultdict
+from heapq import heapify, heappop
 
 import bmesh
 import bpy
@@ -50,27 +51,50 @@ def _face_adjacency(mesh):
     return adjacency
 
 
-def _face_parts(mesh, face_groups, face_weights, vertex_groups, adjacency, max_groups):
+def _face_parts(
+    mesh, face_vertices, face_groups, face_weights, vertex_groups, adjacency, max_groups
+):
     """Grow connected face regions from the most widely used remaining bone."""
     remaining = set(range(len(mesh.polygons)))
     remaining_vertex_faces = Counter(
         vertex_index
-        for polygon in mesh.polygons
-        for vertex_index in set(polygon.vertices)
+        for vertices in face_vertices
+        for vertex_index in vertices
     )
+    remaining_group_coverage = Counter()
+    for vertex_index in remaining_vertex_faces:
+        remaining_group_coverage.update(vertex_groups[vertex_index])
+
+    seed_faces_by_group = defaultdict(list)
+    for face_index, groups in enumerate(face_groups):
+        for group in groups:
+            seed_faces_by_group[group].append((
+                -face_weights[face_index].get(group, 0.0),
+                -len(groups),
+                face_index,
+            ))
+    for candidates in seed_faces_by_group.values():
+        heapify(candidates)
+
     parts = []
+    fallback_palette = None
+    fallback_faces = []
+    face_total_weights = [sum(weights.values()) for weights in face_weights]
 
     def remove_face(face_index):
         remaining.remove(face_index)
-        for vertex_index in set(mesh.polygons[face_index].vertices):
+        for vertex_index in face_vertices[face_index]:
             remaining_vertex_faces[vertex_index] -= 1
+            if not remaining_vertex_faces[vertex_index]:
+                for group in vertex_groups[vertex_index]:
+                    remaining_group_coverage[group] -= 1
+                    if not remaining_group_coverage[group]:
+                        del remaining_group_coverage[group]
 
     while remaining:
-        group_coverage = Counter()
-        for vertex_index, face_count in remaining_vertex_faces.items():
-            if face_count:
-                group_coverage.update(vertex_groups[vertex_index])
-
+        # Keep the original per-part coverage values stable while growing its
+        # frontier; only the next part should see the updated vertex counts.
+        group_coverage = remaining_group_coverage.copy()
         if not group_coverage:
             # Unweighted faces have no palette cost; keep them with an existing
             # part rather than creating a separate unweighted object.
@@ -81,14 +105,10 @@ def _face_parts(mesh, face_groups, face_weights, vertex_groups, adjacency, max_g
             seed_face = min(remaining)
         else:
             seed_group = max(group_coverage, key=lambda group: (group_coverage[group], -group))
-            seed_face = max(
-                (face_index for face_index in remaining if seed_group in face_groups[face_index]),
-                key=lambda face_index: (
-                    face_weights[face_index].get(seed_group, 0.0),
-                    len(face_groups[face_index]),
-                    -face_index,
-                ),
-            )
+            seed_candidates = seed_faces_by_group[seed_group]
+            while seed_candidates and seed_candidates[0][2] not in remaining:
+                heappop(seed_candidates)
+            seed_face = seed_candidates[0][2]
 
         part = {seed_face}
         palette = set(face_groups[seed_face])
@@ -99,8 +119,7 @@ def _face_parts(mesh, face_groups, face_weights, vertex_groups, adjacency, max_g
             fitting_frontier = [
                 face_index
                 for face_index in frontier
-                if face_index in remaining
-                and len(palette | face_groups[face_index]) <= max_groups
+                if face_index in remaining and len(palette | face_groups[face_index]) <= max_groups
             ]
             if fitting_frontier:
                 def score(face_index):
@@ -109,7 +128,7 @@ def _face_parts(mesh, face_groups, face_weights, vertex_groups, adjacency, max_g
                         weight for group, weight in face_weights[face_index].items()
                         if group in palette
                     )
-                    total_weight = sum(face_weights[face_index].values())
+                    total_weight = face_total_weights[face_index]
                     affinity = existing_weight / total_weight if total_weight else 0.0
                     added_groups = groups - palette
                     added_coverage = sum(group_coverage[group] for group in added_groups)
@@ -124,19 +143,20 @@ def _face_parts(mesh, face_groups, face_weights, vertex_groups, adjacency, max_g
             else:
                 # Keep detached geometry together when it already uses only
                 # bones in this palette. This avoids one object per island.
-                compatible = [
-                    face_index for face_index in remaining
-                    if face_groups[face_index] <= palette
-                ]
-                if not compatible:
+                palette_key = frozenset(palette)
+                if palette_key != fallback_palette:
+                    fallback_palette = palette_key
+                    fallback_faces = [
+                        (-face_total_weights[face_index], face_index)
+                        for face_index in remaining
+                        if face_groups[face_index] <= palette
+                    ]
+                    heapify(fallback_faces)
+                while fallback_faces and fallback_faces[0][1] not in remaining:
+                    heappop(fallback_faces)
+                if not fallback_faces:
                     break
-                next_face = max(
-                    compatible,
-                    key=lambda face_index: (
-                        sum(face_weights[face_index].values()),
-                        -face_index,
-                    ),
-                )
+                _, next_face = heappop(fallback_faces)
 
             part.add(next_face)
             palette.update(face_groups[next_face])
@@ -152,35 +172,40 @@ def _face_parts(mesh, face_groups, face_weights, vertex_groups, adjacency, max_g
 
 def _merge_small_parts(parts, face_groups, adjacency, max_groups):
     """Merge tiny regions into adjacent palettes when their groups still fit."""
+    active_parts = set(range(len(parts)))
+    part_groups = [
+        set().union(*(face_groups[face_index] for face_index in part))
+        for part in parts
+    ]
+    face_owner = {
+        face_index: part_index
+        for part_index, part in enumerate(parts)
+        for face_index in part
+    }
+    boundary_counts = [Counter() for _ in parts]
+    for face_index, neighbors in enumerate(adjacency):
+        part_index = face_owner.get(face_index)
+        for neighbor in neighbors:
+            neighbor_part = face_owner.get(neighbor)
+            if part_index is not None and neighbor_part is not None and part_index != neighbor_part:
+                boundary_counts[part_index][neighbor_part] += 1
+
     while True:
-        part_groups = [
-            set().union(*(face_groups[face_index] for face_index in part))
-            for part in parts
-        ]
         small_indices = sorted(
-            (index for index, part in enumerate(parts) if len(part) < MIN_FACES_PER_PART),
+            (
+                index for index in active_parts
+                if len(parts[index]) < MIN_FACES_PER_PART
+            ),
             key=lambda index: (len(parts[index]), min(parts[index])),
         )
         merged = False
-
-        face_owner = {
-            face_index: part_index
-            for part_index, part in enumerate(parts)
-            for face_index in part
-        }
-        boundary_counts = [Counter() for _ in parts]
-        for face_index, neighbors in enumerate(adjacency):
-            part_index = face_owner.get(face_index)
-            for neighbor in neighbors:
-                neighbor_part = face_owner.get(neighbor)
-                if part_index is not None and neighbor_part is not None and part_index != neighbor_part:
-                    boundary_counts[part_index][neighbor_part] += 1
 
         for small_index in small_indices:
             merge_targets = [
                 other_index
                 for other_index in boundary_counts[small_index]
-                if len(part_groups[small_index] | part_groups[other_index]) <= max_groups
+                if other_index in active_parts and
+                len(part_groups[small_index] | part_groups[other_index]) <= max_groups
             ]
             if not merge_targets:
                 continue
@@ -194,11 +219,21 @@ def _merge_small_parts(parts, face_groups, adjacency, max_groups):
                 ),
             )
             parts[target_index].update(parts[small_index])
-            del parts[small_index]
+            part_groups[target_index].update(part_groups[small_index])
+            for neighbor_index, boundary_count in tuple(boundary_counts[small_index].items()):
+                if neighbor_index == target_index:
+                    continue
+                boundary_counts[neighbor_index].pop(small_index, None)
+                boundary_counts[neighbor_index][target_index] += boundary_count
+                boundary_counts[target_index][neighbor_index] += boundary_count
+            boundary_counts[target_index].pop(small_index, None)
+            boundary_counts[small_index].clear()
+            active_parts.remove(small_index)
             merged = True
             break
 
         if not merged:
+            parts[:] = [part for index, part in enumerate(parts) if index in active_parts]
             return
 
 
@@ -216,15 +251,18 @@ def plan_vertex_group_split(blender_object, max_groups=MAX_BONE_PALETTE_SIZE):
     mesh = blender_object.data
     exportable_groups = _exportable_group_indices(blender_object)
     vertex_groups = []
+    vertex_weights = []
     active_groups = set()
 
     for vertex in mesh.vertices:
-        groups = {
-            membership.group
+        weights = {
+            membership.group: membership.weight
             for membership in vertex.groups
             if membership.group in exportable_groups and membership.weight > WEIGHT_EPSILON
         }
+        groups = set(weights)
         vertex_groups.append(groups)
+        vertex_weights.append(weights)
         active_groups.update(groups)
 
     # A mesh already under the game limit needs no palette split. In
@@ -236,18 +274,16 @@ def plan_vertex_group_split(blender_object, max_groups=MAX_BONE_PALETTE_SIZE):
         raise ValueError("the mesh has weighted vertices but no faces to split")
 
     face_vertex_indices = set()
+    face_vertices = [tuple(polygon.vertices) for polygon in mesh.polygons]
     face_groups = []
     face_weights = []
-    for polygon in mesh.polygons:
-        vertices = set(polygon.vertices)
+    for polygon, vertices in zip(mesh.polygons, face_vertices):
         face_vertex_indices.update(vertices)
         groups = set()
         weights = Counter()
         for vertex_index in vertices:
             groups.update(vertex_groups[vertex_index])
-            for membership in mesh.vertices[vertex_index].groups:
-                if membership.group in exportable_groups and membership.weight > WEIGHT_EPSILON:
-                    weights[membership.group] += membership.weight
+            weights.update(vertex_weights[vertex_index])
 
         if len(groups) > max_groups:
             raise ValueError(
@@ -265,6 +301,7 @@ def plan_vertex_group_split(blender_object, max_groups=MAX_BONE_PALETTE_SIZE):
     adjacency = _face_adjacency(mesh)
     parts = _face_parts(
         mesh,
+        face_vertices,
         face_groups,
         face_weights,
         vertex_groups,
@@ -340,6 +377,19 @@ def _duplicate_mesh_object(context, source, suffix):
     return duplicate
 
 
+def _remove_zero_weight_vertex_groups(blender_object):
+    unused_group_indices = {group.index for group in blender_object.vertex_groups}
+    for vertex in blender_object.data.vertices:
+        unused_group_indices.difference_update(
+            membership.group
+            for membership in vertex.groups
+            if membership.weight > 0.0
+        )
+
+    for group_index in sorted(unused_group_indices, reverse=True):
+        blender_object.vertex_groups.remove(blender_object.vertex_groups[group_index])
+
+
 def split_mesh_object(context, source, face_parts):
     """Separate planned face parts while retaining Blender's mesh attributes."""
     original_mesh = source.data
@@ -372,11 +422,15 @@ def split_mesh_object(context, source, face_parts):
             _remove_object_and_mesh(remainder)
             created_objects.remove(remainder)
 
-        if backup_mesh.users == 0:
-            bpy.data.meshes.remove(backup_mesh)
-        return [source, *[
+        split_objects = [source, *[
             obj for obj in created_objects if obj.type == 'MESH'
         ]]
+        for blender_object in split_objects:
+            _remove_zero_weight_vertex_groups(blender_object)
+
+        if backup_mesh.users == 0:
+            bpy.data.meshes.remove(backup_mesh)
+        return split_objects
     except Exception:
         # Keep a failed split from leaving a half-built collection behind.
         if context.mode != 'OBJECT':

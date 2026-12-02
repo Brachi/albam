@@ -942,8 +942,8 @@ class ALBAM_OT_SplitMeshByBonePalette(bpy.types.Operator):
                     1 for face_part in face_parts if len(face_part) < MIN_FACES_PER_PART
                 )
                 summaries.append(
-                    f"{mesh_object.name}: {len(split_objects)} parts"
-                    + (f" ({small_parts} small part(s) could not be merged)" if small_parts else "")
+                    f"{mesh_object.name}: {len(split_objects)} parts" +
+                    (f" ({small_parts} small part(s) could not be merged)" if small_parts else "")
                 )
         except Exception as err:
             split_error = err
