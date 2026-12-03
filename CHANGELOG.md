@@ -98,6 +98,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Fixed
 
+- RE4 UHD simple view: writing an edited group object (Head / Body / Hands)
+  back into its parts cleared the weights of the new mesh, so the edited parts
+  exported on bone 0 and stood in the T-pose in game; the same pattern also
+  wiped the weights of pieces spilled into a hidden part and of a part hidden
+  for "Export only visible meshes"
+- RE4 UHD cutscene to gameplay: the hands of a cutscene body (Ashley's) were
+  kept in the gameplay body, on top of the animated hand parts; the hand bones
+  are now told from the skeleton
+- RE4 UHD grouping: hand poses are told from the skeleton - Ashley's left hand
+  poses were filed under the head, Ada's hand poses (pl0b/pl0c/pl02) under the
+  accessories
 - RE4 UHD export: a part's header and bone table were read from its first mesh in
   name order, so a new mesh named ahead of the imported one wrote the part with no
   bones, and a mesh copied from another part changed its skeleton (both crashed the
