@@ -776,10 +776,13 @@ def _add_piece_to_part(piece, target, replaces=False):
         # becomes the part's whole mesh.
         old = receiver.data
         copy_part_properties_data(old, piece.data)
+        # The piece's mesh carries its own vertex group names and weights;
+        # clearing the groups after the swap would wipe them.
         receiver.data = piece.data
-        receiver.vertex_groups.clear()
+        present = {g.name for g in receiver.vertex_groups}
         for g in piece.vertex_groups:
-            receiver.vertex_groups.new(name=g.name)
+            if g.name not in present:
+                receiver.vertex_groups.new(name=g.name)
         receiver.hide_set(False)
         if HIDDEN_PROPERTY in target:
             del target[HIDDEN_PROPERTY]
@@ -833,8 +836,10 @@ def sync_group(gobj, as_empty=False):
         copy_part_properties_data(old, new_me)
         if old.shape_keys:
             print(f"[re4uhd] {part.name}: edited in {gobj.name}, its shape keys are not kept")
-        target.data = new_me
+        # Clear the groups while the old mesh is still there: clearing an
+        # object's vertex groups also clears the weights of the mesh it holds.
         target.vertex_groups.clear()
+        target.data = new_me
         for name in names:
             target.vertex_groups.new(name=name)
         for extra in meshes[1:]:

@@ -136,9 +136,11 @@ def test_temporary_hiding_leaves_the_scene_as_it_was(character):
     asset = loose[0]
     mesh = assembly.asset_meshes(asset)[0]
     data, groups = mesh.data, [g.name for g in mesh.vertex_groups]
+    weighted = sum(1 for v in data.vertices if v.groups)
     with replace.temporarily_hidden(asset):
         vfiles = blender_registry.export_registry[("re4uhd", "bin")](asset)
     assert mesh.data == data and [g.name for g in mesh.vertex_groups] == groups
+    assert weighted and sum(1 for v in data.vertices if v.groups) == weighted, "the part's weights survive"
     from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
     parsed = Re4UhdBin.from_bytes(vfiles[0].data_bytes)
     parsed._read()
@@ -274,3 +276,39 @@ def test_a_mesh_carrying_another_part_s_record_does_not_change_the_skeleton(char
     b._read()
     have = Counter((bn.bone_id, bn.parent) for bn in b.bones)
     assert all(have[k] >= n for k, n in want.items()), "the part's own skeleton was kept"
+
+
+def test_an_edited_group_object_keeps_its_weights_in_the_parts(character):
+    """Writing a group object back into its parts put the new mesh in the
+    part and then cleared the part's vertex groups - which clears the
+    weights of the mesh it holds, the new one: an edited body exported
+    whole on bone 0 and stood in the T-pose in game (02/12/2026)."""
+    col, gobjs = character
+    gobj = max(gobjs, key=lambda g: len(g.data.vertices))
+    weighted = sum(1 for v in gobj.data.vertices if any(g.weight > 0 for g in v.groups))
+    assert weighted == len(gobj.data.vertices)
+    for v in gobj.data.vertices:
+        v.co.z += 0.001
+    changed = assembly.sync_group(gobj)
+    assert changed
+    for part in changed:
+        for m in assembly.asset_meshes(part):
+            assert all(any(g.weight > 0 for g in v.groups) for v in m.data.vertices), part.name
+
+
+def test_a_piece_moved_into_a_hidden_part_keeps_its_weights(character):
+    """A spill into a part hidden in game makes the piece that part's whole
+    mesh (_add_piece_to_part, replaces=True): the swap kept the names but
+    cleared the weights the piece's mesh carries."""
+    col, _gobjs = character
+    part = next(a for a in assembly.assembly_assets(col) if assembly.asset_meshes(a))
+    replace.hide_part(part)
+    mesh = bpy.data.meshes.new("albam-test-piece")
+    mesh.from_pydata([(0, 0, 1.5), (0.1, 0, 1.5), (0, 0.1, 1.6)], [], [(0, 1, 2)])
+    piece = bpy.data.objects.new("albam-test-piece", mesh)
+    bpy.context.scene.collection.objects.link(piece)
+    piece.vertex_groups.new(name="2").add([0, 1, 2], 1.0, "REPLACE")
+    assembly._add_piece_to_part(piece, part, replaces=True)
+    receiver = assembly.asset_meshes(part)[0]
+    assert all(v.groups for v in receiver.data.vertices)
+    assert [g.name for g in receiver.vertex_groups] == ["2"]

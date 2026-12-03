@@ -313,10 +313,13 @@ def temporarily_hidden(asset):
     finally:
         for obj, data, names in saved:
             tri = obj.data
+            # The mesh carries its own vertex group names and weights back;
+            # clearing the groups once it is held again would wipe them.
             obj.data = data
-            obj.vertex_groups.clear()
+            present = {g.name for g in obj.vertex_groups}
             for name in names:
-                obj.vertex_groups.new(name=name)
+                if name not in present:
+                    obj.vertex_groups.new(name=name)
             bpy.data.meshes.remove(tri)
 
 
