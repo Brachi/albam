@@ -43,7 +43,50 @@ FACE_BONES = range(26, 86)
 
 
 # --------------------------------------------------------------- pure logic
-def classify_part(bone_ids, full_skeleton_size, weighted_bones=None):
+FINGER_CHAINS = 3
+
+
+def hand_bones_of(parents):
+    """The bones holding fingers in a skeleton ({bone: parent}): at least
+    FINGER_CHAINS children that each start a chain of exactly three bones.
+    The head bone has more children (the face) but they hang loose; the
+    trunk's (arms, neck) run longer."""
+    children = {}
+    for bone, parent in parents.items():
+        children.setdefault(parent, []).append(bone)
+
+    def depth(bone):
+        kids = children.get(bone, [])
+        return 1 + (max(depth(k) for k in kids) if kids else 0)
+
+    return {b for b, kids in children.items()
+            if sum(1 for k in kids if depth(k) == 3) >= FINGER_CHAINS}
+
+
+def _held_by_one_hand(bone_ids, weighted_bones, hand_bones, parents):
+    """A hand pose: weighted to one hand bone (and its parent, the forearm)
+    only, its table naming no bone twice (Ada's knife names 9 twice) and
+    nothing of the other arm (Leon's knife names both)."""
+    weighted = set(weighted_bones)
+    held = weighted & hand_bones
+    if len(held) != 1 or len(bone_ids) != len(set(bone_ids)):
+        return False
+    hand = next(iter(held))
+    if not weighted <= {hand, parents.get(hand)}:
+        return False
+
+    def arm(bone):                      # the bones from a hand up to the trunk's fork
+        out = []
+        while bone in parents and bone not in out:
+            out.append(bone)
+            bone = parents[bone]
+        return out
+    own = set(arm(hand))
+    others = set().union(*(set(arm(h)) for h in hand_bones if h != hand)) - own
+    return not (set(bone_ids) & others)
+
+
+def classify_part(bone_ids, full_skeleton_size, weighted_bones=None, hand_bones=None, parents=None):
     """Which group a part belongs to, from the bone ids its table names and,
     when known, the bones its vertices are weighted to.
 
@@ -58,6 +101,12 @@ def classify_part(bone_ids, full_skeleton_size, weighted_bones=None):
         if weighted_bones is not None and len(set(weighted_bones)) <= 1:
             return "accessories"
         return "body"
+    # Hand poses told by the skeleton: the table alone filed Ashley's left
+    # hands (a finger bone in their table) under the head and Ada's hand
+    # poses (one arm's chain in the table) under the accessories.
+    if hand_bones and parents and weighted_bones and \
+            _held_by_one_hand(list(bone_ids), weighted_bones, hand_bones, parents):
+        return "hands"
     if any(b in FACE_BONES for b in ids) and n <= 60:
         return "head"
     if n == 2 and 0 not in ids:
@@ -80,6 +129,17 @@ def bin_bone_ids(bin_bytes):
     return [bone.bone_id for bone in parsed.bones]
 
 
+def bin_bone_parents(bin_bytes):
+    """{bone id: parent id} of a .bin's bone table (the first of a repeated id)."""
+    from .structs.re4_uhd_bin import Re4UhdBin
+    parsed = Re4UhdBin.from_bytes(bin_bytes)
+    parsed._read()
+    out = {}
+    for bone in parsed.bones:
+        out.setdefault(bone.bone_id, bone.parent)
+    return out
+
+
 def is_mesh_bin(data):
     return len(data) >= 0x60 and struct.unpack_from("<I", data, 0x20)[0] & 0x80000000
 
@@ -95,11 +155,17 @@ def plan_parts(entries):
     """
     full = max((len(set(e[1])) for e in entries), default=0)
     ordered = sorted(entries, key=lambda e: (-len(set(e[1])), getattr(e[0], "display_name", "")))
+    # the skeleton every part's table is a piece of (4th element: {bone: parent})
+    parents = {}
+    for entry in ordered:
+        for bone, parent in (entry[3] if len(entry) > 3 else {}).items():
+            parents.setdefault(bone, parent)
+    hands = hand_bones_of(parents) if parents else set()
     seen_hand_sets = set()
     plan = []
     for entry in ordered:
         vfile, ids = entry[0], entry[1]
-        group = classify_part(ids, full, entry[2] if len(entry) > 2 else None)
+        group = classify_part(ids, full, entry[2] if len(entry) > 2 else None, hands, parents)
         alternate = False
         if group == "hands":
             key = tuple(sorted(set(ids)))
@@ -228,7 +294,7 @@ def import_character(context, root, char_id=None):
             continue
         data = vf.get_bytes()
         if is_mesh_bin(data):
-            entries.append((vf, bin_bone_ids(data), bin_weighted_bones(data)))
+            entries.append((vf, bin_bone_ids(data), bin_weighted_bones(data), bin_bone_parents(data)))
     if not entries:
         raise ValueError(f"{root.display_name} holds no mesh .bin of a known character to import")
 

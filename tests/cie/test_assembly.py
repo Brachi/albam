@@ -554,3 +554,60 @@ def test_a_part_rigid_on_one_bone_is_an_accessory_not_a_body_piece():
     assert assembly.classify_part(full, 100, weighted_bones=[1, 2, 3]) == "body"
     assert assembly.classify_part(full, 100) == "body"                    # weights unknown
     assert assembly.classify_part([9, 10], 100, weighted_bones=[10]) == "hands"   # a hand pose stays a hand
+
+
+# A Leon-family skeleton: trunk 0-1-2, left arm 5..10, right arm 11..16, head
+# 3-4 with loose facial bones, three-bone fingers on the hands.
+SKELETON = {0: 255, 1: 0, 2: 1, 3: 2, 4: 3, 5: 2, 6: 5, 7: 6, 8: 7, 9: 8, 10: 9,
+            11: 2, 12: 11, 13: 12, 14: 13, 15: 14, 16: 15,
+            27: 4, 28: 4, 32: 4, 33: 4, 64: 4, 65: 4, 66: 4, 67: 4, 72: 4, 73: 72}
+for _first, _hand in ((34, 10), (37, 10), (40, 10), (43, 10), (49, 16), (52, 16), (55, 16), (58, 16)):
+    SKELETON.update({_first: _hand, _first + 1: _first, _first + 2: _first + 1})
+
+
+def test_the_hand_bones_are_the_ones_holding_fingers():
+    assert assembly.hand_bones_of(SKELETON) == {10, 16}
+
+
+@pytest.mark.parametrize("table, weighted", [
+    ([9, 10, 31], [9, 10]),                       # Ashley's left hand poses (a finger in the table)
+    ([0, 1, 2, 5, 6, 7, 8, 9, 10], [10]),         # Ada pl0b/pl0c/pl02 left hand poses
+    ([0, 1, 2, 11, 12, 13, 14, 15, 16], [16]),    # ... and right ones
+    ([15, 16], [15, 16]),
+])
+def test_a_part_held_by_one_hand_is_a_hand(table, weighted):
+    hands = assembly.hand_bones_of(SKELETON)
+    assert assembly.classify_part(table, 100, weighted, hands, SKELETON) == "hands"
+
+
+@pytest.mark.parametrize("table, weighted", [
+    ([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 10], [10]),   # Ada's knife (bone 9 named twice)
+    ([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], [10]),  # Leon's knife (both arms in the table)
+    ([0, 1, 2, 3, 4], [3, 4]),                       # a piece on the head bone, not a hand
+])
+def test_a_knife_or_a_head_piece_is_not_a_hand(table, weighted):
+    hands = assembly.hand_bones_of(SKELETON)
+    assert assembly.classify_part(table, 100, weighted, hands, SKELETON) != "hands"
+
+
+@pytest.mark.parametrize("model, hands, not_hands", [
+    ("Em/pl01.udas", {13, 14, 16, 17, 163}, set()),            # Ashley: left poses were "head"
+    ("Em/pl0b.udas", {13, 14, 15, 16, 17, 18, 19, 21, 147}, {10}),  # Mercenaries Ada: knife 010
+    ("Em/pl02.udas", {14, 15}, set()),                          # Ada's dress
+    ("Em/pl00.udas", {14, 16}, {9}),                            # Leon: knife 009
+])
+def test_real_hand_poses_are_hands_and_knives_are_not(pytestconfig, model, hands, not_hands):
+    dirs = dict(e.split("::", 1) for e in (pytestconfig.getoption("game_dir") or []))
+    if "re4uhd" not in dirs:
+        skip_missing("No --game-dir supplied for re4uhd")
+    game = chararc.GameFiles(os.path.join(dirs["re4uhd"], "BIO4"))
+    if not game.exists(model):
+        skip_missing(f"{model} is not in this install")
+    entries = []
+    for i, (e, b) in enumerate(chararc.udas_entries(game.payload(model))):
+        if e == "BIN" and assembly.is_mesh_bin(b):
+            entries.append((SimpleNamespace(display_name=f"{i:03d}"), assembly.bin_bone_ids(b),
+                            assembly.bin_weighted_bones(b), assembly.bin_bone_parents(b)))
+    groups = {int(v.display_name): g for v, g, _ids, _alt in assembly.plan_parts(entries)}
+    assert {i for i in hands if groups[i] != "hands"} == set()
+    assert {i for i in not_hands if groups[i] == "hands"} == set()
