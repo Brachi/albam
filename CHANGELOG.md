@@ -115,6 +115,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
   cutscene part (Ashley wearing Leon's jacket) drew garbage in every scene;
   textures taken from another character's pack are now copied into each
   scene's own pack
+- RE4 UHD export speed: every game `.lfs` read was decompressed again on each
+  export, by Blender and then by the Fluffy builder (over 20 minutes for
+  Ashley's cutscene model); payloads are now kept on disk between exports
+  (refreshed when a file changes) and decompressed in parallel the first
+  time: about 3 minutes the first time, 20 s after, plus 15 s for the mod
+- RE4 UHD export: a scene `.tpl` was read from what Blender had mounted, so a
+  mod uninstalled after opening the scene was taken for the original
 - RE4 UHD export: a part's header and bone table were read from its first mesh in
   name order, so a new mesh named ahead of the imported one wrote the part with no
   bones, and a mesh copied from another part changed its skeleton (both crashed the
