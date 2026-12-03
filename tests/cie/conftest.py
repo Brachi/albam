@@ -111,3 +111,16 @@ def _clean_scene():
     remove_new_vfs_roots(before_roots)
     bpy.context.scene.albam.exported.file_list.clear()
     close_new_fs_roots(before)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _own_lfs_cache(tmp_path_factory):
+    """Tests decompress into a cache of their own, not the user's
+    (see lfs_cache): shared across the session, gone with it."""
+    previous = os.environ.get("ALBAM_LFS_CACHE")
+    os.environ["ALBAM_LFS_CACHE"] = str(tmp_path_factory.mktemp("lfs_cache"))
+    yield
+    if previous is None:
+        os.environ.pop("ALBAM_LFS_CACHE", None)
+    else:
+        os.environ["ALBAM_LFS_CACHE"] = previous

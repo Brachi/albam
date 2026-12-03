@@ -79,8 +79,8 @@ def _parse_lfs(path):
 
 def _read_payload(archive_path):
     """The decompressed payload of an .lfs, and what it holds."""
-    lfs = _parse_lfs(archive_path)
-    payload = bytes(xcompress_decompress_re4hd(lfs.chunks))
+    from . import lfs_cache
+    payload = lfs_cache.payload(archive_path)
     _stem, extension = split_archive_name(os.path.basename(archive_path))
     return payload, extension
 

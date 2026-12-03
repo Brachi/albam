@@ -73,6 +73,10 @@ if __name__ == "__main__":
     _bootstrap()
     if sys.argv[1] == "fmm":
         cmd_fmm(*sys.argv[2:7])
+    elif sys.argv[1] == "lfs-cache":
+        from albam.engines.cie import lfs_cache
+        for path in sys.argv[2:]:
+            lfs_cache.payload(path)
     elif sys.argv[1] == "info":
         cmd_info(sys.argv[2])
     else:

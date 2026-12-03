@@ -1272,6 +1272,29 @@ def _original_entry(kind, rel, payload, index, cache):
     return cache[rel].get(index)
 
 
+def warm_files(game, rels):
+    """Decompress the game's .lfs behind `rels` in parallel, ahead of
+    reading them one by one (see lfs_cache)."""
+    from . import lfs_cache
+    lfs_cache.warm([path for path in (game.locate(rel) for rel in rels) if path])
+
+
+def _scene_packs(game, cutscenes, source_rel):
+    """Every texture pack copy the scenes' .tpl files draw from."""
+    from .tpl_io import read_tpl
+    packs = set()
+    for rel in [c["file"] for c in cutscenes] or [source_rel]:
+        _t, ents = evd_entries(game.payload(rel))
+        payload = game.payload(rel)
+        for _i, name, off, span, _z in ents:
+            if name.lower().endswith(".tpl"):
+                try:
+                    packs.update(s.pack_id for s in read_tpl(payload[off:off + span])[1])
+                except (struct.error, NotImplementedError):
+                    continue
+    return [r for p in sorted(packs) for r in game.pack_files(p)]
+
+
 def build_cutscene_from_exports(meta, target, source_rel, exported, game, contexts=()):
     """A CharacterArc applying an edit of a character's cutscene parts to
     every cutscene that carries them.
@@ -1296,6 +1319,10 @@ def build_cutscene_from_exports(meta, target, source_rel, exported, game, contex
     texture_index = target.get("texture_index", {})
     cutscenes = target.get("cutscenes", [])
     new_textures = {}
+    if any(n.lower().endswith(".tpl") for n, _d in exported):
+        # an edited .tpl is rewritten in every scene, from its own pack
+        warm_files(game, [c["file"] for c in cutscenes])
+        warm_files(game, _scene_packs(game, cutscenes, source_rel))
 
     for name, data in exported:
         norm = name.replace("\\", "/").lstrip("/")
