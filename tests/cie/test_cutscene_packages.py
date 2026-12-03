@@ -219,6 +219,35 @@ def test_reusing_an_existing_image_points_to_it_in_each_scene(tex_game, tex_targ
     assert "ImagePackHD/0d101000.pack.yz2" not in out
 
 
+def test_a_tpl_exported_under_its_bare_name_is_still_rewritten(tex_game, tex_target):
+    """A whole-character export names the scene .tpl "ev0100.tpl", not
+    "event/model/ev0100/ev0100.tpl": Ashley's jacket drew from slots the
+    scene's .tpl never got (textures from past its end)."""
+    out = _bake_tex(tex_game, tex_target, [("ev0001.tpl", _tpl((0x0D100200, 0), (0x0D100200, 2))),
+                                           ("0d100200_002.dds", NEW_TEX)])
+    assert _slots(out["Evd/r100s20.evd"], FACE_TPL) == [(0x0D100200, 0), (0x0D100200, 2)]
+    assert _slots(out["Evd/r101s00.evd"], FACE_TPL_VARIANT) == [(0x0D101000, 2), (0x0D101000, 3)]
+
+
+LEON_TEX = FAKE_DDS + b"\x55"
+
+
+def test_a_slot_on_another_character_s_pack_is_copied_into_every_scene_pack(tex_game, tex_target):
+    """Leon's jacket put on Ashley: its slots name Leon's pack (01000000),
+    which no scene of hers loads."""
+    for folder in ("ImagePackHD", "ImagePack"):
+        with open(os.path.join(tex_game.bio4, folder, "01000000.pack.yz2"), "wb") as f:
+            f.write(_build_pack(0x01000000, [(FAKE_TGA, 0), (LEON_TEX, 1)]))
+    game = chararc.GameFiles(tex_game.bio4)
+    out = _bake_tex(game, tex_target, [(FACE_TPL, _tpl((0x0D100200, 0), (0x01000000, 1)))])
+    assert _slots(out["Evd/r100s20.evd"], FACE_TPL) == [(0x0D100200, 0), (0x0D100200, 2)]
+    assert _slots(out["Evd/r101s00.evd"], FACE_TPL_VARIANT) == [(0x0D101000, 2), (0x0D101000, 3)]
+    for folder in ("ImagePackHD", "ImagePack"):
+        assert [d for _n, d in _entries(out[f"{folder}/0d100200.pack.yz2"])][-1] == LEON_TEX
+        assert [d for _n, d in _entries(out[f"{folder}/0d101000.pack.yz2"])][-1] == LEON_TEX
+        assert f"{folder}/01000000.pack.yz2" not in out
+
+
 RENAMED = "event/model/ev0c00/pl0c0a.bin"
 RENAMED_TPL = "event/model/ev0c00/pl0c0a.tpl"
 

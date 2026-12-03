@@ -1342,10 +1342,21 @@ def build_cutscene_from_exports(meta, target, source_rel, exported, game, contex
                 arc.bind(make_target("pack", rel, place_index), "replace", data, contexts=contexts,
                          original_sha1=digest if rel.startswith("ImagePackHD") else "",
                          label=os.path.basename(norm))
-    tpls = [(n.replace("\\", "/").lstrip("/"), d) for n, d in exported
+    tpls = [(_entry_path(n.replace("\\", "/").lstrip("/"), src_by_name), d) for n, d in exported
             if n.lower().endswith(".tpl")]
     _cutscene_tpl_bindings(arc, tpls, src_by_name, source_rel, cutscenes, new_textures, game, contexts)
     return arc
+
+
+def _entry_path(name, entries):
+    """`name` as the source cutscene's entry path: a whole-character export
+    names a scene .tpl by itself ("ev0100.tpl"), the .evd by its folder
+    ("event/model/ev0100/ev0100.tpl"). Unchanged unless exactly one entry
+    has that file name."""
+    if name in entries or "/" in name:
+        return name
+    found = [n for n in entries if n.rsplit("/", 1)[-1].lower() == name.lower()]
+    return found[0] if len(found) == 1 else name
 
 
 def _scene_name(cutscene, name):
@@ -1391,6 +1402,8 @@ def _cutscene_tpl_bindings(arc, tpls, src_by_name, source_rel, cutscenes, new_te
         if (pack_id, index) in new_textures:
             return new_textures[(pack_id, index)]
         rels = game.pack_files(pack_id)
+        if not rels:
+            return None
         return _original_entry("pack", rels[0], game.payload(rels[0]), index, {})
 
     def place(scene_pack, data):
@@ -1439,7 +1452,12 @@ def _cutscene_tpl_bindings(arc, tpls, src_by_name, source_rel, cutscenes, new_te
                                            f"{src_pack:08x}, which neither the pack nor the export has")
                         out.append(TplSlot(slot.info, scene_pack, place(scene_pack, tex)))
                     else:
-                        out.append(slot)
+                        # another character's pack (Leon's jacket on Ashley):
+                        # no scene of hers loads it, so the image goes into
+                        # the scene's own pack like a new one
+                        tex = texture_bytes(slot.pack_id, slot.texture_id)
+                        out.append(slot if tex is None else
+                                   TplSlot(slot.info, scene_pack, place(scene_pack, tex)))
                 arc.bind(make_target("evd", scene, name), "replace", build_tpl(magic, out),
                          contexts=contexts, original_sha1=sha1_hex(payload[off:off + span]), label=name)
 
