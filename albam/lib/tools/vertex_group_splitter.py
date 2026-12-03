@@ -1,7 +1,7 @@
 """Connected mesh splitting for MTFW's 32-bone mesh palette."""
 
 from collections import Counter, defaultdict
-from heapq import heapify, heappop
+from heapq import heapify, heappop, heappush
 
 import bmesh
 import bpy
@@ -114,32 +114,33 @@ def _face_parts(
         palette = set(face_groups[seed_face])
         remove_face(seed_face)
         frontier = set(adjacency[seed_face]) & remaining
+        frontier_candidates = []
+
+        def candidate_entry(face_index):
+            groups = face_groups[face_index]
+            existing_weight = sum(
+                weight for group, weight in face_weights[face_index].items()
+                if group in palette
+            )
+            total_weight = face_total_weights[face_index]
+            affinity = existing_weight / total_weight if total_weight else 0.0
+            added_groups = groups - palette
+            added_coverage = sum(group_coverage[group] for group in added_groups)
+            return (-affinity, len(added_groups), -added_coverage, face_index)
+
+        frontier_candidates = [
+            candidate_entry(face_index)
+            for face_index in frontier
+            if len(palette | face_groups[face_index]) <= max_groups
+        ]
+        heapify(frontier_candidates)
 
         while True:
-            fitting_frontier = [
-                face_index
-                for face_index in frontier
-                if face_index in remaining and len(palette | face_groups[face_index]) <= max_groups
-            ]
-            if fitting_frontier:
-                def score(face_index):
-                    groups = face_groups[face_index]
-                    existing_weight = sum(
-                        weight for group, weight in face_weights[face_index].items()
-                        if group in palette
-                    )
-                    total_weight = face_total_weights[face_index]
-                    affinity = existing_weight / total_weight if total_weight else 0.0
-                    added_groups = groups - palette
-                    added_coverage = sum(group_coverage[group] for group in added_groups)
-                    return (
-                        affinity,
-                        -len(added_groups),
-                        added_coverage,
-                        -face_index,
-                    )
+            while frontier_candidates and frontier_candidates[0][-1] not in remaining:
+                heappop(frontier_candidates)
 
-                next_face = max(fitting_frontier, key=score)
+            if frontier_candidates:
+                next_face = heappop(frontier_candidates)[-1]
             else:
                 # Keep detached geometry together when it already uses only
                 # bones in this palette. This avoids one object per island.
@@ -159,10 +160,24 @@ def _face_parts(
                 _, next_face = heappop(fallback_faces)
 
             part.add(next_face)
+            previous_palette_size = len(palette)
             palette.update(face_groups[next_face])
             remove_face(next_face)
             frontier.discard(next_face)
-            frontier.update(adjacency[next_face] & remaining)
+            if len(palette) != previous_palette_size:
+                frontier_candidates = [
+                    candidate_entry(face_index)
+                    for face_index in frontier
+                    if face_index in remaining
+                    and len(palette | face_groups[face_index]) <= max_groups
+                ]
+                heapify(frontier_candidates)
+
+            for neighbor_index in adjacency[next_face]:
+                if neighbor_index in remaining and neighbor_index not in frontier:
+                    frontier.add(neighbor_index)
+                    if len(palette | face_groups[neighbor_index]) <= max_groups:
+                        heappush(frontier_candidates, candidate_entry(neighbor_index))
 
         parts.append(part)
 
@@ -329,6 +344,22 @@ def _select_object(context, blender_object):
     context.view_layer.objects.active = blender_object
 
 
+def _unique_attribute_name(mesh, base_name):
+    name = base_name
+    suffix = 1
+    while mesh.attributes.get(name) is not None:
+        name = f"{base_name}_{suffix}"
+        suffix += 1
+    return name
+
+
+def _add_int_attribute(mesh, base_name, domain, values):
+    name = _unique_attribute_name(mesh, base_name)
+    attribute = mesh.attributes.new(name=name, type='INT', domain=domain)
+    attribute.data.foreach_set("value", values)
+    return name
+
+
 def _separate_selected_faces(context, blender_object, face_indices, created_objects):
     _select_object(context, blender_object)
     bpy.ops.object.mode_set(mode='EDIT')
@@ -390,6 +421,39 @@ def _remove_zero_weight_vertex_groups(blender_object):
         blender_object.vertex_groups.remove(blender_object.vertex_groups[group_index])
 
 
+def _capture_corner_normals(mesh):
+    mesh.update()
+    corner_normals = mesh.corner_normals
+    if len(corner_normals) != len(mesh.loops):
+        raise RuntimeError("Blender could not calculate the mesh corner normals")
+    return [tuple(normal.vector) for normal in corner_normals]
+
+
+def _tag_original_loops(mesh):
+    return _add_int_attribute(
+        mesh,
+        ".albam_split_original_loop",
+        'CORNER',
+        list(range(len(mesh.loops))),
+    )
+
+
+def _restore_corner_normals(mesh, original_normals, loop_index_attribute_name):
+    attribute = mesh.attributes.get(loop_index_attribute_name)
+    if attribute is None or len(attribute.data) != len(mesh.loops):
+        raise RuntimeError("Blender did not preserve the temporary loop mapping while splitting")
+
+    original_loop_indices = [item.value for item in attribute.data]
+    if any(index < 0 or index >= len(original_normals) for index in original_loop_indices):
+        raise RuntimeError("Blender produced an invalid loop mapping while splitting")
+
+    mesh.normals_split_custom_set([
+        original_normals[index] for index in original_loop_indices
+    ])
+    mesh.attributes.remove(attribute)
+    mesh.update()
+
+
 def split_mesh_object(context, source, face_parts):
     """Separate planned face parts while retaining Blender's mesh attributes."""
     original_mesh = source.data
@@ -404,6 +468,8 @@ def split_mesh_object(context, source, face_parts):
             source.data = original_mesh.copy()
             working_mesh = source.data
 
+        original_corner_normals = _capture_corner_normals(working_mesh)
+        loop_index_attribute_name = _tag_original_loops(working_mesh)
         total_faces = len(working_mesh.polygons)
         main_part = face_parts[0]
 
@@ -426,6 +492,11 @@ def split_mesh_object(context, source, face_parts):
             obj for obj in created_objects if obj.type == 'MESH'
         ]]
         for blender_object in split_objects:
+            _restore_corner_normals(
+                blender_object.data,
+                original_corner_normals,
+                loop_index_attribute_name,
+            )
             _remove_zero_weight_vertex_groups(blender_object)
 
         if backup_mesh.users == 0:
