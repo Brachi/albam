@@ -179,8 +179,10 @@ def gameplay_exports(context, cut_assembly, cut_target, game, cut_textures=()):
                     part = cut_asset.albam_asset.relative_path.replace("\\", "/").rsplit("/", 1)[-1]
                     warnings.append(f"{part}: {len(bone_map.unmatched)} of {len(bone_map.mapping)} bones "
                                     f"have no counterpart in {gp_name} and follow their parent there")
+                cut_bytes = bytes(cut_asset.albam_asset.original_bytes)
                 new_objs += crossrig.convert_objects(asset_meshes(cut_asset), bone_map, keep,
-                                                     elsewhere, parents, hands=hands)
+                                                     elsewhere, parents, hands=hands,
+                                                     originals=crossrig.original_positions(cut_bytes))
             created.update(new_objs)
             if not new_objs:
                 warnings.append(f"{gp_name}: nothing of the edited cutscene part is used in gameplay")

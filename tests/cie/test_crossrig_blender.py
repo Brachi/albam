@@ -218,3 +218,34 @@ def test_the_cutscene_body_s_hands_stay_out_of_the_gameplay_body(bio4, _clean_sc
     _rel, exported, _warnings = _gameplay(bio4, col, NORMAL)
     original = chararc.udas_entries(chararc.GameFiles(bio4).payload("Em/pl01.udas"))[0][1]
     assert _reach(dict(exported)["pl01_000.bin"]) <= _reach(original) + 10
+
+
+def test_new_geometry_on_the_hand_bones_stays_in_the_gameplay_body(bio4, _clean_scene):  # noqa: F811
+    """Only the game's own hands leave: a jacket's cuffs, weighted to the
+    hand bones as they should be, were cut off with them (in game, 03/12)."""
+    import bmesh
+    from albam.engines.cie.mesh import GLOBAL_SCALE
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    col = _import(bio4, NORMAL)
+    mesh = assembly.asset_meshes(_part(col, "ev0100.bin"))[0]
+    names = {g.index: g.name for g in mesh.vertex_groups}
+    wrist = next(v.co.copy() for v in mesh.data.vertices
+                 if v.groups and names[max(v.groups, key=lambda g: g.weight).group] == "10")
+    bm = bmesh.new()
+    bm.from_mesh(mesh.data)
+    deform = bm.verts.layers.deform.verify()
+    group = mesh.vertex_groups["10"].index
+    from mathutils import Vector
+    corners = [bm.verts.new(wrist + Vector(d)) for d in ((0.004, 0, 0), (0, 0.004, 0), (0, 0, 0.004))]
+    for vert in corners:
+        vert[deform][group] = 1.0
+    bm.faces.new(corners)
+    bm.to_mesh(mesh.data)
+    bm.free()
+    _rel, exported, _warnings = _gameplay(bio4, col, NORMAL)
+    body = Re4UhdBin.from_bytes(dict(exported)["pl01_000.bin"])
+    body._read()
+    target = (wrist.x / GLOBAL_SCALE, wrist.z / GLOBAL_SCALE, -wrist.y / GLOBAL_SCALE)
+    nearest = min(sum((a - b) ** 2 for a, b in zip((v.x, v.y, v.z), target)) ** 0.5
+                  for v in body.vertex_positions)
+    assert nearest < 15, "the new triangle at the wrist is in the gameplay body"

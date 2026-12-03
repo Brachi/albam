@@ -198,7 +198,24 @@ def _drawn_elsewhere(bone_id, keep, elsewhere, parents, hands=frozenset()):
     return False
 
 
-def convert_objects(objs, bone_map, keep, elsewhere=frozenset(), parents=None, hands=frozenset()):
+SHIPPED_TOLERANCE = 0.0025     # Blender units (2.5 mm): a nudge, not a new surface
+
+
+def original_positions(bin_bytes):
+    """A KD-tree of a part's vertex positions as imported (Blender space):
+    what the game shipped, against what a modder added."""
+    from mathutils.kdtree import KDTree
+    from .mesh import _yz_flip
+    positions = _parse(bin_bytes).vertex_positions
+    tree = KDTree(len(positions))
+    for i, v in enumerate(positions):
+        tree.insert(_yz_flip(v.x, v.y, v.z), i)
+    tree.balance()
+    return tree
+
+
+def convert_objects(objs, bone_map, keep, elsewhere=frozenset(), parents=None, hands=frozenset(),
+                    originals=None):
     """Copies of the meshes `objs` (a cutscene part) rigged to the gameplay
     skeleton: vertex groups renumbered through `bone_map` (two cutscene
     bones on one gameplay bone add up) and each vertex moved by the weighted
@@ -232,6 +249,11 @@ def convert_objects(objs, bone_map, keep, elsewhere=frozenset(), parents=None, h
         if new.data.shape_keys:
             new.shape_key_clear()
         names = {g.index: g.name for g in new.vertex_groups}
+        # Only what the game shipped is dropped for being drawn elsewhere
+        # (its hands, fingers): what the modder added stays and follows the
+        # bones this part uses - a jacket's cuffs on the hand bones were cut.
+        shipped = [originals is None or originals.find(v.co)[2] <= SHIPPED_TOLERANCE
+                   for v in new.data.vertices]
         per_vertex = []
         for v in new.data.vertices:
             weights = {}
@@ -252,7 +274,8 @@ def convert_objects(objs, bone_map, keep, elsewhere=frozenset(), parents=None, h
         drop = set()
         for index, weights in enumerate(per_vertex):
             dominant = max(weights, key=weights.get) if weights else None
-            if dominant is not None and _drawn_elsewhere(dominant, keep, elsewhere, parents, hands):
+            if dominant is not None and shipped[index] and \
+                    _drawn_elsewhere(dominant, keep, elsewhere, parents, hands):
                 drop.add(index)
                 continue
             kept = {}
