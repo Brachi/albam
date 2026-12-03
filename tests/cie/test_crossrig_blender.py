@@ -199,3 +199,22 @@ def test_the_normal_outfit_reaches_pl21_without_its_face(bio4, _clean_scene, tmp
     assert "udas:Em/pl21.udas#000" in targets
     assert not {"udas:Em/pl21.udas#002", "udas:Em/pl21.udas#003"} & targets
     assert "udas:Em/pl01.udas#002" in targets
+
+
+def _reach(bin_bytes):
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    parsed = Re4UhdBin.from_bytes(bin_bytes)
+    parsed._read()
+    return max(abs(v.x) for v in parsed.vertex_positions)
+
+
+def test_the_cutscene_body_s_hands_stay_out_of_the_gameplay_body(bio4, _clean_scene):  # noqa: F811
+    """Ashley's cutscene body carries her hands; gameplay draws them in the
+    hand parts (rigid on bones 10/16), and its body only touches those bones
+    at the wrists, so they are not foreign to it: the cutscene hands went in
+    whole and showed on top of the animated ones (in game, 03/12/2026)."""
+    col = _import(bio4, NORMAL)
+    _nudge(_part(col, "ev0100.bin"))
+    _rel, exported, _warnings = _gameplay(bio4, col, NORMAL)
+    original = chararc.udas_entries(chararc.GameFiles(bio4).payload("Em/pl01.udas"))[0][1]
+    assert _reach(dict(exported)["pl01_000.bin"]) <= _reach(original) + 10

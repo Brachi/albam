@@ -167,6 +167,11 @@ def gameplay_exports(context, cut_assembly, cut_target, game, cut_textures=()):
             elsewhere = set().union(*(crossrig.weighted_bones(d) for j, (e, d) in enumerate(gp_entries)
                                       if j != index and e == "BIN" and is_mesh_bin(d))) - keep
             parents = crossrig.gameplay_parents(gp_bytes)
+            # Gameplay draws the hands in the hand parts: their bones (and the
+            # fingers below them) stay out of any other part, even one that
+            # touches them at the wrists (Ashley's body, bones 10/16).
+            hands = crossrig.hand_bones(gp_bytes, [d for j, (e, d) in enumerate(gp_entries)
+                                                   if j != index and e == "BIN" and is_mesh_bin(d)])
             new_objs = []
             for cut_asset in cut_assets:
                 bone_map = crossrig.build_bone_map(bytes(cut_asset.albam_asset.original_bytes), gp_bytes)
@@ -175,7 +180,7 @@ def gameplay_exports(context, cut_assembly, cut_target, game, cut_textures=()):
                     warnings.append(f"{part}: {len(bone_map.unmatched)} of {len(bone_map.mapping)} bones "
                                     f"have no counterpart in {gp_name} and follow their parent there")
                 new_objs += crossrig.convert_objects(asset_meshes(cut_asset), bone_map, keep,
-                                                     elsewhere, parents)
+                                                     elsewhere, parents, hands=hands)
             created.update(new_objs)
             if not new_objs:
                 warnings.append(f"{gp_name}: nothing of the edited cutscene part is used in gameplay")

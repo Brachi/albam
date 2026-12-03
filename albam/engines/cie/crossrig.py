@@ -157,13 +157,38 @@ def _fold(bone_id, keep, parents):
     return bone_id if bone_id in keep else None
 
 
-def _drawn_elsewhere(bone_id, keep, elsewhere, parents):
+FINGERS = 4
+
+
+def hand_bones(gp_bin, other_bins):
+    """The bones gameplay draws hands on: a bone with at least FINGERS
+    children (the fingers) that another part is held by alone, or with only
+    its parent (Ashley's hand poses: bones 9/10 and 15/16). Not told by
+    the part's group: her left hand poses sort into the head group."""
+    parents = gameplay_parents(gp_bin)
+    children = {}
+    for bone, parent in parents.items():
+        children.setdefault(parent, []).append(bone)
+    out = set()
+    for data in other_bins:
+        bones = weighted_bones(data)
+        for bone in bones:
+            if len(children.get(bone, [])) >= FINGERS and bones <= {bone, parents.get(bone)}:
+                out.add(bone)
+    return out
+
+
+def _drawn_elsewhere(bone_id, keep, elsewhere, parents, hands=frozenset()):
     """Whether gameplay draws what `bone_id` holds in another part: the bone
     is in `elsewhere`, or its first ancestor that any part uses is (Ada's
     cutscene fingers, bones no gameplay part weights, hang from the hand
-    bones her hand parts use)."""
+    bones her hand parts use). A bone of the hand parts (`hands`), or a
+    finger below one, counts even when this part uses it too (Ashley's body
+    touches bones 10/16 at the wrists)."""
     seen = set()
     while bone_id is not None and bone_id not in seen:
+        if bone_id in hands:
+            return True
         if bone_id in keep:
             return False
         if bone_id in elsewhere:
@@ -173,7 +198,7 @@ def _drawn_elsewhere(bone_id, keep, elsewhere, parents):
     return False
 
 
-def convert_objects(objs, bone_map, keep, elsewhere=frozenset(), parents=None):
+def convert_objects(objs, bone_map, keep, elsewhere=frozenset(), parents=None, hands=frozenset()):
     """Copies of the meshes `objs` (a cutscene part) rigged to the gameplay
     skeleton: vertex groups renumbered through `bone_map` (two cutscene
     bones on one gameplay bone add up) and each vertex moved by the weighted
@@ -227,7 +252,7 @@ def convert_objects(objs, bone_map, keep, elsewhere=frozenset(), parents=None):
         drop = set()
         for index, weights in enumerate(per_vertex):
             dominant = max(weights, key=weights.get) if weights else None
-            if dominant is not None and _drawn_elsewhere(dominant, keep, elsewhere, parents):
+            if dominant is not None and _drawn_elsewhere(dominant, keep, elsewhere, parents, hands):
                 drop.add(index)
                 continue
             kept = {}
