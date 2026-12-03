@@ -105,7 +105,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
   for "Export only visible meshes"
 - RE4 UHD cutscene to gameplay: the hands of a cutscene body (Ashley's) were
   kept in the gameplay body, on top of the animated hand parts; the hand bones
-  are now told from the skeleton
+  are now told from the skeleton, and only the game's own hands leave (a
+  modder's geometry on the hand bones, such as a jacket's cuffs, stays)
 - RE4 UHD grouping: hand poses are told from the skeleton - Ashley's left hand
   poses were filed under the head, Ada's hand poses (pl0b/pl0c/pl02) under the
   accessories
