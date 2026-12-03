@@ -189,6 +189,24 @@ def test_with_a_fluffy_mod_installed_new_slots_go_on_the_original_tpl(fluffy_ins
     assert TextureExport._original_tpl_bytes(export) == _tpl(0, 1)
 
 
+def test_a_mod_uninstalled_after_import_is_not_read_from_the_vfs(fluffy_install):
+    """Blender mounted the cutscene while a build of the mod was installed,
+    then the mod was uninstalled: the VFS still held the mod's .tpl, whose
+    slots named textures 33-36 the restored pack no longer has."""
+    from albam.engines.cie.lfs_decompress import xcompress_compress_re4hd
+    from albam.engines.cie.textures import TextureExport
+    root, _fmm = fluffy_install
+    (root / "ModdedByFluffyModManager.txt").unlink()           # nothing installed any more
+    installed = root / "BIO4" / "Em" / "pl00.udas.lfs"
+    installed.write_bytes(xcompress_compress_re4hd(
+        _build_udas([("BIN", b"MESH0..." * 10), ("TPL", _tpl(0, 1))]), compress=False))
+    tpl_vfile = SimpleNamespace(root_vfile=SimpleNamespace(absolute_path=str(installed)),
+                                relative_path="pl00_001.tpl", display_name="pl00_001.tpl",
+                                get_bytes=lambda: _tpl(0, 1, 29, 30))     # mounted with the mod
+    export = SimpleNamespace(_tpl_vfile=tpl_vfile)
+    assert TextureExport._original_tpl_bytes(export) == _tpl(0, 1)
+
+
 def test_fluffy_never_sees_a_half_written_mod(game, tmp_path):
     """Fluffy installed a mod while its HD pack was still being compressed:
     new model + old pack without the new textures = crash. Nothing may appear

@@ -816,12 +816,15 @@ class TextureExport:
         """The .tpl as the game shipped it. The VFS reads the install, and
         while a Fluffy mod is installed that is the mod's .tpl - slots for the
         mod's own textures included, which a new export would carry along
-        pointing past the end of the original pack (see fluffy.py)."""
+        pointing past the end of the original pack (see fluffy.py).
+
+        Read from disk even with nothing installed: the VFS keeps what it
+        mounted, and a mod uninstalled after that is still what it holds."""
         from .fs import LfsFS
         root = self._tpl_vfile.root_vfile
         path = getattr(root, "absolute_path", "") if root else ""
         original = _original_path(path) if path else path
-        if not original or original == path or not original.lower().endswith(".lfs"):
+        if not original or not original.lower().endswith(".lfs") or not os.path.isfile(original):
             return self._tpl_vfile.get_bytes()
         archive = LfsFS(original)
         try:
