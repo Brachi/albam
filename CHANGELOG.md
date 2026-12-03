@@ -110,6 +110,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - RE4 UHD grouping: hand poses are told from the skeleton - Ashley's left hand
   poses were filed under the head, Ada's hand poses (pl0b/pl0c/pl02) under the
   accessories
+- RE4 UHD cutscene export: the scene `.tpl` of a whole-character export was
+  dropped from the package (named without its folder), so new textures on a
+  cutscene part (Ashley wearing Leon's jacket) drew garbage in every scene;
+  textures taken from another character's pack are now copied into each
+  scene's own pack
 - RE4 UHD export: a part's header and bone table were read from its first mesh in
   name order, so a new mesh named ahead of the imported one wrote the part with no
   bones, and a mesh copied from another part changed its skeleton (both crashed the
