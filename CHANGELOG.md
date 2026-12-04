@@ -98,6 +98,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Fixed
 
+- RE4 UHD Export Character ARC with "Export only visible meshes": the alternate
+  hand poses, hidden in the viewport by design, were written as invisible parts
+  when the character was not in the Simple view (Leon's hands vanished in game)
 - RE4 UHD Export Character ARC: a body replaced whole and over the 65535-corner
   limit of one part failed ("other parts of its group (none)"): the parts
   "Replace whole group" hides are one triangle on one bone, which read as a

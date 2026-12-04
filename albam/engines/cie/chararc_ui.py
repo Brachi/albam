@@ -277,8 +277,8 @@ def export_whole_character(assembly):
     parts not edited since import (textures they changed are kept). Exported
     twice if growing a shared .tpl raised num_tpl on parts already written."""
     import json
-    from .assembly import (assembly_assets, asset_meshes, is_unedited, parts_behind_group_objects,
-                           spill_oversized_parts, sync_assembly)
+    from .assembly import (_alt_collection_objects, assembly_assets, asset_meshes, is_unedited,
+                           parts_behind_group_objects, spill_oversized_parts, sync_assembly)
     from .replace import temporarily_hidden
     # "Export only visible meshes" (the shared export option): anything
     # hidden in the viewport is hidden in game.
@@ -295,7 +295,10 @@ def export_whole_character(assembly):
     for src, dst, corners in spilled:
         print(f"[re4uhd] {src}: {corners} face corners moved to {dst} (one .bin holds {0xFFFF})")
     assembly[SPILL_PROPERTY] = json.dumps(spilled)
-    behind = parts_behind_group_objects(assembly)
+    # Alternate hand poses are hidden in the viewport by design, never by the
+    # modder: written as invisible triangles, Leon's hands vanished and the
+    # game crashed (RE8 body mod, pl08_015/017-021).
+    behind = parts_behind_group_objects(assembly) | {a.name for a in _alt_collection_objects(assembly)}
     export_function = blender_registry.export_registry[(APP_ID, "bin")]
     assets = assembly_assets(assembly)
 

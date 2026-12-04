@@ -523,6 +523,37 @@ def test_a_body_replaced_whole_spills_into_the_parts_it_hid(
         _remove_assemblies()
 
 
+def test_export_only_visible_meshes_leaves_alternate_hand_poses_alone(
+        game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
+    """Leon's RE8 body mod: with "Export only visible meshes" on, the hand
+    poses (pl08_015, 017-021), hidden in the viewport by design, were
+    written as invisible triangles - the game crashed. Without the Simple
+    view nothing protected them."""
+    from albam.engines.cie.chararc_ui import export_whole_character
+    archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
+    root = _mount(local_app_id, archive_path)
+    try:
+        col, _ = assembly.import_character(bpy.context, root)
+        alternates = [a for a in assembly._alt_collection_objects(col)
+                      if a.get(assembly.GROUP_PROPERTY) and assembly.asset_meshes(a)]
+        if not alternates:
+            return   # no alternate poses in this archive
+        settings = bpy.context.scene.albam.export_settings
+        before = getattr(settings, "export_visible", False)
+        settings.export_visible = True
+        try:
+            files, _skipped = export_whole_character(col)
+        finally:
+            settings.export_visible = before
+        written = {n.rsplit("/", 1)[-1] for n, _d in files}
+        for alt in alternates:
+            name = os.path.basename(alt.albam_asset.relative_path)
+            assert name not in written, f"{name} was written (hidden) though nobody edited it"
+            assert not alt.get(replace.HIDDEN_PROPERTY), name
+    finally:
+        _remove_assemblies()
+
+
 def test_a_new_mesh_attached_to_a_part_exports_with_it(
         game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
     archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
