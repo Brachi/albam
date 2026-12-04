@@ -271,6 +271,7 @@ def _assembly_character(assembly):
 
 SPILL_PROPERTY = "cie.last_spill"
 FLAT_PROPERTY = "cie.last_flat_shading"
+UNGROUPED_PROPERTY = "cie.last_ungrouped"
 
 
 def export_whole_character(assembly):
@@ -292,6 +293,15 @@ def export_whole_character(assembly):
     sync_assembly(assembly, visible_only=visible_only)
     # A part edited past the 65535-corner limit of a .bin gives the rest of
     # its geometry to the other parts of its group.
+    # "Don't group meshes by vertex format": accessories go whole into the
+    # group's free rigidly drawn parts before anything is spilled.
+    ungrouped = []
+    if getattr(bpy.context.scene.albam.export_settings, "no_vf_grouping", False):
+        from .assembly import ungroup_accessories
+        ungrouped = ungroup_accessories(assembly, visible_only=visible_only)
+        for names, dst, bone, corners in ungrouped:
+            print(f"[re4uhd] {', '.join(names)}: {corners} face corners moved to {dst}, held by bone {bone}")
+    assembly[UNGROUPED_PROPERTY] = json.dumps(ungrouped)
     spilled = spill_oversized_parts(assembly, visible_only=visible_only)
     for src, dst, corners in spilled:
         print(f"[re4uhd] {src}: {corners} face corners moved to {dst} (one .bin holds {0xFFFF})")
@@ -424,6 +434,11 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
         archive = _selected_archive(context)
         if archive and _assembly_for(archive):
             layout.label(text="Whole character: only edited parts are packaged", icon="INFO")
+            # The shared export setting (Export options), shown here too: in
+            # RE4 it puts accessories in parts of their own, see
+            # assembly.ungroup_accessories.
+            layout.prop(context.scene.albam.export_settings, "no_vf_grouping",
+                        text="Don't group meshes by vertex format (accessories in their own parts)")
             _bio4, rel = chararc.bio4_relative(archive.absolute_path or "")
             char = _assembly_character(_assembly_for(archive))
             if (chararc.catalog_lookup(rel or "", char_id=char)[1] or {}).get("gameplay"):
@@ -526,6 +541,8 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
             import json
             for src, dst, corners in json.loads(assembly.get(SPILL_PROPERTY, "[]")):
                 message += f"; {src} was over the 65535 limit: {corners} corners moved to {dst}"
+            for names, dst, bone, corners in json.loads(assembly.get(UNGROUPED_PROPERTY, "[]")):
+                message += f"; {', '.join(names)} moved whole to {dst} (held by bone {bone})"
             if assembly.get(FLAT_PROPERTY):
                 message += "; NOTE: " + assembly[FLAT_PROPERTY]
         if self.make_fmm:

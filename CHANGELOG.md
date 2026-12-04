@@ -120,6 +120,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - RE4 UHD Export Character ARC: flat shaded meshes are named, with the face
   corners they would write after Shade Smooth (Leon's RE8 body: 170638 flat,
   about 94500 smooth), in the report and in the over-the-limit error
+- RE4 UHD Export Character ARC honours "Don't group meshes by vertex format"
+  (also shown in its dialog): a part past the corner limit hands whole
+  accessory meshes (half their weight or more on one bone) to the free parts
+  of its group the game draws rigidly, held by that bone. Leon's RE8 body fit
+  with no Decimate - grenades, magazines and radio in pl08_006 - and played
+  fine in game
+- RE4 UHD Export of a single part (a model imported part by part) also fits
+  weights past 255 combinations and names flat shaded meshes
 - RE4 UHD simple view: writing an edited group object (Head / Body / Hands)
   back into its parts cleared the weights of the new mesh, so the edited parts
   exported on bone 0 and stood in the T-pose in game; the same pattern also

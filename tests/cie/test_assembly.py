@@ -553,6 +553,55 @@ def test_leon_s_body_never_spills_into_rigidly_drawn_parts(pytestconfig, _clean_
         _remove_assemblies()
 
 
+def test_ungrouped_accessories_go_whole_into_free_rigid_parts(pytestconfig, _clean_scene):  # noqa: F811
+    """Leon's RE8 body with "Don't group meshes by vertex format": the vest's
+    grenades, magazines and radio went whole into pl08_006/012, held by one
+    bone (the game draws those parts with a single weight blend), and the
+    body fit with no Decimate - played fine in game (teste 7)."""
+    from albam.engines.cie.chararc_ui import export_whole_character
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    dirs = dict(e.split("::", 1) for e in (pytestconfig.getoption("game_dir") or []))
+    if "re4uhd" not in dirs:
+        skip_missing("No --game-dir supplied for re4uhd")
+    path = os.path.join(dirs["re4uhd"], "BIO4", "Em", "pl08.udas.lfs")
+    if not os.path.isfile(path):
+        skip_missing("Em/pl08.udas is not in this install")
+    root = _mount("re4uhd", path)
+    settings = bpy.context.scene.albam.export_settings
+    try:
+        col, by_group = assembly.import_character(bpy.context, root)
+        body = [a for a in by_group.get("body", []) if assembly.asset_meshes(a)]
+        main = assembly.asset_meshes(body[0])[0]
+        shirt, vest = _islands_mesh("albam-test-shirt", 4, 60), _islands_mesh("albam-test-vest", 4, 60)
+        props = _islands_mesh("albam-test-props", 5, 60)
+        for obj in (shirt, vest):
+            for bone in ("1", "2", "3", "17"):
+                obj.vertex_groups.new(name=bone).add(range(len(obj.data.vertices)), 0.25, "REPLACE")
+        props.vertex_groups.new(name="2").add(range(len(props.data.vertices)), 0.8, "REPLACE")
+        props.vertex_groups.new(name="1").add(range(len(props.data.vertices)), 0.2, "REPLACE")
+        for obj in (shirt, vest, props):
+            obj.data.materials.append(main.data.materials[0])
+        replace.replace_part([shirt, vest, props], body[0], whole_group=True, transfer=False)
+        settings.no_vf_grouping = True
+        files, _skipped = export_whole_character(col)
+        bins = {}
+        for name, data in files:
+            if name.lower().endswith(".bin"):
+                b = Re4UhdBin.from_bytes(data)
+                b._read()
+                bins[name.rsplit("/", 1)[-1]] = b
+        assert len(bins["pl08_000.bin"].vertex_positions) <= 0xFFFF
+        moved = [b for n, b in bins.items()
+                 if n in ("pl08_006.bin", "pl08_012.bin") and len(b.vertex_positions) > 1000]
+        assert moved, "the accessories went into a free rigid part"
+        for b in moved:
+            assert len(b.weights) == 1 and b.weights[0].bone_ids[0] == 2 and b.weights[0].weights[0] == 100
+        assert json.loads(col.get("cie.last_ungrouped"))
+    finally:
+        settings.no_vf_grouping = False
+        _remove_assemblies()
+
+
 def test_a_part_with_too_many_weight_combinations_is_fitted_on_export(
         game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
     """Leon's RE8 body, decimated: Decimate blends weights, and the body
@@ -585,6 +634,58 @@ def test_a_part_with_too_many_weight_combinations_is_fitted_on_export(
         b = Re4UhdBin.from_bytes(data)
         b._read()
         assert len(b.weights) <= 255
+    finally:
+        _remove_assemblies()
+
+
+def test_a_single_part_export_fits_too_many_weight_combinations(
+        game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
+    """The plain Export of one part (a model imported part by part) fits
+    weights past 255 combinations too - it used to only warn."""
+    import random
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
+    root = _mount(local_app_id, archive_path)
+    try:
+        _col, by_group = assembly.import_character(bpy.context, root)
+        body = next(a for a in by_group.get("body", []) if assembly.asset_meshes(a))
+        mesh = assembly.asset_meshes(body)[0]
+        bones = [g for g in mesh.vertex_groups if g.name.isdigit()][:4]
+        if len(bones) < 3 or len(mesh.data.vertices) < 600:
+            return
+        rnd = random.Random(7)
+        for v in mesh.data.vertices:
+            for g in list(v.groups):
+                mesh.vertex_groups[g.group].remove([v.index])
+            a, b, c = rnd.sample(bones, 3)
+            w = rnd.randint(1, 98)
+            a.add([v.index], w / 100, "REPLACE")
+            b.add([v.index], (99 - w) / 100, "REPLACE")
+            c.add([v.index], 0.01, "REPLACE")
+        assert replace.count_weight_maps([mesh]) > 255
+        data = next(v for v in blender_registry_export()(body) if (v.relative_path or "").endswith(".bin"))
+        b = Re4UhdBin.from_bytes(data.data_bytes)
+        b._read()
+        assert len(b.weights) <= 255
+    finally:
+        _remove_assemblies()
+
+
+def test_a_single_part_export_names_flat_shaded_meshes(
+        game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
+    from albam.engines.cie.mesh import AlbamExportWarning
+    from tests.cie.test_simple_view import _sphere
+    archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
+    root = _mount(local_app_id, archive_path)
+    try:
+        _col, by_group = assembly.import_character(bpy.context, root)
+        body = next(a for a in by_group.get("body", []) if assembly.asset_meshes(a))
+        main = assembly.asset_meshes(body)[0]
+        flat = _sphere("albam-test-flat-part", False)
+        flat.data.materials.append(main.data.materials[0])
+        replace.replace_part([flat], body)
+        with pytest.warns(AlbamExportWarning, match="flat shaded"):
+            list(blender_registry_export()(body))
     finally:
         _remove_assemblies()
 

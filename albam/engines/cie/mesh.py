@@ -1976,6 +1976,18 @@ def export_bin(bl_obj):
 
     (groups, positions, normals, uvs, weight_indices,
      weight_table, source_vertices) = _collect_geometry(bl_mesh_objs, armature)
+    if armature and len(weight_table) > SHIPPED_MAX_WEIGHT_MAPS:
+        # Past 255 combinations Leon's RE8 body broke into hundreds of pieces
+        # in game: fitted here as Export Character ARC does, so a part
+        # imported and exported on its own gets the same.
+        from .replace import fit_weights
+        fit_weights([o for o in bl_mesh_objs if o.vertex_groups])
+        (groups, positions, normals, uvs, weight_indices,
+         weight_table, source_vertices) = _collect_geometry(bl_mesh_objs, armature)
+    from .assembly import flat_shading_note
+    flat = flat_shading_note(bl_mesh_objs)
+    if flat:
+        warnings.warn(flat, AlbamExportWarning)
 
     num_vertices = len(positions)
     if num_vertices > MAX_VERTICES:
@@ -1985,10 +1997,10 @@ def export_bin(bl_obj):
             details=f"The limit is {MAX_VERTICES}. Corners are shared along a triangle "
                     f"strip but never across a UV seam or a shading split, so a mesh "
                     f"needs somewhere between one and three per triangle.",
-            solution="For a character imported whole, use Export Character ARC instead of Export: "
-                     "it moves the extra geometry into the other parts of the same group (a body "
-                     "has several). Otherwise reduce the polygon count, or split the model across "
-                     "several parts",
+            solution=(f"{flat}. " if flat else "") + (
+                "For a character imported whole, use Export Character ARC with \"Don't group meshes by "
+                "vertex format\": accessories go whole into parts of their own. Otherwise reduce the "
+                "polygon count"),
         )
 
     if armature:

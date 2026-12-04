@@ -786,6 +786,99 @@ def _too_heavy(name, corners, rigid_names=(), meshes=()):
         f"corners ({100 * (MAX_PART_CORNERS - SPILL_MARGIN) // max(corners, 1)}% of now){flat}")
 
 
+# A mesh with at least this share of its weight on one bone rides that bone -
+# an accessory (Leon's RE8 grenades, magazines, radio: 0.53-0.57), not cloth
+# that bends with the body (his RE8 shirt: 0.17).
+ACCESSORY_MIN_SHARE = 0.5
+
+
+def _main_bone(objs):
+    """(the bone `objs` are weighted to most, its share of their weight)."""
+    totals = {}
+    for obj in objs:
+        names = {g.index: g.name for g in obj.vertex_groups}
+        for v in obj.data.vertices:
+            for g in v.groups:
+                if g.weight > 0 and g.group in names:
+                    totals[names[g.group]] = totals.get(names[g.group], 0.0) + g.weight
+    if not totals:
+        return None, 0.0
+    bone, weight = max(totals.items(), key=lambda kv: kv[1])
+    return bone, weight / sum(totals.values())
+
+
+def _hold_by_one_bone(obj, bone):
+    for g in list(obj.vertex_groups):
+        if g.name != bone:
+            obj.vertex_groups.remove(g)
+    group = obj.vertex_groups.get(bone) or obj.vertex_groups.new(name=bone)
+    group.add(range(len(obj.data.vertices)), 1.0, "REPLACE")
+
+
+def ungroup_accessories(assembly, visible_only=False):
+    """"Don't group meshes by vertex format" for RE4 UHD: a part past the
+    corner limit hands whole accessory meshes (see ACCESSORY_MIN_SHARE),
+    largest first, to the free parts of its group the game draws rigidly
+    (see drawn_rigidly), each held by the one bone they ride most, until it
+    fits. In MT Framework games the option gives each mesh its own vertex
+    count; a RE4 .bin has one count for the whole part, so the RE4 way to
+    stop meshes adding up is to put them in different parts. Leon's RE8 body
+    (pl08) fit with no Decimate this way - grenades and magazines in
+    pl08_006, the radio in pl08_012 - and played fine in game.
+    Returns [(mesh names, to part, bone, corners)]."""
+    from .replace import HIDDEN_PROPERTY
+    alternates = _alt_collection_objects(assembly)
+    assets = [a for a in assembly_assets(assembly) if a not in alternates and asset_meshes(a)]
+    moved = []
+
+    def free(a):
+        shown = any(m.visible_get() for m in asset_meshes(a))
+        return bool(a.get(HIDDEN_PROPERTY)) or (visible_only and not shown)
+
+    taken = set()
+    for asset in assets:
+        if asset.get(HIDDEN_PROPERTY) or drawn_rigidly(asset):
+            continue
+        meshes = asset_meshes(asset)
+        if visible_only and any(m.visible_get() for m in meshes):
+            meshes = [m for m in meshes if m.visible_get()]
+        counts = {m.name: estimate_corners(m.data) for m in meshes}
+        if sum(counts.values()) <= MAX_PART_CORNERS:
+            continue
+        group = [a for a in assets if a is not asset and a.get(GROUP_PROPERTY) == asset.get(GROUP_PROPERTY)]
+        targets = sorted((a for a in group if a.name not in taken and drawn_rigidly(a) and free(a)),
+                         key=entry_number)
+        candidates = sorted((m for m in meshes if _main_bone([m])[1] >= ACCESSORY_MIN_SHARE),
+                            key=lambda m: -counts[m.name])
+        for target in targets:
+            if sum(counts.values()) <= MAX_PART_CORNERS or not candidates:
+                break
+            load, room = [], MAX_PART_CORNERS - SPILL_MARGIN
+            for m in list(candidates):
+                if sum(counts.values()) - sum(counts[x.name] for x in load) <= MAX_PART_CORNERS:
+                    break
+                if counts[m.name] <= room:
+                    load.append(m)
+                    room -= counts[m.name]
+                    candidates.remove(m)
+            if not load:
+                continue
+            bone, _share = _main_bone(load)
+            names = [m.name for m in load]
+            corners = sum(counts.pop(n) for n in names)
+            for m in load:
+                _hold_by_one_bone(m, bone)
+            piece = load[0]
+            if len(load) > 1:
+                with bpy.context.temp_override(active_object=piece, object=piece, selected_objects=load,
+                                               selected_editable_objects=load):
+                    bpy.ops.object.join()
+            _add_piece_to_part(piece, target, replaces=True)
+            taken.add(target.name)
+            moved.append((names, target.name, bone, corners))
+    return moved
+
+
 def spill_oversized_parts(assembly, visible_only=False):
     """Split parts edited past the format's corner limit across the other
     parts of their group, whole islands at a time - what the Simple view
