@@ -523,6 +523,9 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
             files = {chararc.parse_target(b.target)[1] for b in arc.bindings}
             if len(files) <= BACKGROUND_THRESHOLD:
                 baked = chararc.bake([chararc.read_arc(data)], game)
+                for note in chararc.fit_texture_budget(baked.outputs, game):
+                    print(f"[re4uhd] {note}")
+                    message += "; " + note
                 chararc.write_fmm_mod(baked.outputs, game, meta, fmm_dir, screenshot_path=screenshot,
                                       compress=self.compress_fmm)
                 message += f"; Fluffy mod: {fmm_dir}"

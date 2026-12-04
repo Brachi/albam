@@ -523,6 +523,36 @@ def test_a_body_replaced_whole_spills_into_the_parts_it_hid(
         _remove_assemblies()
 
 
+def test_leon_s_body_never_spills_into_rigidly_drawn_parts(pytestconfig, _clean_scene):  # noqa: F811
+    """Leon's RE8 body over the corner limit, spilled into pl08_006/012 (one
+    weight combination each in the game's file): in game those pieces came out
+    shattered. With no other body part to take the rest, the export stops and
+    says how far to reduce."""
+    from albam.engines.cie.chararc_ui import export_whole_character
+    dirs = dict(e.split("::", 1) for e in (pytestconfig.getoption("game_dir") or []))
+    if "re4uhd" not in dirs:
+        skip_missing("No --game-dir supplied for re4uhd")
+    path = os.path.join(dirs["re4uhd"], "BIO4", "Em", "pl08.udas.lfs")
+    if not os.path.isfile(path):
+        skip_missing("Em/pl08.udas is not in this install")
+    root = _mount("re4uhd", path)
+    try:
+        col, by_group = assembly.import_character(bpy.context, root)
+        body = [a for a in by_group.get("body", []) if assembly.asset_meshes(a)]
+        rigid = {assembly.entry_number(a) for a in body if assembly.drawn_rigidly(a)}
+        assert {6, 12} <= rigid
+        main = assembly.asset_meshes(body[0])[0]
+        heavy = [_islands_mesh(f"albam-test-heavy{i}", 5, 60) for i in range(3)]
+        for obj in heavy:
+            obj.vertex_groups.new(name="0").add(range(len(obj.data.vertices)), 1.0, "REPLACE")
+            obj.data.materials.append(main.data.materials[0])
+        replace.replace_part(heavy, body[0], whole_group=True)
+        with pytest.raises(ValueError, match=r"reduce it to about 6\d{4} face corners"):
+            export_whole_character(col)
+    finally:
+        _remove_assemblies()
+
+
 def test_a_part_with_too_many_weight_combinations_is_fitted_on_export(
         game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
     """Leon's RE8 body, decimated: Decimate blends weights, and the body

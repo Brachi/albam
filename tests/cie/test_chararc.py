@@ -449,3 +449,58 @@ def test_a_part_left_from_an_older_export_is_named_with_the_way_out(pytestconfig
     entries[4] = ("BIN", bytes(hair))
     with pytest.raises(chararc.ArcError, match="export every part"):
         chararc._check_meshes({"Em/pl05.udas": chararc.rebuild_udas(payload, entries)}, game)
+
+
+def _dds(size, fourcc=b"DXT1", mips=None):
+    """A DXT DDS of `size` x `size` with its whole mip chain (zeros)."""
+    mips = mips or size.bit_length()
+    block = 8 if fourcc == b"DXT1" else 16
+    head = bytearray(128)
+    head[:4] = b"DDS "
+    struct.pack_into("<IIII", head, 4, 124, 0x81007, size, size)
+    struct.pack_into("<I", head, 20, max(1, size // 4) ** 2 * block)
+    struct.pack_into("<I", head, 28, mips)
+    head[84:88] = fourcc
+    body = sum(max(1, (size >> m) // 4) ** 2 * block for m in range(mips))
+    return bytes(head) + b"\0" * body
+
+
+def test_leon_s_texture_pack_is_fitted_to_what_his_inventory_holds(tmp_path):
+    """Leon's no-jacket pack (01000008) with 8 new 1024x1024 textures: 11.2
+    MB, and opening the inventory crashed; at 7.05 MB it opened. The new
+    textures are halved, largest first, until the pack fits - the ones the
+    game shipped are left alone."""
+    from albam.engines.cie.structs.pack import Pack
+    bio4 = tmp_path / "BIO4"
+    (bio4 / "ImagePackHD").mkdir(parents=True)
+    shipped = [(_dds(256), True) for _ in range(4)]
+    (bio4 / "ImagePackHD" / "01000008.pack.yz2").write_bytes(_build_pack(0x01000008, shipped))
+    game = chararc.GameFiles(str(bio4))
+    rel = "ImagePackHD/01000008.pack.yz2"
+    new = [(_dds(1024, b"DXT5" if i % 2 else b"DXT1"), True) for i in range(8)]
+    outputs = {rel: _build_pack(0x01000008, shipped + new)}
+    assert len(outputs[rel]) > 8 * 1024 * 1024
+    notes = chararc.fit_texture_budget(outputs, game)
+    assert len(outputs[rel]) <= chararc.LEON_PACK_BUDGET_MB["ImagePackHD"] * 1e6
+    assert notes and "01000008" in notes[0]
+    pack = Pack.from_bytes(outputs[rel])
+    pack._read()
+    sizes = [struct.unpack_from("<I", bytes(e.data.raw_data), 16)[0] for e in pack.file_entries]
+    assert sizes[:4] == [256] * 4
+    assert max(sizes[4:]) <= 1024 and min(sizes[4:]) >= 256
+    for e in pack.file_entries[4:]:
+        data = bytes(e.data.raw_data)
+        w, mips = struct.unpack_from("<I", data, 16)[0], struct.unpack_from("<I", data, 28)[0]
+        assert len(data) == len(_dds(w, data[84:88], mips))
+
+
+def test_other_characters_texture_packs_are_left_as_they_are(tmp_path):
+    bio4 = tmp_path / "BIO4"
+    (bio4 / "ImagePackHD").mkdir(parents=True)
+    (bio4 / "ImagePackHD" / "01000016.pack.yz2").write_bytes(_build_pack(0x01000016, [(_dds(256), True)]))
+    game = chararc.GameFiles(str(bio4))
+    rel = "ImagePackHD/01000016.pack.yz2"
+    outputs = {rel: _build_pack(0x01000016, [(_dds(256), True)] + [(_dds(2048), True)] * 3)}
+    before = outputs[rel]
+    assert chararc.fit_texture_budget(outputs, game) == []
+    assert outputs[rel] == before

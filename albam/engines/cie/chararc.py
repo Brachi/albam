@@ -1051,6 +1051,85 @@ TESTED_SAFE_MODEL_MB = 1.85
 CRASHED_MODEL_MB = 2.39
 
 
+# What Leon's own texture pack may weigh in his campaign (decompressed).
+# Measured in game on the no-jacket costume (pl08, pack 01000008, shipped at
+# 2.86 MB): new textures in the HD pack at 3.0, 4.95 and 7.05 MB opened the
+# inventory; at 11.2 MB (8 new 1024x1024) opening it crashed the game - the
+# 4 GB patch and the Companion DLL do not raise this. The SD budget is the SD
+# pack that shipped with the 7.05 MB one (1.35 MB). Ada's 10.3 MB pack plays
+# in Separate Ways, which keeps its memory differently.
+LEON_CAMPAIGN_PACK_IDS = frozenset((0x01000000, 0x01000008, 0x01000009, 0x01000010, 0x01000019))
+LEON_PACK_BUDGET_MB = {"ImagePackHD": 7.0, "ImagePack": 1.35}
+
+
+def _halve_dds(data):
+    """`data` (a DXT DDS) without its largest mip, or None when it has no
+    smaller one to fall back to."""
+    fourcc = data[84:88]
+    height, width = struct.unpack_from("<II", data, 12)
+    mips = struct.unpack_from("<I", data, 28)[0]
+    if fourcc not in (b"DXT1", b"DXT3", b"DXT5") or mips < 2 or min(width, height) < 8:
+        return None
+    block = 8 if fourcc == b"DXT1" else 16
+    top = max(1, width // 4) * max(1, height // 4) * block
+    width, height = width // 2, height // 2
+    head = bytearray(data[:128])
+    struct.pack_into("<III", head, 12, height, width, max(1, width // 4) * max(1, height // 4) * block)
+    struct.pack_into("<I", head, 28, mips - 1)
+    return bytes(head) + data[128 + top:]
+
+
+def fit_texture_budget(outputs, game):
+    """Halve the new textures of Leon's campaign packs in `outputs`, largest
+    first, until each pack weighs what his inventory held in game (see
+    LEON_PACK_BUDGET_MB). Textures the game shipped are left alone. Returns
+    notes saying what was reduced."""
+    from .archive import _assemble_pack, _build_pack_entry
+    from .structs.pack import Pack
+    notes = []
+    for rel in sorted(outputs):
+        folder = rel.replace("\\", "/").split("/", 1)[0]
+        if folder not in LEON_PACK_BUDGET_MB or ".pack" not in rel.lower():
+            continue
+        payload = outputs[rel]
+        pack_id = struct.unpack_from("<I", payload)[0]
+        budget = int(LEON_PACK_BUDGET_MB[folder] * 1e6)   # MB as measured: 10**6 bytes
+        if pack_id not in LEON_CAMPAIGN_PACK_IDS or len(payload) <= budget:
+            continue
+        pack = Pack.from_bytes(payload)
+        pack._read()
+        entries = list(pack.file_entries)
+        datas = [bytes(e.data.raw_data) for e in entries]
+        try:
+            shipped = [] if not game.exists(rel) else pack_info(game.payload(rel))[1]
+        except Exception:
+            shipped = []
+        original = {}
+        if shipped:
+            base = Pack.from_bytes(game.payload(rel))
+            base._read()
+            original = {i: bytes(e.data.raw_data) for i, e in enumerate(base.file_entries)}
+        new = [i for i, d in enumerate(datas) if d[:4] == b"DDS " and original.get(i) != d]
+        halved = {}
+        while len(payload) > budget:
+            candidates = [(len(datas[i]), i) for i in new if _halve_dds(datas[i]) is not None]
+            if not candidates:
+                break
+            _size, i = max(candidates)
+            datas[i] = _halve_dds(datas[i])
+            halved[i] = halved.get(i, 0) + 1
+            bodies = [(_build_pack_entry(e, d), True) for e, d in zip(entries, datas)]
+            payload = _assemble_pack(pack_id, bodies)
+        if halved:
+            outputs[rel] = payload
+            fits = "" if len(payload) <= budget else " (still over: reduce the textures by hand)"
+            notes.append(f"{rel}: {len(halved)} new textures reduced to fit Leon's "
+                         f"{LEON_PACK_BUDGET_MB[folder]} MB texture budget, now "
+                         f"{len(payload) / 1e6:.2f} MB - his inventory crashed the game "
+                         f"with a larger pack{fits}")
+    return notes
+
+
 def heavy_models(outputs):
     """[(rel, MB)] for model archives in `outputs` heavier than the
     heaviest measured to load - a warning, not a refusal: memory patches

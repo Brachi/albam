@@ -110,6 +110,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - RE4 UHD Export Character ARC: a part with more than 255 bone-weight
   combinations (the format's limit) only warned, and the model broke into
   hundreds of pieces in game; its weights are now fitted on export
+- RE4 UHD: a part over the 65535-corner limit no longer spills into parts the
+  game draws rigidly (one weight combination in the game's file: Leon's
+  pl08_006/012, the knife) - spilled there, Leon's RE8 body came out shattered.
+  With nowhere else to go, the export stops and says how far to reduce
+- RE4 UHD Export Character ARC to Fluffy: new textures in Leon's campaign
+  texture packs are reduced, largest first, to fit what his inventory holds
+  (HD 7 MB, SD 1.35 MB) - with an 11.2 MB pack, opening the inventory crashed
 - RE4 UHD simple view: writing an edited group object (Head / Body / Hands)
   back into its parts cleared the weights of the new mesh, so the edited parts
   exported on bone 0 and stood in the T-pose in game; the same pattern also

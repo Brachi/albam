@@ -158,8 +158,11 @@ def test_a_part_over_the_corner_limit_spills_whole_islands(monkeypatch):
         monkeypatch.setattr(assembly, "MAX_PART_CORNERS", 4)
         parts = assembly._partition(obj, 2)
         assert sorted(len(v) for v in parts.values()) == [1, 1]
-        with pytest.raises(ValueError, match="more geometry"):
+        with pytest.raises(ValueError, match="reduce it to about"):
             assembly._partition(obj, 1)
+        # A part the game draws rigidly is no place for the rest.
+        with pytest.raises(ValueError, match="reduce it to about"):
+            assembly._partition(obj, 2, targets={0})
     finally:
         bpy.data.objects.remove(obj)
         bpy.data.meshes.remove(mesh)

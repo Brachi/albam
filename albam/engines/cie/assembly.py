@@ -672,10 +672,11 @@ def _faces_in_walk_order(me, faces):
     return order
 
 
-def _partition(gobj, n_parts):
+def _partition(gobj, n_parts, targets=None):
     """{part index: [face index]} from the face attribute (new faces, which
     carry 0 or nothing, go to the group's main part, index 0), with any part
-    over the corner limit spilling whole islands into parts with room."""
+    over the corner limit spilling whole islands into parts with room - only
+    into `targets` (part indices; all by default), see drawn_rigidly."""
     me = gobj.data
     attr = me.attributes.get(PART_ATTRIBUTE)
     values = [0] * len(me.polygons)
@@ -703,10 +704,10 @@ def _partition(gobj, n_parts):
         parts[i] = [f for isl in keep for f in isl]
         totals[i] = total
         for isl, c in spill:
-            target = next((j for j in range(n_parts) if j != i and totals[j] + c <= MAX_PART_CORNERS), None)
+            allowed = range(n_parts) if targets is None else targets
+            target = next((j for j in sorted(allowed) if j != i and totals[j] + c <= MAX_PART_CORNERS), None)
             if target is None:
-                raise ValueError(f"{gobj.name} has more geometry than its {n_parts} game parts can hold "
-                                 f"({MAX_PART_CORNERS} face corners each) - reduce the polygon count")
+                raise _too_heavy(gobj.name, estimate_corners(me))
             parts[target].extend(isl)
             totals[target] += c
     return parts
@@ -722,6 +723,33 @@ def is_rigid_attachment(asset):
         if len(used) > 1:
             return False
     return bool(own)
+
+
+def drawn_rigidly(asset):
+    """True for a part whose .bin in the game has a single weight combination.
+    The game draws such a part with that one blend whatever the file holds:
+    Leon's RE8 body spilled into pl08_006/012 (holster pieces, one blend of
+    bones 2 and 11) came out shattered in game, and Ada's knife (pl16_010)
+    is one too. Never a place for geometry another part cannot hold."""
+    from .structs.re4_uhd_bin import Re4UhdBin
+    data = bytes(asset.albam_asset.original_bytes)
+    if not data:
+        return False
+    try:
+        parsed = Re4UhdBin.from_bytes(data)
+        parsed._read()
+    except Exception:
+        return False
+    return len(parsed.weights) <= 1
+
+
+def _too_heavy(name, corners, rigid_names=()):
+    note = (f" (the game draws {', '.join(rigid_names)} rigidly, so they cannot take it)"
+            if rigid_names else "")
+    return ValueError(
+        f"{name} has {corners} face corners; one part holds {MAX_PART_CORNERS} and no other part of its "
+        f"group has room for the rest{note} - reduce it to about {MAX_PART_CORNERS - SPILL_MARGIN} face "
+        f"corners ({100 * (MAX_PART_CORNERS - SPILL_MARGIN) // max(corners, 1)}% of now)")
 
 
 def spill_oversized_parts(assembly, visible_only=False):
@@ -759,8 +787,9 @@ def spill_oversized_parts(assembly, visible_only=False):
         # A part hidden in game is one triangle on one bone, which reads as
         # a rigid attachment: hidden parts are the first place to go, not
         # left out (Leon's body replaced whole found "none" to spill into).
-        siblings = [a for a in assets if a is not asset and
-                    a.get(GROUP_PROPERTY) == asset.get(GROUP_PROPERTY) and
+        group = [a for a in assets if a is not asset and a.get(GROUP_PROPERTY) == asset.get(GROUP_PROPERTY)]
+        rigid = [a for a in group if drawn_rigidly(a)]
+        siblings = [a for a in group if a not in rigid and
                     (a.get(HIDDEN_PROPERTY) or not is_rigid_attachment(a))]
 
         def empty(a):
@@ -793,10 +822,7 @@ def spill_oversized_parts(assembly, visible_only=False):
             for isl, c in spill:
                 target = next((a for a in order if space[a.name] >= c), None)
                 if target is None:
-                    raise ValueError(
-                        f"{asset.name} has {total} face corners; a part holds {MAX_PART_CORNERS}, and the "
-                        f"other parts of its group ({', '.join(a.name for a in siblings) or 'none'}) have "
-                        f"no room left for the rest - reduce the polygon count")
+                    raise _too_heavy(asset.name, total, [a.name for a in rigid])
                 space[target.name] -= c
                 entry = plan.setdefault(target.name, [target, [], 0])
                 entry[1].extend(isl)
@@ -889,7 +915,7 @@ def sync_group(gobj, as_empty=False):
     else:
         if mesh_signature(gobj) == gobj.get(GROUP_FINGERPRINT_PROPERTY):
             return []
-        partition = _partition(gobj, len(parts))
+        partition = _partition(gobj, len(parts), {i for i, p in enumerate(parts) if not drawn_rigidly(p)})
     signatures = json.loads(gobj.get(PART_SIGNATURES_PROPERTY, "[]"))
     changed = []
     names = [g.name for g in gobj.vertex_groups]
