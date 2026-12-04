@@ -5,11 +5,12 @@ from mathutils import Vector
 import math
 import re
 import struct
+import warnings
 from ...registry import blender_registry
 from ...vfs import VirtualFile, VirtualFileData
 from ...lib.blender import material_uses_nodes
 from ...lib.misc import chunks
-from ...exceptions import AlbamCheckFailure
+from ...exceptions import AlbamCheckFailure, AlbamExportWarning
 from .structs.re4_uhd_bin import Re4UhdBin
 from .material import build_blender_materials
 from .textures import TextureExport
@@ -686,7 +687,58 @@ def _resolve_tpl(vfile, bin, context):
         chosen = next((vf for vf in vfs.file_list if vf.name == selected), None)
         if chosen is not None:
             return chosen
+    known = _catalog_tpl(vfs, vfile)
+    if known is not None:
+        return known
+    named = _same_name_tpl(vfs, vfile)
+    if named is not None:
+        return named
     return choose_tpl(vfs, vfile, bin)
+
+
+def _same_name_tpl(vfs, vfile):
+    """For a cutscene part (an .evd entry such as event/model/ev0100/ev0101.bin)
+    the .tpl of the same name next to it - what the scene's set_parts packet
+    pairs it with. Entries of an .evd carry no number, so choose_tpl's
+    "nearest .tpl" rule cannot tell them apart: Ashley's face got the
+    scene's slots 2-4 instead of her own 21-23."""
+    path = (getattr(vfile, "relative_path", "") or "").replace("\\", "/").lstrip("/")
+    if "/" not in path or not path.lower().endswith(".bin") or not hasattr(vfile, "tree_node"):
+        return None   # a room's embedded model (scenario.py) has no path of its own
+    wanted = path[:-4] + ".tpl"
+    root_id = vfile.tree_node.root_id
+    return next((vf for vf in vfs.file_list if vf.tree_node.root_id == root_id and
+                 (vf.relative_path or "").replace("\\", "/").lstrip("/") == wanted), None)
+
+
+def _catalog_tpl(vfs, vfile):
+    """The .tpl the character catalog says this model uses, or None.
+
+    Where a model's slot count fits several .tpl files of its archive, the
+    layout heuristic in choose_tpl can pick the wrong one: Leon's hand poses
+    (pl00_014..021) sit right after the 2-slot .tpl they use, and the rule
+    "prefer the .tpl that follows" picked the radio's, far away - the hands
+    imported wearing a phone keypad. The catalog records those cases.
+    """
+    from .chararc import bio4_relative, catalog_lookup, load_catalog
+    root = vfile.root_vfile
+    _bio4, rel = bio4_relative(root.absolute_path if root else "")
+    if not rel:
+        return None
+    try:
+        # A cutscene holds several characters: any of theirs may name this part.
+        overrides = {}
+        for char_id in load_catalog().get("characters", {}):
+            _char, target = catalog_lookup(rel, char_id=char_id)
+            overrides.update((target or {}).get("tpl_overrides") or {})
+    except (OSError, ValueError):
+        return None
+    wanted = overrides.get(vfile.display_name)
+    if not wanted:
+        return None
+    root_id = vfile.tree_node.root_id
+    return next((vf for vf in vfs.file_list
+                 if vf.tree_node.root_id == root_id and vf.display_name == wanted), None)
 
 
 def _get_tpl_files_enum(self, context):
@@ -1432,7 +1484,49 @@ def _texture_export(bl_obj, bl_mesh_objs, bl_materials, app_id):
                 bindings.append((bl_material, field, image))
     mesh_properties = bl_mesh_objs[0].data.albam_custom_properties.get_custom_properties_for_appid(
         app_id)
-    return TextureExport(app_id, bl_obj.name, mesh_properties.tpl_id, bindings, carried)
+    tpl_id = _catalog_export_tpl(bl_obj.name, mesh_properties.tpl_id)
+    return TextureExport(app_id, bl_obj.name, tpl_id, bindings, carried)
+
+
+def _catalog_export_tpl(model_name, tpl_id):
+    """The .tpl to write a model's texture slots against: the catalog's
+    (tpl_overrides) when it names one, else the one it was imported with.
+
+    A scene imported before the catalog named a part's .tpl keeps the old
+    choice: Ashley's face imported with the 4-slot head .tpl got its new
+    textures at slots 4-5, which pl15 draws from its 7-slot one - hair."""
+    from .textures import _find_vfile
+    vfs = bpy.context.scene.albam.vfs
+    imported = _find_vfile(tpl_id) if tpl_id else None
+    if imported is None:
+        return tpl_id
+    root_id = imported.tree_node.root_id
+    if model_name.endswith("_armature"):            # the export's object is the model's armature
+        model_name = model_name[:-len("_armature")]
+    part = next((vf for vf in vfs.file_list if vf.tree_node.root_id == root_id and
+                 vf.display_name == model_name), None)
+    known = _catalog_tpl(vfs, part) if part is not None else None
+    return known.display_name if known is not None else tpl_id
+
+
+# material_flag says which texture slots the game binds (see re4-uhd-bin.ksy):
+# a slot holding a texture with its bit clear is ignored in game.
+_SLOT_FLAG_BITS = (("bump_map", 0x01), ("opacity_map", 0x04), ("custom_specular_map", 0x10))
+
+
+def _synced_material_flag(custom_properties, dst_material):
+    """material_flag with the bit of every slot that gained a texture in
+    Blender set, and of every slot that lost one cleared. Slots left as they
+    came keep their bit untouched, so an unedited material is unchanged."""
+    flag = dst_material.material_flag
+    for field, bit in _SLOT_FLAG_BITS:
+        before = getattr(custom_properties, field)
+        after = getattr(dst_material, field)
+        if before == NO_TEXTURE and after != NO_TEXTURE:
+            flag |= bit
+        elif before != NO_TEXTURE and after == NO_TEXTURE:
+            flag &= ~bit
+    return flag
 
 
 def _serialize_material(dst_bin, bl_material, strip_lengths, app_id, slots=None):
@@ -1471,6 +1565,7 @@ def _serialize_material(dst_bin, bl_material, strip_lengths, app_id, slots=None)
                 # the carried indices stand.
                 continue
             setattr(dst_material, field, index)
+        dst_material.material_flag = _synced_material_flag(custom_properties, dst_material)
 
     dst_face_index = dst_bin.FaceIndex(_parent=dst_material, _root=dst_bin._root)
     strips = []
@@ -1796,6 +1891,57 @@ def export_room_model(bl_mesh, template_bytes, app_id="re4uhd"):
         bpy.data.objects.remove(bl_mesh_ob)
 
 
+def _meshes_to_write(bl_mesh_objs, part=None):
+    """The meshes of a part to write, the one carrying the game's record of
+    the part first.
+
+    The header, the bone table and the slot count are read off the first
+    mesh. Children come in name order, so a modder's "AHolster" or "ASkin"
+    sorted ahead of the imported "pl16_000.bin.000" and Ada's body was
+    written with no bones at all (Leon's "pl00_002Gas.bin" happened to sort
+    after his original). The imported mesh - the one with a bone table
+    record - goes first; if it is hidden and "Export only visible meshes" is
+    on, it is not written, and its record is handed to the first mesh that is.
+    """
+    import os
+    recorded = [m for m in bl_mesh_objs if m.get(BONE_IDS_PROPERTY)]
+    # A modder's mesh can carry another part's record (made from a copy of
+    # pl16_000, it then went into pl16_010): Ada's pl16_010 was written with
+    # pl16_000's bone parents - its repeated bone 9, a root, re-parented -
+    # and the game crashed. The part's own imported mesh is named after the
+    # part's file ("pl16_010.bin", "pl16_010.bin.002"); its record wins.
+    rel = getattr(getattr(part, "albam_asset", None), "relative_path", "") or ""
+    part_file = os.path.basename(rel.replace("\\", "/")).lower()
+    own = [m for m in recorded if part_file and m.name.lower().startswith(part_file)]
+    template = (own or recorded or [None])[0]
+    settings = getattr(getattr(bpy.context.scene, "albam", None), "export_settings", None)
+    meshes = list(bl_mesh_objs)
+    if getattr(settings, "export_visible", False):
+        shown = [m for m in meshes if m.visible_get()]
+        if shown:
+            meshes = shown
+    meshes.sort(key=lambda m: (m is not template, not m.get(BONE_IDS_PROPERTY)))
+    if template is not None and meshes[0] is not template:
+        _take_part_record(template, meshes[0])
+    if template is not None:
+        # Every other mesh's record is read too (tables are unioned): a
+        # foreign one would add its parents for the ids it shares.
+        for m in meshes[1:]:
+            if m is not template and m.get(BONE_IDS_PROPERTY) and m not in own:
+                for key in [k for k in m.keys() if k.startswith("cie.bone")]:
+                    del m[key]
+    return meshes
+
+
+def _take_part_record(src, dst):
+    """Give `dst` the part's record carried by `src`, replacing whatever
+    record `dst` had (another part's, when it was made from a copy)."""
+    from .assembly import copy_part_properties
+    for key in [k for k in dst.keys() if k.startswith("cie.")]:
+        del dst[key]
+    copy_part_properties(src, dst)
+
+
 @blender_registry.register_export_function(app_id="re4uhd", extension="bin")
 def export_bin(bl_obj):
     """Serialize a Blender object back to a mesh .bin.
@@ -1819,12 +1965,29 @@ def export_bin(bl_obj):
             solution="Select the imported model's armature, or its mesh",
         )
 
-    _, armature = _classify_mesh_ob(bl_mesh_objs[0])
+    all_meshes = bl_mesh_objs
+    bl_mesh_objs = _meshes_to_write(bl_mesh_objs, bl_obj)
+    # The part's armature, from the meshes written first, then from any mesh
+    # of the part - a hidden original still says which armature it follows.
+    _, armature = next((c for c in map(_classify_mesh_ob, list(bl_mesh_objs) + list(all_meshes))
+                        if c[1] is not None), (None, None))
     if armature is None and bl_obj.type == "ARMATURE":
         armature = bl_obj
 
     (groups, positions, normals, uvs, weight_indices,
      weight_table, source_vertices) = _collect_geometry(bl_mesh_objs, armature)
+    if armature and len(weight_table) > SHIPPED_MAX_WEIGHT_MAPS:
+        # Past 255 combinations Leon's RE8 body broke into hundreds of pieces
+        # in game: fitted here as Export Character ARC does, so a part
+        # imported and exported on its own gets the same.
+        from .replace import fit_weights
+        fit_weights([o for o in bl_mesh_objs if o.vertex_groups])
+        (groups, positions, normals, uvs, weight_indices,
+         weight_table, source_vertices) = _collect_geometry(bl_mesh_objs, armature)
+    from .assembly import flat_shading_note
+    flat = flat_shading_note(bl_mesh_objs)
+    if flat:
+        warnings.warn(flat, AlbamExportWarning)
 
     num_vertices = len(positions)
     if num_vertices > MAX_VERTICES:
@@ -1834,8 +1997,14 @@ def export_bin(bl_obj):
             details=f"The limit is {MAX_VERTICES}. Corners are shared along a triangle "
                     f"strip but never across a UV seam or a shading split, so a mesh "
                     f"needs somewhere between one and three per triangle.",
-            solution="Reduce the polygon count, or split the model across several meshes",
+            solution=(f"{flat}. " if flat else "") + (
+                "For a character imported whole, use Export Character ARC with \"Don't group meshes by "
+                "vertex format\": accessories go whole into parts of their own. Otherwise reduce the "
+                "polygon count"),
         )
+
+    if armature:
+        _warn_weight_map_budget(bl_obj.name, len(weight_table))
 
     dst_bin = Re4UhdBin()
     dst_bin.header = _serialize_header(dst_bin, bl_mesh_objs[0])
@@ -1856,6 +2025,7 @@ def export_bin(bl_obj):
     textures = _texture_export(bl_obj, bl_mesh_objs, [m for m, _ in groups], app_id)
     if textures.num_slots is not None:
         dst_bin.header.num_tpl = max(dst_bin.header.num_tpl, textures.num_slots)
+        _propagate_num_tpl(bl_mesh_objs[0], textures.num_slots, app_id)
     dst_bin.materials = [
         _serialize_material(dst_bin, bl_material, strip_lengths, app_id, textures.slots)
         for bl_material, strip_lengths in groups]
@@ -1883,6 +2053,60 @@ def export_bin(bl_obj):
 
     data_bytes = _layout_and_write(dst_bin, num_vertices)
     return [VirtualFileData(app_id, asset.relative_path, data_bytes=data_bytes)] + textures.vfiles
+
+
+# The most distinct weight maps (bone/weight combinations) a shipped model
+# carries: measured over all 2726 mesh .bin files of an install's
+# Em/*.udas.lfs archives, the maximum is exactly 255 and none exceed it. The
+# format can store more (num_weights2), but the unpatched game is reported
+# to crash past this; memory patches (re4_tweaks-era DLLs) lift it.
+SHIPPED_MAX_WEIGHT_MAPS = 255
+
+
+def _warn_weight_map_budget(name, count):
+    """Warn - not refuse - when a model needs more weight maps than any
+    shipped one: it may still be wanted by someone running a memory patch."""
+    if count <= SHIPPED_MAX_WEIGHT_MAPS:
+        return
+    warnings.warn(
+        f"{name} uses {count} distinct bone-weight combinations; no model the game "
+        f"ships uses more than {SHIPPED_MAX_WEIGHT_MAPS}, and the unpatched game is "
+        f"reported to crash past that. Reduce it (fewer influences per vertex, "
+        f"quantize weights, or split the mesh) unless you run a memory patch.",
+        AlbamExportWarning,
+    )
+
+
+def _propagate_num_tpl(bl_mesh_ob, num_slots, app_id):
+    """Raise the recorded slot count of every model sharing this one's .tpl.
+
+    A .tpl that gained slots is one file shared by all the models that
+    address it, and each of them states the count in its own header. Only
+    raising it on the model that added the texture left its siblings with the
+    old count, which can make choose_tpl pair them with the wrong .tpl on
+    re-import (#395). Siblings exported after this one now write the new
+    count; one exported before it in the same session needs exporting again,
+    which is what the returned names are for.
+    """
+    own = bl_mesh_ob.data.albam_custom_properties.get_custom_properties_for_appid(app_id)
+    tpl_id = own.tpl_id
+    own.num_tpl = max(own.num_tpl, num_slots)
+    raised = []
+    if not tpl_id:
+        return raised
+    for mesh in bpy.data.meshes:
+        if mesh == bl_mesh_ob.data or not getattr(mesh, "albam_custom_properties", None):
+            continue
+        try:
+            props = mesh.albam_custom_properties.get_custom_properties_for_appid(app_id)
+        except Exception:
+            continue
+        if getattr(props, "tpl_id", "") == tpl_id and props.num_tpl < num_slots:
+            props.num_tpl = num_slots
+            raised.append(mesh.name)
+    if raised:
+        print(f"[re4uhd] {tpl_id} now has {num_slots} slots; raised num_tpl on {raised}")
+    return raised
 
 
 def _serialize_header(dst_bin, bl_mesh_ob):

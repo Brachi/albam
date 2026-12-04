@@ -245,6 +245,10 @@ class ALBAM_PT_FileExplorer2(bpy.types.Panel):
         col.operator("albam.patch", icon="FILE_REFRESH", text="")
         col.operator("albam.find_and_replace", icon="ZOOM_ALL", text="")
         col.operator("albam.remove_exported", icon="X", text="")
+        if context.scene.albam.apps.app_selected == "re4uhd":
+            # RE4 UHD only: package the exported model as a character .arc
+            # instead of rewriting game files (engines/cie/chararc_ui.py).
+            col.operator("albam.export_character_arc", icon="OUTLINER_OB_ARMATURE", text="")
         col = split.column()
         col.template_list(
             "ALBAM_UL_ExportedFileList",
@@ -369,6 +373,25 @@ class ALBAM_OT_Export(bpy.types.Operator):
         return item
 
 
+ORIGINAL_BACKUP_SUFFIX = ".albam-orig"
+
+
+def _backup_original(path):
+    """Copy `path` to `path` + ORIGINAL_BACKUP_SUFFIX before it is replaced,
+    unless it does not exist or a backup already does (the first copy is the
+    original; later ones would be albam's own output). Returns the backup's
+    path when one was made, else None. The game opens files by exact name, so
+    the copy sitting beside the original is never loaded in its place."""
+    import shutil
+    if not os.path.isfile(path):
+        return None
+    backup = path + ORIGINAL_BACKUP_SUFFIX
+    if os.path.exists(backup):
+        return None
+    shutil.copy2(path, backup)
+    return backup
+
+
 @blender_registry.register_blender_type
 class ALBAM_OT_Pack(bpy.types.Operator):
     """Save resources as a new archive"""
@@ -471,9 +494,6 @@ class ALBAM_OT_Pack(bpy.types.Operator):
             (item_i.app_id, extension))
         companions = companion_writer(path_i, files_e, **options) if companion_writer else {}
 
-        with open(self.filepath, "wb") as f:
-            f.write(archive)
-
         # A companion's relative path is laid out from the parent of the
         # archive's own folder: that is where the game, and the importer,
         # look for what sits beside an archive's folder (RE4 UHD's texture
@@ -481,15 +501,35 @@ class ALBAM_OT_Pack(bpy.types.Operator):
         # or into a mod folder that mirrors its layout, then just works, and
         # re-importing the saved archive finds what was written with it.
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(self.filepath)))
+        companion_paths = {os.path.join(base_dir, relative_path): data
+                           for relative_path, data in companions.items()}
+
+        # Companions are files the user never picked in the file browser, so
+        # saving into an install used to overwrite shipped texture packs with
+        # no backup (#395). Before anything is written, every file about to
+        # be replaced - the archive and its companions - is copied aside
+        # once, keeping the first original. Engines without companions (all
+        # but RE4 UHD) keep the behaviour they always had.
+        backed_up = []
+        if companion_writer is not None:
+            for target in [self.filepath, *companion_paths]:
+                backup = _backup_original(target)
+                if backup:
+                    backed_up.append(backup)
+
+        with open(self.filepath, "wb") as f:
+            f.write(archive)
+
         written = []
-        for relative_path, data in companions.items():
-            companion_path = os.path.join(base_dir, relative_path)
+        for companion_path, data in companion_paths.items():
             os.makedirs(os.path.dirname(companion_path), exist_ok=True)
             with open(companion_path, "wb") as f:
                 f.write(data)
             written.append(companion_path)
         if written:
             self.report({'INFO'}, f"Also wrote {', '.join(sorted(written))}")
+        if backed_up:
+            self.report({'INFO'}, f"Originals backed up as {', '.join(sorted(backed_up))}")
 
     @classmethod
     def poll(cls, context):

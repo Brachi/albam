@@ -146,6 +146,29 @@ def test_entries_numbered_past_the_last_are_appended(pack):
         (FAKE_DDS + b"\x05", 1), (FAKE_TGA, 0)])
 
 
+def test_an_unmatched_replacement_beside_an_appended_one_is_an_error(pack):
+    """Issue #395: once anything was being appended, a replacement matching
+    no entry (here: entry 000 under the extension its flag does not give it)
+    was dropped without a word, and the edit it carried was lost."""
+    with pytest.raises(ValueError, match="matched no entry"):
+        _rebuild_pack(pack, {"0d104000_000.tga": FAKE_TGA,
+                             "0d104000_003.dds": FAKE_DDS})
+
+
+def test_an_unmatched_replacement_beside_a_matched_one_is_an_error(pack):
+    name, data = _entries(pack)[1]
+    with pytest.raises(ValueError, match="matched no entry"):
+        _rebuild_pack(pack, {name: data[:16], "0d104000_000.tga": FAKE_TGA})
+
+
+def test_matched_and_appended_replacements_together_still_work(pack):
+    before = _entries(pack)
+    name, data = before[1]
+    rebuilt = _rebuild_pack(pack, {name: data[:16], "0d104000_003.dds": FAKE_DDS})
+    after = _entries(rebuilt)
+    assert [d for _n, d in after] == [before[0][1], data[:16], before[2][1], FAKE_DDS]
+
+
 def test_a_gap_in_appended_entries_is_an_error(pack):
     with pytest.raises(ValueError, match="without gaps"):
         _rebuild_pack(pack, {"0d104000_009.dds": b""})

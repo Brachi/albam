@@ -1,4 +1,4 @@
-from collections import Counter, namedtuple
+from collections import Counter
 import os
 import struct
 import zlib
@@ -28,6 +28,18 @@ _PACK_DIRECTORIES = []
 # textures resolvable for a model re-imported from an export root, which has
 # no path on disk to find the pack from.
 _PACK_CACHE = {}
+# What exports of this Blender session added to each .tpl and pack - see
+# TextureExport._add_slots. Keyed by archive, .tpl name and the game .tpl's
+# crc, so a re-import of a different file starts afresh.
+_EXPORT_SESSION = {}
+_EXPORT_PACK_NEXT = {}
+
+
+def reset_export_session():
+    """Forget what earlier exports added: the next export starts from the
+    game's .tpl again (a whole-character export does, writing every part)."""
+    _EXPORT_SESSION.clear()
+    _EXPORT_PACK_NEXT.clear()
 
 
 def _texture_pack_archive(pack_name, model_root):
@@ -261,6 +273,53 @@ def _load_pack(pack_name, model_root):
     return textures
 
 
+def _original_path(path):
+    """`path`, or Fluffy Mod Manager's backup of it while a mod installed
+    through Fluffy replaces it (see fluffy.py)."""
+    from .fluffy import UnknownFluffyFolder, original_file
+    try:
+        return original_file(path) or path
+    except UnknownFluffyFolder as error:
+        # Never block a plain export over this: number from the install as
+        # before, and let Export Character ARC - which needs the originals -
+        # say so plainly.
+        print(f"albam: {error}")
+        return path
+
+
+def _load_original_pack(pack_name, model_root):
+    """{texture index: (name, bytes)} of a pack's original when a Fluffy mod
+    replaces the installed copy, else None (read the install as usual).
+    Kept out of _PACK_CACHE, which holds what import read: the install."""
+    from .fs import LfsFS
+    path = _texture_pack_archive(pack_name, model_root)
+    if path is None:
+        return None
+    original = _original_path(path)
+    if original == path:
+        return None
+    st = os.stat(original)
+    key = (os.path.normcase(original), st.st_size, st.st_mtime_ns)
+    if key in _ORIGINAL_PACKS:
+        return _ORIGINAL_PACKS[key]
+    if not original.lower().endswith(".lfs"):
+        textures = _read_plain_pack(original)
+    else:
+        pack_fs = LfsFS(original)
+        try:
+            textures = {index: (name, pack_fs.readbytes("/" + name))
+                        for name in (p.lstrip("/") for p in pack_fs.walk.files())
+                        for index in [_texture_index(name)] if index is not None}
+        finally:
+            pack_fs.close()
+    _ORIGINAL_PACKS.clear()   # one character's packs at a time is plenty
+    _ORIGINAL_PACKS[key] = textures
+    return textures
+
+
+_ORIGINAL_PACKS = {}
+
+
 def _read_plain_pack(pack_path):
     """A pack stored uncompressed, with no .lfs around it.
 
@@ -328,6 +387,11 @@ def _create_blender_image_from_tex(tpl):
     name = _image_name(app_id, texture_name, tpl["tpl_index"])
     bl_image = bpy.data.images.get(name)
     if bl_image:
+        # Shared with a model imported before this one. Record that this
+        # .tpl holds it too, or exporting this model would take its own
+        # texture for a foreign one and append a duplicate slot (#395).
+        custom_properties = bl_image.albam_custom_properties.get_custom_properties_for_appid(app_id)
+        record_tpl_slot(custom_properties, tpl["tpl_name"], tpl["tpl_index"])
         return bl_image
 
     # Dimensions come from the packed file's own header once Blender reads it;
@@ -343,9 +407,52 @@ def _create_blender_image_from_tex(tpl):
     custom_properties.tpl_id = tpl["tpl_name"]
     custom_properties.pack_id = tpl["pack_name"]
     custom_properties.tpl_index = tpl["tpl_index"]
+    record_tpl_slot(custom_properties, tpl["tpl_name"], tpl["tpl_index"])
     custom_properties.pack_entry = texture_name
     custom_properties.source_crc = _crc(data)
     return bl_image
+
+
+# An image can be shared by several .tpl files (one pack serves a whole
+# character archive), so `tpl_id` / `tpl_index` - the first importer's - are
+# not the whole story. `tpl_slots` lists every (.tpl, slot) pair the image was
+# imported under, as "name=slot" joined by TPL_SLOTS_SEPARATOR.
+TPL_SLOTS_SEPARATOR = ";"
+
+
+def _parse_tpl_slots(value):
+    slots = {}
+    for item in (value or "").split(TPL_SLOTS_SEPARATOR):
+        name, sep, index = item.rpartition("=")
+        if sep and name and index.lstrip("-").isdigit():
+            slots[name] = int(index)
+    return slots
+
+
+def record_tpl_slot(custom_properties, tpl_name, tpl_index):
+    """Note that `tpl_name` holds this image at `tpl_index`."""
+    if not tpl_name or tpl_index < 0:
+        return
+    slots = _parse_tpl_slots(custom_properties.tpl_slots)
+    if slots.get(tpl_name) == tpl_index:
+        return
+    slots.setdefault(tpl_name, tpl_index)
+    custom_properties.tpl_slots = TPL_SLOTS_SEPARATOR.join(
+        f"{name}={index}" for name, index in slots.items())
+
+
+def tpl_slot_for(custom_properties, tpl_id):
+    """The slot `tpl_id` holds this image at, or None if it isn't one of its
+    .tpl files. Falls back to the single tpl_id/tpl_index pair older scenes
+    recorded before tpl_slots existed."""
+    if not tpl_id:
+        return None
+    slots = _parse_tpl_slots(custom_properties.tpl_slots)
+    if tpl_id in slots:
+        return slots[tpl_id]
+    if custom_properties.tpl_id == tpl_id and custom_properties.tpl_index >= 0:
+        return custom_properties.tpl_index
+    return None
 
 
 @blender_registry.register_custom_properties_image("tex_cie", ("re4uhd",))
@@ -356,6 +463,8 @@ class TexCIECustomProperties(bpy.types.PropertyGroup):
     # Which slot of that .tpl this image came from; -1 for an image albam
     # didn't import (one the user brought in themselves).
     tpl_index: bpy.props.IntProperty(default=-1)
+    # Every (.tpl, slot) the image was imported under - see record_tpl_slot.
+    tpl_slots: bpy.props.StringProperty(default="")
     # The pack entry the image's bytes came from ("44000002_007.dds"), and a
     # CRC-32 of those bytes - what tells an image edited since import from
     # one left alone (see TextureExport). 0 when the scene has neither
@@ -376,7 +485,7 @@ class TexCIECustomProperties(bpy.types.PropertyGroup):
 
     # XXX copy paste in mesh, material
     # Set by the importer from the .tpl entry, not present on it.
-    _NOT_ON_SOURCE = ("tpl_id", "pack_id", "tpl_index", "pack_entry", "source_crc")
+    _NOT_ON_SOURCE = ("tpl_id", "pack_id", "tpl_index", "tpl_slots", "pack_entry", "source_crc")
 
     def set_from_source(self, mesh):
         # XXX assume only properties are part of annotations
@@ -412,64 +521,24 @@ def _crc(data):
     return (zlib.crc32(data) & 0x7FFFFFFF) or 1
 
 
-# A .tpl, as every character, enemy and room one in the game lays it out: a
-# 12-byte header (magic, slot count, offset of the slot table), an 8-byte
-# table entry per slot (offset of its info, offset of its palette - always 0
-# here), a 36-byte info per slot, the 8-byte (pack id, texture index) each
-# info points at, and zero padding to TPL_ALIGNMENT. The handful of system
-# .tpl files that carry palettes are not written.
-TPL_HEADER_SIZE = 12
-TPL_TABLE_ENTRY_SIZE = 8
-TPL_INFO_SIZE = 36
-TPL_IDS_SIZE = 8
-TPL_ALIGNMENT = 32
-# Where a tpl_info keeps the offset of its ids (see structs/tpl.ksy).
-TPL_INFO_ID_OFFSET = 8
-# A material names a slot in one byte, and 0xFF is "no texture".
-TPL_MAX_SLOTS = 0xFF
-
-TplSlot = namedtuple("TplSlot", ("info", "pack_id", "texture_id"))
+# .tpl layout, reading and writing live in tpl_io (no bpy there, so code
+# outside Blender can use them too); re-exported here under the old names.
+from .tpl_io import (  # noqa: E402,F401
+    TPL_ALIGNMENT, TPL_HEADER_SIZE, TPL_IDS_SIZE, TPL_INFO_FORMAT, TPL_INFO_ID_OFFSET,
+    TPL_INFO_SIZE, TPL_MAX_SLOTS, TPL_TABLE_ENTRY_SIZE, TplSlot, build_tpl, read_tpl,
+)
 
 
-def read_tpl(data):
-    """(magic, [TplSlot]) for a .tpl laid out as build_tpl writes one.
-
-    `info` is the slot's 36-byte tpl_info as stored, id offset included;
-    build_tpl rewrites that word.
-    """
-    magic, count, table_offset = struct.unpack_from("<3I", data)
-    slots = []
-    for i in range(count):
-        info_offset, palette_offset = struct.unpack_from(
-            "<2I", data, table_offset + i * TPL_TABLE_ENTRY_SIZE)
-        if palette_offset:
-            raise NotImplementedError(
-                "this .tpl carries palettes, which only a few system files do; "
-                "albam does not write those")
-        info = bytes(data[info_offset:info_offset + TPL_INFO_SIZE])
-        ids_offset = struct.unpack_from("<I", info, TPL_INFO_ID_OFFSET)[0]
-        pack_id, texture_id = struct.unpack_from("<2I", data, ids_offset)
-        slots.append(TplSlot(info, pack_id, texture_id))
-    return magic, slots
-
-
-def build_tpl(magic, slots):
-    """A whole .tpl holding `slots`, laid out the way the game's are."""
-    count = len(slots)
-    infos_start = TPL_HEADER_SIZE + count * TPL_TABLE_ENTRY_SIZE
-    ids_start = infos_start + count * TPL_INFO_SIZE
-
-    out = bytearray(struct.pack("<3I", magic, count, TPL_HEADER_SIZE))
-    for i in range(count):
-        out += struct.pack("<2I", infos_start + i * TPL_INFO_SIZE, 0)
-    for i, slot in enumerate(slots):
-        info = bytearray(slot.info)
-        struct.pack_into("<I", info, TPL_INFO_ID_OFFSET, ids_start + i * TPL_IDS_SIZE)
-        out += info
-    for slot in slots:
-        out += struct.pack("<2I", slot.pack_id, slot.texture_id)
-    out += b"\x00" * (-len(out) % TPL_ALIGNMENT)
-    return bytes(out)
+def _info_from_properties(custom_properties):
+    """A tpl_info built from the slot values an image recorded on import
+    (TexCIECustomProperties.set_from_source). The size is set afterwards by
+    _with_size and the id offset by build_tpl."""
+    cp = custom_properties
+    return struct.pack(
+        TPL_INFO_FORMAT, 0, 0, cp.pixel_format_type & 0xFFFFFFFF, 0,
+        cp.wrap_s & 0xFFFFFFFF, cp.wrap_t & 0xFFFFFFFF,
+        cp.min_filter & 0xFFFFFFFF, cp.mag_filter & 0xFFFFFFFF, cp.lod_bias,
+        cp.enable_lod & 0xFF, cp.min_lod & 0xFF, cp.max_lod & 0xFF, cp.is_compressed & 0xFF)
 
 
 def _with_size(info, width, height):
@@ -527,6 +596,20 @@ def _image_was_edited(bl_image, custom_properties):
             solution="Check the image's file path, or pack it back into the .blend",
         )
     return current is None or _crc(current) != custom_properties.source_crc
+
+
+def _encode_keeping_alpha(bl_image, original):
+    """(bytes, extension) for a new normal map: RE4 keeps the normal's Y in
+    the alpha channel (engines/cie/material.py), which DXT1 throws away -
+    Leon's own normal maps are 32-bit TGAs. DXT5 keeps it at a quarter of
+    the TGA's size; a DDS the user made goes in as it is."""
+    current = _image_current_bytes(bl_image)
+    if current and current[:4] == b"DDS ":
+        return current, "dds"
+    if original[:4] != b"DDS ":
+        return image_to_tga(bl_image), "tga"
+    has_mipmaps = struct.unpack_from("<I", original, 28)[0] > 1
+    return image_to_dds(bl_image, "DXT5", mipmaps=has_mipmaps), "dds"
 
 
 def _encode_like(bl_image, original):
@@ -612,11 +695,15 @@ class TextureExport:
             imported = custom_properties.tpl_index >= 0 and custom_properties.pack_entry
             if imported and _image_was_edited(bl_image, custom_properties):
                 self._replace_pack_entry(bl_image, custom_properties)
-            # A slot with no .tpl recorded beside it is taken to be one of
-            # this model's: nothing says otherwise.
-            own = custom_properties.tpl_id in ("", self._tpl_id)
-            if custom_properties.tpl_index >= 0 and own:
-                self.slots[bl_image.name] = custom_properties.tpl_index
+            # One of this model's own textures if this model's .tpl is among
+            # the ones the image was imported under (#395: a shared image
+            # used to remember only the first). A slot with no .tpl recorded
+            # at all is taken to be this model's: nothing says otherwise.
+            own_slot = tpl_slot_for(custom_properties, self._tpl_id)
+            if own_slot is None and not custom_properties.tpl_id and custom_properties.tpl_index >= 0:
+                own_slot = custom_properties.tpl_index
+            if own_slot is not None:
+                self.slots[bl_image.name] = own_slot
             else:
                 pending.append((bl_material, field, bl_image, custom_properties))
 
@@ -630,15 +717,19 @@ class TextureExport:
         for _, _, bl_image in bindings:
             custom_properties = bl_image.albam_custom_properties.get_custom_properties_for_appid(
                 self.app_id)
+            names = set(_parse_tpl_slots(custom_properties.tpl_slots))
             if custom_properties.tpl_index >= 0 and custom_properties.tpl_id:
-                counts[custom_properties.tpl_id] += 1
+                names.add(custom_properties.tpl_id)
+            counts.update(names)
         return counts.most_common(1)[0][0] if counts else ""
 
     def _pack(self, pack_id):
-        """{texture index: (name, bytes)} of one pack."""
+        """{texture index: (name, bytes)} of one pack - the game's original
+        while a Fluffy mod replaces it (see fluffy.py)."""
         if pack_id not in self._packs:
             root = self._tpl_vfile.root_vfile if self._tpl_vfile else None
-            self._packs[pack_id] = _load_pack(f"{pack_id:08x}", root)
+            self._packs[pack_id] = (_load_original_pack(f"{pack_id:08x}", root) or
+                                    _load_pack(f"{pack_id:08x}", root))
         textures = self._packs[pack_id]
         if not textures:
             raise AlbamCheckFailure(
@@ -678,7 +769,9 @@ class TextureExport:
                 solution="Add the model's archive from the game folder to the VFS, "
                          "or any archive that sits beside the ImagePack folders",
             )
-        counts = {path: pack_entry_count(path) for _, path in copies}
+        # Numbered after the game's original, not after a Fluffy mod that
+        # already added textures to it (see fluffy.py).
+        counts = {path: pack_entry_count(_original_path(path)) for _, path in copies}
         if len(set(counts.values())) > 1:
             listed = ", ".join(f"{path}: {count}" for path, count in counts.items())
             raise AlbamCheckFailure(
@@ -717,7 +810,29 @@ class TextureExport:
                         f"archive the model came from",
                 solution="Add the model's archive back to the VFS and export again",
             )
-        return read_tpl(self._tpl_vfile.get_bytes())
+        return read_tpl(self._original_tpl_bytes())
+
+    def _original_tpl_bytes(self):
+        """The .tpl as the game shipped it. The VFS reads the install, and
+        while a Fluffy mod is installed that is the mod's .tpl - slots for the
+        mod's own textures included, which a new export would carry along
+        pointing past the end of the original pack (see fluffy.py).
+
+        Read from disk even with nothing installed: the VFS keeps what it
+        mounted, and a mod uninstalled after that is still what it holds."""
+        from .fs import LfsFS
+        root = self._tpl_vfile.root_vfile
+        path = getattr(root, "absolute_path", "") if root else ""
+        original = _original_path(path) if path else path
+        if not original or not original.lower().endswith(".lfs") or not os.path.isfile(original):
+            return self._tpl_vfile.get_bytes()
+        archive = LfsFS(original)
+        try:
+            name = "/" + (self._tpl_vfile.relative_path or self._tpl_vfile.display_name).lstrip("/\\")
+            data = archive._data.get(name.replace("\\", "/"))
+        finally:
+            archive.close()
+        return data if data is not None else self._tpl_vfile.get_bytes()
 
     def _add_slots(self, pending, carried):
         magic, slots = self._load_tpl()
@@ -732,7 +847,34 @@ class TextureExport:
         target_pack = Counter(slot.pack_id for slot in slots).most_common(1)[0][0]
         next_texture_id = self._entry_count_on_disk(target_pack)
 
+        # Parts sharing this .tpl are exported one at a time (Ada's body over
+        # pl16_000 and pl16_010), each starting from the game's .tpl: both put
+        # their new textures in slot 7 on, as pack entries 33 on, and the
+        # last export overwrote the other's. What earlier exports of this
+        # session added is carried on: their slots stay, numbering goes on
+        # after them, and an image already added keeps its slot.
+        root = self._tpl_vfile.root_vfile if self._tpl_vfile else None
+        root_key = getattr(root, "absolute_path", "") or ""
+        state = _EXPORT_SESSION.setdefault(
+            (root_key, self._tpl_id, _crc(build_tpl(magic, slots))),
+            {"slots": list(slots), "images": {}, "entries": {}})
+        slots = list(state["slots"])
+        pack_key = (root_key, target_pack)
+        next_texture_id = max(next_texture_id, _EXPORT_PACK_NEXT.get(pack_key, 0))
+
         for bl_material, field, bl_image, custom_properties in pending:
+            if bl_image.name in state["images"]:
+                index, entry = state["images"][bl_image.name]
+                self.slots[bl_image.name] = index
+                if entry:   # re-encoded: the image may have been repainted since
+                    template = slots[index]
+                    old = state["entries"][entry]
+                    if field == "bump_map":
+                        data, _ext = _encode_keeping_alpha(bl_image, old)
+                    else:
+                        data, _ext = _encode_like(bl_image, old)
+                    state["entries"][entry] = data
+                continue
             template = slots[0]
             carried_slot = carried.get((bl_material.name, field))
             if carried_slot is not None and carried_slot < original_count:
@@ -741,25 +883,33 @@ class TextureExport:
                 template = slots[carried_slot]
             _, template_bytes = self._pack(template.pack_id)[template.texture_id]
 
+            info = template.info
             if custom_properties.pack_entry:
                 # Imported from another .tpl: the texture is already in a
                 # pack - rewritten there above if it was edited - and only
-                # needs a slot here.
+                # needs a slot here. Its slot info (format, wrap, filtering)
+                # is its own, which the image recorded on import - not the
+                # template's, which describes some other texture (#395).
                 name = custom_properties.pack_entry
                 pack_id = int(custom_properties.pack_id, 16)
                 texture_id = _texture_index(name)
                 data = self._replaced.get(name) or self._pack(pack_id)[texture_id][1]
+                info = _info_from_properties(custom_properties)
             else:
-                data, extension = _encode_like(bl_image, template_bytes)
+                if field == "bump_map":
+                    data, extension = _encode_keeping_alpha(bl_image, template_bytes)
+                else:
+                    data, extension = _encode_like(bl_image, template_bytes)
                 pack_id, texture_id = target_pack, next_texture_id
                 next_texture_id += 1
-                self.vfiles.append(VirtualFileData(
-                    self.app_id, pack_entry_name(pack_id, texture_id, extension),
-                    data_bytes=data))
+                entry_name = pack_entry_name(pack_id, texture_id, extension)
+                state["entries"][entry_name] = data
 
             width, height = _dds_size(data) if data[:4] == b"DDS " else _tga_size(data)
-            slots.append(TplSlot(_with_size(template.info, width, height), pack_id, texture_id))
+            slots.append(TplSlot(_with_size(info, width, height), pack_id, texture_id))
             self.slots[bl_image.name] = len(slots) - 1
+            state["images"][bl_image.name] = (
+                len(slots) - 1, None if custom_properties.pack_entry else entry_name)
 
         if len(slots) > TPL_MAX_SLOTS:
             raise AlbamCheckFailure(
@@ -769,5 +919,11 @@ class TextureExport:
                 solution="Use fewer distinct new images",
             )
         self.num_slots = len(slots)
+        state["slots"] = slots
+        _EXPORT_PACK_NEXT[pack_key] = next_texture_id
+        # Every texture this session added to the pack, so this export alone
+        # carries everything its .tpl names.
+        for entry_name, data in state["entries"].items():
+            self.vfiles.append(VirtualFileData(self.app_id, entry_name, data_bytes=data))
         self.vfiles.append(VirtualFileData(
             self.app_id, self._tpl_id, data_bytes=build_tpl(magic, slots)))

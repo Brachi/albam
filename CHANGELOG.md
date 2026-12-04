@@ -7,6 +7,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Added
 
+- RE4 UHD character workflow (see `docs/re4uhd-character-packages.md`):
+  - Import whole character: every model part of a character on one skeleton,
+    grouped into Head & hair, Body, Hands (alternate poses hidden) and
+    Accessories, plus a Simple view of one editable object per group that
+    export splits back into the game's parts
+  - Character catalog: which archive is which character and game mode, its
+    packs, cutscene parts and per-part `.tpl` overrides (hands import with the
+    glove, not the radio). Leon and Ada's Separate Ways, Assignment Ada and
+    Mercenaries models verified in game
+  - Replace with selection (weights transferred and fitted, materials
+    converted), Attach mesh to part, Hide part in game, Fit weights to RE4
+    limits
+  - Autoset texture params for RE4: converts materials, marks new textures,
+    fills mesh header values, gives normal-mapped materials shine, fits
+    weights, warns about foreign and missing weights
+  - Export Character ARC: an R4CA package (`.arc`) holding only what changed,
+    bound to the files it was made against, plus a ready-to-install Fluffy
+    Mod Manager mod; packages can be combined. Reads originals from Fluffy's
+    backup while mods are installed; fast uncompressed test builds
+  - Leon's cutscene parts: one edit applied to all 139 cutscenes and their
+    scene packs
+  - Ashley (normal and Pop Star): Import whole character brings her cutscene
+    model; Export Character ARC applies the edit to her 27 cutscenes of that
+    outfit and to her gameplay model, weights renumbered through a bone map
+    between the two skeletons (not re-transferred)
+  - New textures on cutscene parts, appended to every scene pack
+  - An edit of Pop Star Ashley also goes to her second gameplay copy (pl15);
+    the normal outfit also goes to her castle copy (pl11) and to pl21 (whose
+    own face is kept); importing pl21 opens the normal cutscene model
+  - Ashley's face written alike to both of her head .tpl files, her hands
+    drawn with the body .tpl, and the hand pose only pl15 has filled from the
+    edited pl05 hand (found with a user's mod in game)
+  - Ada's cutscene models: the red dress (11 cutscenes, gameplay pl02) and
+    the spy outfit (13 cutscenes, gameplay pl0c), as for Ashley; a cutscene
+    may name a part otherwise (catalog `aliases`)
+  - Cutscene fingers no gameplay part weights stay out of the gameplay body
+    (they made a second, open hand on Assignment Ada)
+  - Export Character ARC of Mercenaries / Assignment Ada (pl0b/pl0c) puts her
+    glove where the weapons made only for Separate Ways Ada (her shotgun)
+    look for their hands' texture - body .tpl slot 0, until now the belt
+  - The slot-overflow refusal says how to get out of it (export every part
+    again)
+  - Parts over 65535 corners spill into the other parts of their group
+  - Crash checks before a mod is written (no bones, changed skeleton, texture
+    slots or entries that do not exist) and a warning, with the measured
+    limit, when a character model is too heavy for the unpatched game
 - Support for Resident Evil 4 UHD: import and export of characters and enemies, room
   import, and repacking edited files back into the game's archives. See
   `docs/modding-a-character.md` for the full edit-and-repack workflow.
@@ -52,6 +98,70 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Fixed
 
+- RE4 UHD Export Character ARC with "Export only visible meshes": the alternate
+  hand poses, hidden in the viewport by design, were written as invisible parts
+  when the character was not in the Simple view (Leon's hands vanished in game)
+- RE4 UHD Export Character ARC: a body replaced whole and over the 65535-corner
+  limit of one part failed ("other parts of its group (none)"): the parts
+  "Replace whole group" hides are one triangle on one bone, which read as a
+  rigid attachment and were left out of the spill. A model of several meshes
+  now gives geometry away from each of them, not only the largest, and each
+  filled part keeps a little room for the estimate's error
+- RE4 UHD Export Character ARC: a part with more than 255 bone-weight
+  combinations (the format's limit) only warned, and the model broke into
+  hundreds of pieces in game; its weights are now fitted on export
+- RE4 UHD: a part over the 65535-corner limit no longer spills into parts the
+  game draws rigidly (one weight combination in the game's file: Leon's
+  pl08_006/012, the knife) - spilled there, Leon's RE8 body came out shattered.
+  With nowhere else to go, the export stops and says how far to reduce
+- RE4 UHD Export Character ARC to Fluffy: new textures in Leon's campaign
+  texture packs are reduced, largest first, to fit what his inventory holds
+  (HD 7 MB, SD 1.35 MB) - with an 11.2 MB pack, opening the inventory crashed
+- RE4 UHD Export Character ARC: flat shaded meshes are named, with the face
+  corners they would write after Shade Smooth (Leon's RE8 body: 170638 flat,
+  about 94500 smooth), in the report and in the over-the-limit error
+- RE4 UHD Export Character ARC honours "Don't group meshes by vertex format"
+  (also shown in its dialog): a part past the corner limit hands whole
+  accessory meshes (half their weight or more on one bone) to the free parts
+  of its group the game draws rigidly, held by that bone. Leon's RE8 body fit
+  with no Decimate - grenades, magazines and radio in pl08_006 - and played
+  fine in game
+- RE4 UHD Export of a single part (a model imported part by part) also fits
+  weights past 255 combinations and names flat shaded meshes
+- RE4 UHD simple view: writing an edited group object (Head / Body / Hands)
+  back into its parts cleared the weights of the new mesh, so the edited parts
+  exported on bone 0 and stood in the T-pose in game; the same pattern also
+  wiped the weights of pieces spilled into a hidden part and of a part hidden
+  for "Export only visible meshes"
+- RE4 UHD cutscene to gameplay: the hands of a cutscene body (Ashley's) were
+  kept in the gameplay body, on top of the animated hand parts; the hand bones
+  are now told from the skeleton, and only the game's own hands leave (a
+  modder's geometry on the hand bones, such as a jacket's cuffs, stays)
+- RE4 UHD grouping: hand poses are told from the skeleton - Ashley's left hand
+  poses were filed under the head, Ada's hand poses (pl0b/pl0c/pl02) under the
+  accessories
+- RE4 UHD cutscene export: the scene `.tpl` of a whole-character export was
+  dropped from the package (named without its folder), so new textures on a
+  cutscene part (Ashley wearing Leon's jacket) drew garbage in every scene;
+  textures taken from another character's pack are now copied into each
+  scene's own pack
+- RE4 UHD export speed: every game `.lfs` read was decompressed again on each
+  export, by Blender and then by the Fluffy builder (over 20 minutes for
+  Ashley's cutscene model); payloads are now kept on disk between exports
+  (refreshed when a file changes) and decompressed in parallel the first
+  time: about 3 minutes the first time, 20 s after, plus 15 s for the mod
+- RE4 UHD export: a scene `.tpl` was read from what Blender had mounted, so a
+  mod uninstalled after opening the scene was taken for the original
+- RE4 UHD export: a part's header and bone table were read from its first mesh in
+  name order, so a new mesh named ahead of the imported one wrote the part with no
+  bones, and a mesh copied from another part changed its skeleton (both crashed the
+  game); new normal maps were ignored (material flag left off) and lost their Y
+  channel (DXT1); parts sharing a `.tpl` exported one at a time overwrote each
+  other's new textures; game `.lfs` files stayed open after an export, so Fluffy Mod
+  Manager could not install while Blender was running
+- RE4 UHD texture export (#395): an unmatched pack replacement is refused, the
+  companions of a replaced file are backed up, shared images remember every `.tpl`
+  slot they are in
 - Dragon's Dogma: importing only the main LODs skipping meshes drawn at near distance whose level of detail mask isn't 1 (3, 7, 15). 13 enemy models and 34 object and stage models imported empty, and parts such as the Eliminator's skin and the Succubus' and Siren's wings were missing
 - RE6 import: IASkinTBN2wt meshes (e.g. em6510) importing untextured and unskinned, with the uv and bone indices read from each other's bytes
 - Exporting a non-power-of-two texture with mipmaps for Resident Evil 5 or Devil May Cry 4

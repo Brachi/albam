@@ -44,12 +44,10 @@ from fs.base import FS
 from fs.enums import ResourceType
 from fs.errors import CreateFailed, ResourceNotFound, ResourceReadOnly
 from fs.info import Info
-from kaitaistruct import KaitaiStream
 
-from . import lfs_decompress, yz2
+from . import yz2
 from .structs.dat import Dat
 from .structs.evd import Evd
-from .structs.lfs import Lfs
 from .structs.pack import Pack
 from .structs.udas import Udas
 from .yz2 import YZ2_HEADER_SIZE
@@ -274,13 +272,8 @@ class LfsFS(FS):
         except ValueError as error:
             raise CreateFailed(str(error))
 
-        handle = open(self.lfs_path, "rb")
-        try:
-            lfs = Lfs(KaitaiStream(handle))
-            lfs._read()
-            decompressed = bytes(lfs_decompress.xcompress_decompress_re4hd(lfs.chunks))
-        finally:
-            handle.close()
+        from . import lfs_cache
+        decompressed = lfs_cache.payload(self.lfs_path)
 
         # Set when an archive named after a container extension turns out not
         # to hold one after all - see _split().

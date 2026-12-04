@@ -540,6 +540,25 @@ class ALBAM_OT_AutoSetTexParams(bpy.types.Operator):
 
     def execute(self, context):
         app_id = context.scene.albam.apps.app_selected
+        if app_id == "re4uhd":
+            # RE4 UHD has no .mod paths or texture types to set: what a new
+            # model needs there is its materials turned into RE4UHD ones,
+            # which is what the exporter reads textures from.
+            from ..engines.cie.replace import autoset_message, autoset_re4
+            try:
+                summary = autoset_re4(context)
+            except Exception as exc:
+                show_message_box(message=f"Autoset failed: {exc}")
+                return {'CANCELLED'}
+            lines = autoset_message(summary).splitlines()
+            for line in lines:
+                self.report({'WARNING'} if line.startswith("WARNING") else {'INFO'}, line)
+
+            def draw(menu, _context):
+                for line in lines:
+                    menu.layout.label(text=line, icon='ERROR' if line.startswith("WARNING") else 'NONE')
+            context.window_manager.popup_menu(draw, title="Autoset texture params (RE4 UHD)", icon='INFO')
+            return {'FINISHED'}
         tools_settings = context.scene.albam.tools_settings
         custom_path = tools_settings.asettr_relative_path_to_textures
         use_custom_path = tools_settings.asettr_use_custom_path
