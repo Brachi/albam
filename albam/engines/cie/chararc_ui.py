@@ -295,6 +295,20 @@ def export_whole_character(assembly):
     for src, dst, corners in spilled:
         print(f"[re4uhd] {src}: {corners} face corners moved to {dst} (one .bin holds {0xFFFF})")
     assembly[SPILL_PROPERTY] = json.dumps(spilled)
+    # A part past 255 weight combinations - Decimate blends weights, a spill
+    # gathers several meshes' - is fitted like Replace with selection does:
+    # the export used to only warn, and Leon's RE8 body (357/501/649) broke
+    # into hundreds of pieces in game.
+    from .replace import HIDDEN_PROPERTY, MAX_WEIGHT_MAPS, count_weight_maps, fit_weights
+    alternates = _alt_collection_objects(assembly)
+    for asset in assembly_assets(assembly):
+        meshes = [m for m in asset_meshes(asset) if m.vertex_groups]
+        if asset in alternates or asset.get(HIDDEN_PROPERTY) or not meshes:
+            continue
+        if count_weight_maps(meshes) > MAX_WEIGHT_MAPS:
+            step, maps, influences = fit_weights(meshes)
+            print(f"[re4uhd] {asset.name}: weights fitted to {maps} combinations "
+                  f"(step {step}%, {influences} bones/vertex)")
     # Alternate hand poses are hidden in the viewport by design, never by the
     # modder: written as invisible triangles, Leon's hands vanished and the
     # game crashed (RE8 body mod, pl08_015/017-021).

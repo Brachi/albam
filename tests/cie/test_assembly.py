@@ -523,6 +523,42 @@ def test_a_body_replaced_whole_spills_into_the_parts_it_hid(
         _remove_assemblies()
 
 
+def test_a_part_with_too_many_weight_combinations_is_fitted_on_export(
+        game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
+    """Leon's RE8 body, decimated: Decimate blends weights, and the body
+    parts came out with 357/501/649 weight combinations - the export only
+    warned, and in game the model broke into hundreds of pieces."""
+    import random
+    from albam.engines.cie.chararc_ui import export_whole_character
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
+    root = _mount(local_app_id, archive_path)
+    try:
+        col, by_group = assembly.import_character(bpy.context, root)
+        body = next(a for a in by_group.get("body", []) if assembly.asset_meshes(a))
+        mesh = assembly.asset_meshes(body)[0]
+        bones = [g for g in mesh.vertex_groups if g.name.isdigit()][:4]
+        if len(bones) < 3 or len(mesh.data.vertices) < 600:
+            return
+        rnd = random.Random(7)
+        for v in mesh.data.vertices:
+            for g in list(v.groups):
+                mesh.vertex_groups[g.group].remove([v.index])
+            a, b, c = rnd.sample(bones, 3)
+            w = rnd.randint(1, 98)
+            a.add([v.index], w / 100, "REPLACE")
+            b.add([v.index], (99 - w) / 100, "REPLACE")
+            c.add([v.index], 0.01, "REPLACE")
+        assert replace.count_weight_maps([mesh]) > 255
+        files, _skipped = export_whole_character(col)
+        data = dict(files)[os.path.basename(body.albam_asset.relative_path)]
+        b = Re4UhdBin.from_bytes(data)
+        b._read()
+        assert len(b.weights) <= 255
+    finally:
+        _remove_assemblies()
+
+
 def test_export_only_visible_meshes_leaves_alternate_hand_poses_alone(
         game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
     """Leon's RE8 body mod: with "Export only visible meshes" on, the hand
