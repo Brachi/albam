@@ -270,6 +270,7 @@ def _assembly_character(assembly):
 
 
 SPILL_PROPERTY = "cie.last_spill"
+FLAT_PROPERTY = "cie.last_flat_shading"
 
 
 def export_whole_character(assembly):
@@ -295,6 +296,14 @@ def export_whole_character(assembly):
     for src, dst, corners in spilled:
         print(f"[re4uhd] {src}: {corners} face corners moved to {dst} (one .bin holds {0xFFFF})")
     assembly[SPILL_PROPERTY] = json.dumps(spilled)
+    # Flat shaded meshes write a vertex once per face around it: said even
+    # when the model fits, since in game it also shades faceted.
+    from .assembly import flat_shading_note
+    flat = flat_shading_note([m for a in assembly_assets(assembly) if not is_unedited(a)
+                              for m in asset_meshes(a) if not visible_only or m.visible_get()])
+    if flat:
+        print(f"[re4uhd] NOTE: {flat}")
+    assembly[FLAT_PROPERTY] = flat
     # A part past 255 weight combinations - Decimate blends weights, a spill
     # gathers several meshes' - is fitted like Replace with selection does:
     # the export used to only warn, and Leon's RE8 body (357/501/649) broke
@@ -517,6 +526,8 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
             import json
             for src, dst, corners in json.loads(assembly.get(SPILL_PROPERTY, "[]")):
                 message += f"; {src} was over the 65535 limit: {corners} corners moved to {dst}"
+            if assembly.get(FLAT_PROPERTY):
+                message += "; NOTE: " + assembly[FLAT_PROPERTY]
         if self.make_fmm:
             fmm_dir = chararc.fmm_mod_dir(path, meta["name"])
             screenshot = bpy.path.abspath(self.screenshot) if self.screenshot else None

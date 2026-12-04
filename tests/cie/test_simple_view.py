@@ -315,3 +315,35 @@ def test_a_piece_moved_into_a_hidden_part_keeps_its_weights(character):
     receiver = assembly.asset_meshes(part)[0]
     assert all(v.groups for v in receiver.data.vertices)
     assert [g.name for g in receiver.vertex_groups] == ["2"]
+
+
+def _sphere(name, smooth):
+    import bmesh
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=24, v_segments=16, radius=1.0)
+    bm.to_mesh(me)
+    bm.free()
+    me.polygons.foreach_set("use_smooth", [smooth] * len(me.polygons))
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def test_a_flat_shaded_mesh_is_named_with_what_shade_smooth_saves():
+    """Leon's RE8 body came in flat shaded: every face its own normal, so each
+    vertex was written 3-5 times and the strips broke at every triangle -
+    177229 face corners, about 109000 once smooth."""
+    flat, smooth = _sphere("albam-test-flat", False), _sphere("albam-test-smooth", True)
+    try:
+        before = assembly.estimate_corners(flat.data)
+        note = assembly.flat_shading_note([flat, smooth])
+        assert "albam-test-flat" in note and "albam-test-smooth" not in note
+        assert "Shade Smooth" in note and str(before) in note
+        assert not any(p.use_smooth for p in flat.data.polygons), "the mesh itself is left as it was"
+        assert assembly.flat_shading_note([smooth]) == ""
+    finally:
+        for obj in (flat, smooth):
+            me = obj.data
+            bpy.data.objects.remove(obj)
+            bpy.data.meshes.remove(me)

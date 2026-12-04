@@ -707,7 +707,7 @@ def _partition(gobj, n_parts, targets=None):
             allowed = range(n_parts) if targets is None else targets
             target = next((j for j in sorted(allowed) if j != i and totals[j] + c <= MAX_PART_CORNERS), None)
             if target is None:
-                raise _too_heavy(gobj.name, estimate_corners(me))
+                raise _too_heavy(gobj.name, estimate_corners(me), meshes=[gobj])
             parts[target].extend(isl)
             totals[target] += c
     return parts
@@ -743,13 +743,47 @@ def drawn_rigidly(asset):
     return len(parsed.weights) <= 1
 
 
-def _too_heavy(name, corners, rigid_names=()):
+def flat_shading_note(objs):
+    """A note naming the meshes in `objs` that are mostly flat shaded and
+    would write clearly fewer face corners smooth, with the counts; "" when
+    none. Flat, every face has its own normal, so a vertex is written once
+    per face around it and the strips break at every triangle: Leon's RE8
+    body (5 meshes, all flat) came to 177229 face corners, about 109000
+    smooth. The meshes are left as they were."""
+    found, now_total, smooth_total = [], 0, 0
+    for obj in objs:
+        me = getattr(obj, "data", None)
+        if getattr(obj, "type", "") != "MESH" or not me.polygons:
+            continue
+        flags = [False] * len(me.polygons)
+        me.polygons.foreach_get("use_smooth", flags)
+        if sum(flags) * 2 >= len(flags):
+            continue
+        now = estimate_corners(me)
+        me.polygons.foreach_set("use_smooth", [True] * len(flags))
+        try:
+            smooth = estimate_corners(me)
+        finally:
+            me.polygons.foreach_set("use_smooth", flags)
+        if now - smooth > max(100, now // 10):
+            found.append(obj.name)
+            now_total += now
+            smooth_total += smooth
+    if not found:
+        return ""
+    return (f"{', '.join(found)} {'is' if len(found) == 1 else 'are'} flat shaded: {now_total} face corners "
+            f"now, about {smooth_total} after Shade Smooth (right-click > Shade Smooth or Shade Auto Smooth)")
+
+
+def _too_heavy(name, corners, rigid_names=(), meshes=()):
     note = (f" (the game draws {', '.join(rigid_names)} rigidly, so they cannot take it)"
             if rigid_names else "")
+    flat = flat_shading_note(meshes)
+    flat = f". {flat}" if flat else ""
     return ValueError(
         f"{name} has {corners} face corners; one part holds {MAX_PART_CORNERS} and no other part of its "
         f"group has room for the rest{note} - reduce it to about {MAX_PART_CORNERS - SPILL_MARGIN} face "
-        f"corners ({100 * (MAX_PART_CORNERS - SPILL_MARGIN) // max(corners, 1)}% of now)")
+        f"corners ({100 * (MAX_PART_CORNERS - SPILL_MARGIN) // max(corners, 1)}% of now){flat}")
 
 
 def spill_oversized_parts(assembly, visible_only=False):
@@ -822,7 +856,7 @@ def spill_oversized_parts(assembly, visible_only=False):
             for isl, c in spill:
                 target = next((a for a in order if space[a.name] >= c), None)
                 if target is None:
-                    raise _too_heavy(asset.name, total, [a.name for a in rigid])
+                    raise _too_heavy(asset.name, total, [a.name for a in rigid], meshes)
                 space[target.name] -= c
                 entry = plan.setdefault(target.name, [target, [], 0])
                 entry[1].extend(isl)
