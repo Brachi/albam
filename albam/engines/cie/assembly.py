@@ -429,6 +429,10 @@ def hair_parts(parts):
 
 
 MAX_PART_CORNERS = 0xFFFF
+# Room kept free in each part a spill fills: the count of what lands there is an
+# estimate (strips form anew once pieces share a mesh) - 18 corners over the
+# limit on Leon's body (pl08_006) filled to 65531.
+SPILL_MARGIN = 1024
 
 
 def entry_number(asset):
@@ -752,19 +756,12 @@ def spill_oversized_parts(assembly, visible_only=False):
         counts = {m.name: estimate_corners(m.data) for m in meshes}
         if sum(counts.values()) <= MAX_PART_CORNERS:
             continue
-        src = max(meshes, key=lambda m: counts[m.name])
-        me = src.data
-        room = MAX_PART_CORNERS - (sum(counts.values()) - counts[src.name])
-        islands = sorted(_fitting_islands(me, range(len(me.polygons))), key=lambda ic: -ic[1])
-        keep_total, spill = 0, []
-        for isl, c in islands:
-            if keep_total + c <= room:
-                keep_total += c
-            else:
-                spill.append((isl, c))
+        # A part hidden in game is one triangle on one bone, which reads as
+        # a rigid attachment: hidden parts are the first place to go, not
+        # left out (Leon's body replaced whole found "none" to spill into).
         siblings = [a for a in assets if a is not asset and
                     a.get(GROUP_PROPERTY) == asset.get(GROUP_PROPERTY) and
-                    not is_rigid_attachment(a)]
+                    (a.get(HIDDEN_PROPERTY) or not is_rigid_attachment(a))]
 
         def empty(a):
             shown = any(m.visible_get() for m in asset_meshes(a))
@@ -772,34 +769,50 @@ def spill_oversized_parts(assembly, visible_only=False):
 
         def free(a):
             if empty(a):
-                return MAX_PART_CORNERS
-            return MAX_PART_CORNERS - sum(estimate_corners(m.data) for m in asset_meshes(a))
-        plan = {}
+                return MAX_PART_CORNERS - SPILL_MARGIN
+            return MAX_PART_CORNERS - SPILL_MARGIN - sum(estimate_corners(m.data) for m in asset_meshes(a))
         space = {a.name: free(a) for a in siblings}
         order = sorted(siblings, key=lambda a: (not empty(a), -space[a.name]))
-        for isl, c in spill:
-            target = next((a for a in order if space[a.name] >= c), None)
-            if target is None:
-                total = sum(counts.values())
-                raise ValueError(
-                    f"{asset.name} has {total} face corners; a part holds {MAX_PART_CORNERS}, and the "
-                    f"other parts of its group ({', '.join(a.name for a in siblings) or 'none'}) have no "
-                    f"room left for the rest - reduce the polygon count")
-            space[target.name] -= c
-            entry = plan.setdefault(target.name, [target, [], 0])
-            entry[1].extend(isl)
-            entry[2] += c
-        # Every target's faces are cut against the source as it is now, so
-        # indices must not shift between cuts: move all at once, per target,
-        # from a source that still has them all.
-        all_moved = {f for _t, faces, _c in plan.values() for f in faces}
-        pieces = []
-        for target, faces, c in plan.values():
-            pieces.append((_cut_piece(src, set(faces), bmesh), target, bool(empty(target))))
-            moved.append((asset.name, target.name, c))
-        _delete_faces(src, all_moved, bmesh)
-        for piece, target, replaces in pieces:
-            _add_piece_to_part(piece, target, replaces)
+        total = sum(counts.values())
+        # The part's meshes, largest first, give islands away until the part
+        # fits: a model made of several meshes (Leon's body: holster, shirt,
+        # radio...) can be over the limit with its largest mesh gone.
+        for src in sorted(meshes, key=lambda m: -counts[m.name]):
+            if sum(counts.values()) <= MAX_PART_CORNERS:
+                break
+            me = src.data
+            room = max(0, MAX_PART_CORNERS - SPILL_MARGIN - (sum(counts.values()) - counts[src.name]))
+            islands = sorted(_fitting_islands(me, range(len(me.polygons))), key=lambda ic: -ic[1])
+            keep_total, spill = 0, []
+            for isl, c in islands:
+                if keep_total + c <= room:
+                    keep_total += c
+                else:
+                    spill.append((isl, c))
+            plan = {}
+            for isl, c in spill:
+                target = next((a for a in order if space[a.name] >= c), None)
+                if target is None:
+                    raise ValueError(
+                        f"{asset.name} has {total} face corners; a part holds {MAX_PART_CORNERS}, and the "
+                        f"other parts of its group ({', '.join(a.name for a in siblings) or 'none'}) have "
+                        f"no room left for the rest - reduce the polygon count")
+                space[target.name] -= c
+                entry = plan.setdefault(target.name, [target, [], 0])
+                entry[1].extend(isl)
+                entry[2] += c
+            # Every target's faces are cut against the source as it is now, so
+            # indices must not shift between cuts: move all at once, per target,
+            # from a source that still has them all.
+            all_moved = {f for _t, faces, _c in plan.values() for f in faces}
+            pieces = []
+            for target, faces, c in plan.values():
+                pieces.append((_cut_piece(src, set(faces), bmesh), target, bool(empty(target))))
+                moved.append((asset.name, target.name, c))
+            _delete_faces(src, all_moved, bmesh)
+            for piece, target, replaces in pieces:
+                _add_piece_to_part(piece, target, replaces)
+            counts[src.name] = keep_total
     return moved
 
 

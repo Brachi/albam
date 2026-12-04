@@ -98,6 +98,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
 ### Fixed
 
+- RE4 UHD Export Character ARC: a body replaced whole and over the 65535-corner
+  limit of one part failed ("other parts of its group (none)"): the parts
+  "Replace whole group" hides are one triangle on one bone, which read as a
+  rigid attachment and were left out of the spill. A model of several meshes
+  now gives geometry away from each of them, not only the largest, and each
+  filled part keeps a little room for the estimate's error
 - RE4 UHD simple view: writing an edited group object (Head / Body / Hands)
   back into its parts cleared the weights of the new mesh, so the edited parts
   exported on bone 0 and stood in the T-pose in game; the same pattern also

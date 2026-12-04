@@ -1,4 +1,4 @@
-"""Whole-character workflow (albam.engines.cie.assembly) and the Fluffy Mod
+﻿"""Whole-character workflow (albam.engines.cie.assembly) and the Fluffy Mod
 Manager output (chararc.write_fmm_mod).
 
 The grouping and FMM tests need no game data; the import tests use the
@@ -13,7 +13,7 @@ import pytest
 
 from tests.skip_policy import skip_missing
 
-from albam.engines.cie import assembly, chararc
+from albam.engines.cie import assembly, chararc, replace
 from tests.cie.lfs_paths import resolve_archive_hashes
 from tests.cie.test_chararc import _build_udas, _tpl, PACK_ID
 from tests.cie.test_pack_operator import _clean_scene  # noqa: F401
@@ -480,6 +480,45 @@ def test_a_part_edited_past_the_corner_limit_spills_into_its_group(
             b._read()
             assert len(b.vertex_positions) <= 0xFFFF, name
         assert json.loads(col.get("cie.last_spill"))
+    finally:
+        _remove_assemblies()
+
+
+def test_a_body_replaced_whole_spills_into_the_parts_it_hid(
+        game_root, local_app_id, local_archive_path_hash, _clean_scene):  # noqa: F811
+    """Leon's body (pl08_000) replaced with a 171712-corner model, "Replace
+    whole group": the group's other parts are hidden - each a single
+    triangle on one bone, which read as a rigid attachment (the knife), so
+    the spill found no part to move the extra geometry to."""
+    from albam.engines.cie.chararc_ui import export_whole_character
+    from albam.engines.cie.structs.re4_uhd_bin import Re4UhdBin
+    archive_path = resolve_archive_hashes(game_root, {local_archive_path_hash})[local_archive_path_hash]
+    if chararc.bio4_relative(archive_path)[0] is None:
+        skip_missing("this dataset's archive is not inside a BIO4 folder")
+    root = _mount(local_app_id, archive_path)
+    try:
+        col, by_group = assembly.import_character(bpy.context, root)
+        body = [a for a in by_group.get("body", []) if assembly.asset_meshes(a)]
+        if len(body) < 2:
+            return   # nowhere to spill to in this archive
+        main = assembly.asset_meshes(body[0])[0]
+        # Several meshes, as her model came (holster, shirt, radio...): with
+        # the largest one's geometry moved, the rest still overflow the part.
+        heavy = [_islands_mesh(f"albam-test-heavy{i}", 5, 60) for i in range(3)]
+        for obj in heavy:
+            obj.vertex_groups.new(name="0").add(range(len(obj.data.vertices)), 1.0, "REPLACE")
+            obj.data.materials.append(main.data.materials[0])
+        report = replace.replace_part(heavy, body[0], whole_group=True)
+        assert report["hidden"]
+        corners = [assembly.estimate_corners(o.data) for o in heavy]
+        assert sum(corners) - max(corners) > assembly.MAX_PART_CORNERS
+        files, _skipped = export_whole_character(col)
+        bins = {n: d for n, d in files if n.lower().endswith(".bin")}
+        assert len(bins) >= 2, "the extra geometry went into a hidden body part"
+        for name, data in bins.items():
+            b = Re4UhdBin.from_bytes(data)
+            b._read()
+            assert len(b.vertex_positions) <= 0xFFFF, name
     finally:
         _remove_assemblies()
 
