@@ -147,7 +147,7 @@ TEX_FORMAT_MAPPER = {
     21: b"DXT5",  # BM/Diffuse, effect textures
     23: b"DXT5",  # BM/Diffuse with alpha
     24: b"DXT5",  # BM/Diffuse (UI?)
-    25: b"DXT1",  # MM/Specular
+    25: b"DXT1",  # MM/Specular (DMC4SE overrides this to BC4 below)
     30: b"DXT1",  # DM/Damage
     31: b"DXT5",  # NM/Normal
     32: b"DXT5",
@@ -440,6 +440,17 @@ def _new_dmc4se_normal_image(name, dds, width, height, compression_format):
     return bl_image
 
 
+def _new_dmc4se_grayscale_image(name, dds, width, height):
+    """Decode a DMC4SE BC4/ATI1 texture to a grayscale PNG image."""
+    rgba = bcn.decode_level(b"ATI1", dds[128:], width, height)
+    png_bytes = _encode_rgba_png(width, height, rgba.tobytes())
+    bl_image = bpy.data.images.new(name, width, height, alpha=True)
+    bl_image.source = "FILE"
+    bl_image.pack(data=png_bytes, data_len=len(png_bytes))
+    bl_image.colorspace_settings.name = "Non-Color"
+    return bl_image
+
+
 def _encode_rgba_png(width, height, rgba_bytes):
     """Encode top-down RGBA8 pixels as an in-memory PNG for Blender to pack."""
     row_stride = width * 4
@@ -526,6 +537,7 @@ def build_blender_textures(app_id, context, parsed_mod, mrl=None, *, root_id):
                 continue
 
         tex_name = PureWindowsPath(texture_path).name
+        is_dmc4se_grayscale = not is_rtex and app_id == "dmc4se" and tex.compression_format == 25
         is_dmc4se_normal = not is_rtex and app_id == "dmc4se" and tex.compression_format in (30, 31)
         if is_rtex:
             bl_image = bpy.data.images.new(f"{tex_name}.rtex", tex.width, tex.height)
@@ -534,7 +546,10 @@ def build_blender_textures(app_id, context, parsed_mod, mrl=None, *, root_id):
             bl_image.albam_asset.relative_path = texture_path + ".rtex"
             bl_image.albam_asset.extension = "rtex"
         else:
-            if is_dmc4se_normal:
+            if is_dmc4se_grayscale:
+                bl_image = _new_dmc4se_grayscale_image(
+                    f"{tex_name}.png", dds, tex.width, tex.height)
+            elif is_dmc4se_normal:
                 bl_image = _new_dmc4se_normal_image(
                     f"{tex_name}.png", dds, tex.width, tex.height, tex.compression_format)
             else:
@@ -1434,7 +1449,7 @@ def _choose_export_dds_fourcc(texture_slot, has_alpha):
     """
     if texture_slot in (TextureType.NORMAL, TextureType.NORMAL_DETAIL, TextureType.NORMAL_DETAIL_2):
         return "DXT5"
-    if texture_slot == TextureType.SPECULAR:
+    if texture_slot in (TextureType.SPECULAR, TextureType.THIN_MAP):
         return "DXT1"
     return "DXT5" if has_alpha else "DXT1"
 
@@ -1449,7 +1464,7 @@ def _choose_export_compression_format(app_id, texture_slot, has_alpha):
     bm_alpha, bm_no_alpha, mm, nm = TEX_COMPRESSION.get(app_id, DEFAULT_TEX_COMPRESSION)
     if texture_slot in (TextureType.NORMAL, TextureType.NORMAL_DETAIL, TextureType.NORMAL_DETAIL_2):
         return nm
-    if texture_slot == TextureType.SPECULAR:
+    if texture_slot in (TextureType.SPECULAR, TextureType.THIN_MAP):
         return mm
     return bm_alpha if has_alpha else bm_no_alpha
 
@@ -1468,10 +1483,11 @@ def _plan_non_dds_image_encode(bl_im_dict):
     has_alpha = bl_im.depth in (32, 64, 128)
     custom_properties = bl_im.albam_custom_properties.get_custom_properties_for_appid(app_id)
     source_compression_format = getattr(custom_properties, "compression_format", 0)
-    if app_id == "dmc4se" and source_compression_format in (30, 31):
-        # BCX_NM1 is DXT1 and BCX_NM2 is BC5, even though the input encoder
-        # only writes the standard DXT family; BC5 is produced by retargeting.
-        dds_fourcc = "DXT1" if source_compression_format == 30 else "DXT5"
+    if app_id == "dmc4se" and source_compression_format in (25, 30, 31):
+        # BCX_GRAYSCALE is BC4, BCX_NM1 is DXT1, and BCX_NM2 is BC5,
+        # even though the input encoder only writes the standard DXT family;
+        # BC4/BC5 are produced by retargeting in _serialize_texture_21.
+        dds_fourcc = "DXT1" if source_compression_format in (25, 30) else "DXT5"
         compression_format = source_compression_format
     else:
         dds_fourcc = _choose_export_dds_fourcc(texture_slot, has_alpha)
