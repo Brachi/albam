@@ -19,6 +19,38 @@ MTFW_APP_IDS = ("re0", "re1", "re5", "re6", "rev1", "rev2", "dd", "dmc4", "umvc3
 # shipped in 0.5.0, so files saved with it are still out there and a read falls
 # back and moves it over. The chain properties never shipped, so they need none.
 LEGACY_ANIM_RETARGET_PROP = "mtfw.anim_retarget"
+_anim_retarget_update_in_progress = False
+
+
+def _update_anim_retarget(self, context):
+    global _anim_retarget_update_in_progress
+
+    if _anim_retarget_update_in_progress:
+        return
+
+    armature = self.id_data
+    if not isinstance(armature, bpy.types.Object) and context is not None:
+        armature = getattr(context, "active_object", None)
+    if not isinstance(armature, bpy.types.Object) or armature.type != "ARMATURE":
+        return
+
+    from .chain.properties import find_chn_file_for_armature, get_chn_file_properties
+
+    root_object = find_chn_file_for_armature(armature)
+    if root_object is None:
+        return
+
+    _anim_retarget_update_in_progress = True
+    try:
+        # Reuse the import mapping so the live warning follows the same rules
+        # for numeric prefixes and duplicate IDs as CHN import does.
+        from .chain.chain_import import _bone_map
+
+        _, duplicate_ids = _bone_map(armature)
+        get_chn_file_properties(root_object).duplicate_joint_ids = ", ".join(
+            map(str, sorted(duplicate_ids)))
+    finally:
+        _anim_retarget_update_in_progress = False
 
 
 @blender_registry.register_custom_properties_bone("mod_bone", MTFW_APP_IDS)
@@ -49,6 +81,7 @@ class ModBoneCustomProperties(bpy.types.PropertyGroup):
         description="Animation bone id this bone answers to, from the .mod's idx_anim_map",
         default="",
         options=set(),
+        update=_update_anim_retarget,
     )
     # A limb is not keyed as a finished pose: the goal it is solved towards
     # rides its own control bone, which is what these mark. Import leaves that
@@ -77,6 +110,51 @@ def get_anim_retarget(pose_bone, app_id):
 
 def set_anim_retarget(pose_bone, app_id, value):
     get_bone_custom_properties(pose_bone, app_id).anim_retarget = value
+
+
+def _available_anim_retarget_ids(used_ids, count):
+    available = [
+        anim_id for anim_id in range(256)
+        if anim_id not in used_ids and anim_id not in (254, 255)
+    ]
+    if len(available) < count:
+        raise ValueError(
+            f"Cannot assign IDs to {count} bones: only {len(available)} unused Anim IDs "
+            "remain after reserving 254 and 255"
+        )
+    return available[:count]
+
+
+def fill_empty_anim_retarget_ids(armature, app_id):
+    if armature is None or armature.type != "ARMATURE":
+        raise ValueError("Select an armature before filling empty Anim Retarget IDs")
+    if app_id not in MTFW_APP_IDS:
+        raise ValueError(f"Unsupported app ID for Anim Retarget: {app_id!r}")
+
+    used_ids = {254, 255}
+    empty_bones = []
+    for pose_bone in armature.pose.bones:
+        raw_id = get_anim_retarget(pose_bone, app_id)
+        if not raw_id:
+            empty_bones.append(pose_bone)
+            continue
+
+        value = raw_id.split("_", 1)[0]
+        if not value.isascii() or not value.isdigit():
+            raise ValueError(
+                f"Bone {pose_bone.name!r} has an invalid Anim Retarget ID: {raw_id!r}"
+            )
+        anim_id = int(value)
+        if anim_id > 255:
+            raise ValueError(
+                f"Bone {pose_bone.name!r} has an invalid Anim Retarget ID: {raw_id!r}"
+            )
+        used_ids.add(anim_id)
+
+    assigned_ids = _available_anim_retarget_ids(used_ids, len(empty_bones))
+    for pose_bone, anim_id in zip(empty_bones, assigned_ids):
+        set_anim_retarget(pose_bone, app_id, str(anim_id))
+    return assigned_ids
 
 
 def get_chain_target(pose_bone, app_id):
