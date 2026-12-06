@@ -459,7 +459,7 @@ class ALBAM_PT_ToolsPanel(bpy.types.Panel):
         row = layout.row()
         row.operator('albam.remove_unused_material_slots', text="Remove unused material slots")
         row = layout.row()
-        row.operator('albam.split_mesh_by_bone_palette', text="Split mesh on 32 vg parts")
+        row.operator('albam.split_mesh_by_bone_palette', text="Split mesh by 32 vertex groups")
         row = layout.row()
         row.operator('albam.vf_guesser', text="Guess vertex format")
         layout.separator()
@@ -961,8 +961,7 @@ class ALBAM_OT_SplitMeshByBonePalette(bpy.types.Operator):
             return {'CANCELLED'}
 
         message = (
-            f"Created {created_part_count} additional mesh part(s). They stay aligned and may still "
-            "look like one surface; inspect the Outliner for *_part_XX objects."
+            f"The mesh was split into {created_part_count} parts"
         )
         show_message_box(message, title="RE5 bone palette split")
         self.report({'INFO'}, "; ".join(summaries))
