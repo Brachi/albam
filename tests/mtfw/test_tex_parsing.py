@@ -66,7 +66,7 @@ ACCEPTABLE_SIZES.add(1920)
 ACCEPTABLE_SIZES.add(1080)
 TEX_TYPES_157 = {0x2, 0x3, 0x6}
 TEX_ATTR_157 = {0x0}
-UNK = {0, 32, 160}
+UNK = {0, 32, 160, 128}  # 128 is DMC4SE's 0x80, in every one of its .tex
 TEX_PREBIAS_157 = {0, 1, 2}
 
 

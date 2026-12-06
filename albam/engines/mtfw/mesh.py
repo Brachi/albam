@@ -938,6 +938,9 @@ def build_blender_armature(app_id, mod, armature_name, bbox_data):
 
     blender_bones = []
     scale = 0.01
+    # Positions first, in file space, then repaired against the file's own offsets
+    # before they are converted to Blender units.
+    heads = _bone_heads_in_file_space(app_id, mod, bbox_data)
     # TODO: do it at blender level
     # non_deform_bone_indices = get_non_deform_bone_indices(mod)
     for i, bone in enumerate(mod.bones_data.bones_hierarchy):
@@ -946,17 +949,7 @@ def build_blender_armature(app_id, mod, armature_name, bbox_data):
         blender_bone.parent = blender_bones[bone.idx_parent] if valid_parent else None
         # blender_bone.use_deform = False if i in non_deform_bone_indices else True
 
-        if app_id == "umvc3":
-            # umvc3's inverse bind matrices don't survive the bbox transform
-            # every other version-21x app needs: past the first two bones the
-            # positions they produce drift off the skeleton entirely, while
-            # walking the parent-space matrices down the hierarchy lands every
-            # bone where the mesh expects it.
-            head = _transform_parent_matrix(mod, i)
-        else:
-            inverse_bind_matrix = mod.bones_data.inverse_bind_matrices[i]
-            head = _transform_inverse_bind_matrix(mod, inverse_bind_matrix, bbox_data)
-
+        head = heads[i]
         blender_bone.head = [head[0] * scale, -head[2] * scale, head[1] * scale]
         blender_bone.tail = [head[0] * scale, -head[2] * scale, (head[1] * scale) + 0.01]
         blender_bones.append(blender_bone)
@@ -979,6 +972,85 @@ def build_blender_armature(app_id, mod, armature_name, bbox_data):
             set_mirror(pose_bone, app_id, bone_names[bone.idx_mirror])
 
     return armature_ob
+
+
+def _bone_heads_in_file_space(app_id, mod, bbox_data):
+    """Every bone's head, in the file's own units, from its own offsets.
+
+    Each bone stores its parent-relative `location`, and that vector's length is
+    exactly its `parent_distance`, so a bone's position is its parent's plus that
+    offset - and the check across models and games says the two sources agree
+    *exactly* wherever the inverse bind matrices are sane: pl000, re1 and dd all
+    come out with a 0.000 difference over every bone. Where they disagree it is
+    the matrices that are wrong: DMC4SE's pl006 has a bone 338 units (181 % of the
+    whole skeleton) away from where its own offset puts it, pl007 eight bones,
+    pl008 five, and exporting such a model writes the broken position back into
+    the file (the installed pl000.mod carried bone 57 at 228 units from its parent
+    where the shipped file has 44).
+
+    So the offsets win, and a bone they cannot place - no parent, or an offset that
+    disagrees with its own parent_distance - keeps the matrix-derived position.
+    umvc3 keeps its parent-space walk: its bind matrices are the ones that do not
+    survive the bbox transform, not the other way round.
+    """
+    bones = mod.bones_data.bones_hierarchy
+    if app_id == "umvc3":
+        # umvc3's inverse bind matrices don't survive the bbox transform every
+        # other version-21x app needs: past the first two bones the positions they
+        # produce drift off the skeleton entirely, while walking the parent-space
+        # matrices down the hierarchy lands every bone where the mesh expects it.
+        return [_transform_parent_matrix(mod, index) for index in range(len(bones))]
+
+    matrix_heads = [_transform_inverse_bind_matrix(mod, matrix, bbox_data)
+                    for matrix in mod.bones_data.inverse_bind_matrices]
+    heads = [None] * len(bones)
+    from_matrix = []
+
+    def placeable(index, bone):
+        """Whether this bone's own offset can place it from an already placed parent."""
+        offset = (bone.location.x, bone.location.y, bone.location.z)
+        length = sum(value * value for value in offset) ** 0.5
+        stored = bone.parent_distance
+        return abs(length - stored) <= 0.01 * stored + 1e-3
+
+    # A root bone's offset is its absolute position; a child's is relative to its
+    # parent. Parents come first in every model seen so far, but an out-of-order
+    # file still resolves in a couple of passes.
+    for _pass in range(4):
+        pending = False
+        for index, bone in enumerate(bones):
+            if heads[index] is not None:
+                continue
+            parent_index = bone.idx_parent
+            if parent_index >= 255:
+                if placeable(index, bone):
+                    heads[index] = [bone.location.x, bone.location.y, bone.location.z]
+                else:
+                    heads[index] = matrix_heads[index]
+                    from_matrix.append(index)
+                continue
+            if parent_index >= len(bones) or heads[parent_index] is None:
+                pending = True
+                continue
+            if not placeable(index, bone):
+                heads[index] = matrix_heads[index]
+                from_matrix.append(index)
+                continue
+            parent_head = heads[parent_index]
+            heads[index] = [parent_head[axis] + (bone.location.x, bone.location.y,
+                                                 bone.location.z)[axis]
+                            for axis in range(3)]
+        if not pending:
+            break
+    for index, head in enumerate(heads):
+        if head is None:
+            heads[index] = matrix_heads[index]
+            from_matrix.append(index)
+    if from_matrix:
+        print(f"[armature] {len(from_matrix)} bone position(s) taken from their bind "
+              f"matrices, the rest from the file's own offsets: "
+              f"{sorted(from_matrix)[:8]}{'...' if len(from_matrix) > 8 else ''}")
+    return heads
 
 
 def _to_bl_matrix(m):
