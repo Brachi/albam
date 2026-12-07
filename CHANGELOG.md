@@ -146,6 +146,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
   or game slots it pointed at its own images) were named but never written,
   so the package only worked with that mod installed - or gave back the
   game's parts. Those parts and textures are now written into the package
+- RE4 UHD weapon models (Em/wepNN.udas): Export Character ARC failed on
+  every weapon - their own texture pack is 020000NN, not 010000NN - and the
+  package check refused the hands inside Ada's weapons, which the game draws
+  with the character's body .tpl (slot 6 of wep38, whose own .tpl has 2). All
+  48 weapon files with a model now import, export and package
 - RE4 UHD simple view: writing an edited group object (Head / Body / Hands)
   back into its parts cleared the weights of the new mesh, so the edited parts
   exported on bone 0 and stood in the T-pose in game; the same pattern also

@@ -582,3 +582,13 @@ def test_parts_an_installed_mod_changed_are_listed(modded_pack, tmp_path):
 
 def test_with_nothing_installed_no_part_is_the_mod_s(game):
     assert chararc.parts_from_installed_mod(game, "Em/pl00.udas") == set()
+
+
+def test_a_weapon_s_own_pack_is_numbered_like_its_file():
+    """Weapons draw from ImagePack(HD)/020000NN, NN being the file's digits:
+    wep38.udas -> 02000038 (seen on all 47 wep files with a .tpl). Export
+    read "p38" as the number and failed on every weapon."""
+    assert chararc._model_pack_id("Em/wep38.udas") == 0x02000038
+    assert chararc._model_pack_id("Em/wep01.udas") == 0x02000001
+    assert chararc._model_pack_id("Em/pl0b.udas") == 0x0100000B
+    assert chararc._model_pack_id("Em/pl15.udas") == 0x01000015

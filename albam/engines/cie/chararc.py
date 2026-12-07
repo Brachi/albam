@@ -638,8 +638,11 @@ def merge_arcs(meta, arcs):
 
 
 def _model_pack_id(model_rel):
-    """A character model's own texture pack: Em/pl15.udas -> 0x01000015."""
-    stem = os.path.basename(model_rel).split(".")[0]
+    """A model's own texture pack: Em/pl15.udas -> 0x01000015, a weapon
+    Em/wep38.udas -> 0x02000038 (every wep file with a .tpl draws from it)."""
+    stem = os.path.basename(model_rel).split(".")[0].lower()
+    if stem.startswith("wep"):
+        return 0x02000000 | int(stem[3:], 16)
     return 0x01000000 | int(stem[2:], 16)
 
 
@@ -1264,6 +1267,13 @@ def geometry_budget(rel, payload, game):
     return max(room, 0.0) / edited_mb, edited_mb
 
 
+def _texture_slots_of(parsed_bin):
+    """Every .tpl slot a parsed .bin's materials address."""
+    return [s for m in parsed_bin.materials
+            for s in (m.diffuse_map, m.bump_map, m.opacity_map, m.custom_specular_map)
+            if s != 255]
+
+
 def _check_meshes(outputs, game):
     """Refuse model parts the game would crash on: a skinned part whose bone
     table came out empty (Leon's first replaced body crashed on a shrunk
@@ -1306,10 +1316,12 @@ def _check_meshes(outputs, game):
                         f"{parent} as the game's does - the skeleton would break and crash the game. "
                         f"A mesh in the part probably carries another part's record; export again "
                         f"with albam 0.5.0+re4uhd.23 or later.")
-            used = [s for m in b.materials
-                    for s in (m.diffuse_map, m.bump_map, m.opacity_map, m.custom_specular_map)
-                    if s != 255]
-            if used and tpl_sizes and max(used) >= max(tpl_sizes):
+            used = _texture_slots_of(b)
+            # A part the game itself draws past its archive's .tpl draws
+            # another model's: the hands inside Ada's weapons use her body
+            # .tpl's glove (slot 6 of wep38, whose own .tpl has 2 slots).
+            designed = max(_texture_slots_of(o), default=-1)
+            if used and tpl_sizes and max(used) >= max(tpl_sizes) and max(used) > designed:
                 raise ArcError(
                     f"{name} uses texture slot {max(used)}, but the largest .tpl of the archive has "
                     f"{max(tpl_sizes)} slots: it would crash the game. Parts exported one at a "
