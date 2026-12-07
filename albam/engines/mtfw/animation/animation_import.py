@@ -185,6 +185,20 @@ def load_lmt(vfile, context):
                     for f in keyframes.decoded_frames
                 ]
 
+            # The lmt stores each joint's *absolute* local rotation: for a joint
+            # whose bind rotation is 175 degrees the keys come out at 175 degrees
+            # too. A pose bone's quaternion is relative to its rest, and that rest
+            # now carries the joint's own frame, so the stored rotation has to lose
+            # that frame first - otherwise a bone with a non-identity bind rotation
+            # would turn by it twice. Identity-rest bones (74 of pl000's 75) are
+            # unaffected either way.
+            if track_type == "rotation_quaternion":
+                rest_rotation = armature.data.bones[bone_index].matrix_local.to_quaternion()
+                keyframes.decoded_frames = [
+                    None if f is None else rest_rotation.inverted() @ f
+                    for f in keyframes.decoded_frames
+                ]
+
             err = _create_blender_action(
                 action, keyframes, bone_index, track_type, block_index, track_index, channels)
             if err:

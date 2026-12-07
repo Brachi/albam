@@ -78,5 +78,29 @@
         "has_armature": true,
         "has_vertex_colors": false,
         "has_mirrors": true
+    },
+    {
+        "app_id": "dmc4se",
+        "mod_path_hash": "1da38e53f53fb8dd",
+        "mod_version": 210,
+        "has_armature": true,
+        "has_vertex_colors": false,
+        "has_mirrors": true
+    },
+    {
+        "app_id": "dmc4se",
+        "mod_path_hash": "835f25629dc9b1b9",
+        "mod_version": 210,
+        "has_armature": true,
+        "has_vertex_colors": false,
+        "has_mirrors": true
+    },
+    {
+        "app_id": "dmc4se",
+        "mod_path_hash": "55a06a2d47d6357e",
+        "mod_version": 210,
+        "has_armature": true,
+        "has_vertex_colors": false,
+        "has_mirrors": true
     }
 ]

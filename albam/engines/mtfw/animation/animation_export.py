@@ -126,7 +126,14 @@ def _serialize_lmt_track(armature, tracks, mapping, app_id):
                 kf = _local_space_to_parent_translation(kf, pose_bone, app_id)
                 location[frame] = kf
             if action_key.rotation_quaternion is not None:
-                rotation_quaternion[frame] = action_key.rotation_quaternion
+                # Inverse of the import's compensation: the file stores the joint's
+                # absolute local rotation, while a pose bone's quaternion is
+                # relative to its rest frame.
+                if pose_bone is not None:
+                    rest_rotation = pose_bone.bone.matrix_local.to_quaternion()
+                    rotation_quaternion[frame] = rest_rotation @ action_key.rotation_quaternion
+                else:
+                    rotation_quaternion[frame] = action_key.rotation_quaternion
             if action_key.scale is not None:
                 scale[frame] = action_key.scale
         if rotation_quaternion:

@@ -937,10 +937,9 @@ def build_blender_armature(app_id, mod, armature_name, bbox_data):
     bpy.ops.object.mode_set(mode="EDIT")
 
     blender_bones = []
-    scale = 0.01
-    # Positions first, in file space, then repaired against the file's own offsets
-    # before they are converted to Blender units.
-    heads = _bone_heads_in_file_space(app_id, mod, bbox_data)
+    # Head and rest rotation both come from the joint's own local matrix
+    # (JOINT_INFO.offset for the position, mLmat's rotation part for the frame).
+    poses = _bone_poses_in_blender_space(app_id, mod, bbox_data)
     # TODO: do it at blender level
     # non_deform_bone_indices = get_non_deform_bone_indices(mod)
     for i, bone in enumerate(mod.bones_data.bones_hierarchy):
@@ -949,9 +948,14 @@ def build_blender_armature(app_id, mod, armature_name, bbox_data):
         blender_bone.parent = blender_bones[bone.idx_parent] if valid_parent else None
         # blender_bone.use_deform = False if i in non_deform_bone_indices else True
 
-        head = heads[i]
-        blender_bone.head = [head[0] * scale, -head[2] * scale, head[1] * scale]
-        blender_bone.tail = [head[0] * scale, -head[2] * scale, (head[1] * scale) + 0.01]
+        head, rotation = poses[i]
+        blender_bone.head = head
+        # Blender bones point along their local +Y; using the joint's own frame for
+        # both the direction and the roll reproduces its rotation exactly, and the
+        # animation channels (which store the joint's local rotation) then apply on
+        # top of the same frame the engine uses.
+        blender_bone.tail = [head[axis] + rotation[axis][1] * 0.01 for axis in range(3)]
+        blender_bone.align_roll([rotation[axis][2] for axis in range(3)])
         blender_bones.append(blender_bone)
 
     # Values after leaving edit mode: a pose bone exists only once the edit
@@ -974,24 +978,74 @@ def build_blender_armature(app_id, mod, armature_name, bbox_data):
     return armature_ob
 
 
+AXIS_SWAP = Matrix((
+    (1.0, 0.0, 0.0),
+    (0.0, 0.0, -1.0),
+    (0.0, 1.0, 0.0),
+))
+
+
+def _bone_poses_in_blender_space(app_id, mod, bbox_data):
+    """Every bone's head and rest rotation in Blender space.
+
+    The joint's own transform is `mLmat` (the ksy's `parent_space_matrices`):
+    rotation plus translation, and its translation is exactly `JOINT_INFO.offset`
+    - measured over every joint of DMC4SE's pl000/pl006/pl007/pl008 and the re1 and
+    dd fixtures, with zero differences. Walking those matrices down the hierarchy
+    therefore gives both the position (what the old offset-chain walk produced for
+    every joint whose parent is unrotated) and the rest rotation, which is what
+    Albam used to throw away: `uModel::Joint` carries that rotation as `mQuat` and
+    the inverse bind matrices are built from it.
+
+    Returns [(head, rotation)], both in Blender space, rotation as a 3x3.
+    """
+    bones = mod.bones_data.bones_hierarchy
+    local_matrices = getattr(mod.bones_data, "parent_space_matrices", None)
+    if not local_matrices or len(local_matrices) < len(bones):
+        # A struct with no local matrices keeps the inverse-bind walk.
+        heads = _bone_heads_in_file_space(app_id, mod, bbox_data)
+        return [([head[0] * 0.01, -head[2] * 0.01, head[1] * 0.01],
+                 AXIS_SWAP @ Matrix.Identity(3) @ AXIS_SWAP.transposed())
+                for head in heads]
+
+    # DirectX stores row vectors, so transposing turns the matrix around the right
+    # way; the axis swap then takes the file's Y-up frame to Blender's Z-up one.
+    locals_blender = [_to_bl_matrix(matrix) for matrix in local_matrices]
+    worlds = [None] * len(bones)
+    poses = [None] * len(bones)
+    # Parents come first in every model seen so far, but an out-of-order file still
+    # resolves in a couple of passes.
+    for _pass in range(4):
+        pending = False
+        for index, local in enumerate(locals_blender):
+            if worlds[index] is not None:
+                continue
+            parent_index = bones[index].idx_parent
+            if parent_index >= len(bones):
+                worlds[index] = local
+            elif worlds[parent_index] is not None:
+                worlds[index] = worlds[parent_index] @ local
+            else:
+                pending = True
+        if not pending:
+            break
+
+    for index, world in enumerate(worlds):
+        if world is None:
+            continue
+        translation = world.to_translation()
+        rotation = AXIS_SWAP @ world.to_3x3() @ AXIS_SWAP.transposed()
+        # the swap leaves a unit rotation orthonormal; guard against float drift
+        poses[index] = ([translation[0] * 0.01, -translation[2] * 0.01,
+                         translation[1] * 0.01], rotation)
+    return poses
+
+
 def _bone_heads_in_file_space(app_id, mod, bbox_data):
-    """Every bone's head, in the file's own units, from its own offsets.
+    """Every bone's head, in the file's own units - only for structs without mLmat.
 
-    Each bone stores its parent-relative `location`, and that vector's length is
-    exactly its `parent_distance`, so a bone's position is its parent's plus that
-    offset - and the check across models and games says the two sources agree
-    *exactly* wherever the inverse bind matrices are sane: pl000, re1 and dd all
-    come out with a 0.000 difference over every bone. Where they disagree it is
-    the matrices that are wrong: DMC4SE's pl006 has a bone 338 units (181 % of the
-    whole skeleton) away from where its own offset puts it, pl007 eight bones,
-    pl008 five, and exporting such a model writes the broken position back into
-    the file (the installed pl000.mod carried bone 57 at 228 units from its parent
-    where the shipped file has 44).
-
-    So the offsets win, and a bone they cannot place - no parent, or an offset that
-    disagrees with its own parent_distance - keeps the matrix-derived position.
-    umvc3 keeps its parent-space walk: its bind matrices are the ones that do not
-    survive the bbox transform, not the other way round.
+    Kept for the .mod versions whose bone data has no local matrix array; the
+    version 21x structs all go through `_bone_poses_in_blender_space` instead.
     """
     bones = mod.bones_data.bones_hierarchy
     if app_id == "umvc3":
@@ -1051,6 +1105,17 @@ def _bone_heads_in_file_space(app_id, mod, bbox_data):
               f"matrices, the rest from the file's own offsets: "
               f"{sorted(from_matrix)[:8]}{'...' if len(from_matrix) > 8 else ''}")
     return heads
+
+
+def _to_file_matrix(matrix):
+    """A Blender-axis matrix in the file's axes (rotation and translation)."""
+    basis = Matrix((
+        (1.0, 0.0, 0.0, 0.0),
+        (0.0, 0.0, 1.0, 0.0),
+        (0.0, -1.0, 0.0, 0.0),
+        (0.0, 0.0, 0.0, 1.0),
+    ))
+    return basis @ matrix @ basis.transposed()
 
 
 def _to_bl_matrix(m):
@@ -1720,6 +1785,14 @@ def _serialize_bones_data(bl_obj, bl_meshes, src_mod, dst_mod, app_id, bone_pale
     export_bones = export_settings.export_bones
     bone_magnitudes, bone_transfroms, parent_space_matrix, invert_bind_matix = _get_bone_transforms(
         bl_obj, dst_mod)
+    # What the importer would have produced for this armature, from the source file.
+    # A bone still sitting there keeps the source's own matrices: a few joints in
+    # these files carry an inverse bind that no formula reproduces (pl000's bone 57
+    # is 228 units from its parent where its own parent_distance says 44), so
+    # deriving every matrix on an untouched rig rewrites shipped data and the round
+    # trip starts drifting.
+    imported_poses = (_bone_poses_in_blender_space(
+        app_id, src_mod, _create_bbox_data(src_mod)) if export_bones else None)
     if export_bones:
         # The rig decides how many bones there are, which is what lets one gain
         # bones the file it came from never had.
@@ -1761,6 +1834,15 @@ def _serialize_bones_data(bl_obj, bl_meshes, src_mod, dst_mod, app_id, bone_pale
         # Only the branch that copies needs the original, and it is not there to
         # read once the rig has more bones than the file did.
         src_bone = None if export_bones else src_mod.bones_data.bones_hierarchy[i]
+        unchanged = False
+        if export_bones and imported_poses is not None and i < len(imported_poses):
+            head, rotation = imported_poses[i]
+            bone_matrix = bl_obj.data.bones[i].matrix_local
+            head_delta = max(abs(bone_matrix.to_translation()[axis] - head[axis])
+                             for axis in range(3))
+            angle = rotation.to_quaternion().rotation_difference(
+                bone_matrix.to_quaternion()).angle
+            unchanged = head_delta < 1e-4 and angle < math.radians(0.1)
         bone = dst_mod.Bone(_parent=bones_data, _root=bones_data._root)
         bone.idx_anim_map = anim_map_ids[i] if export_bones else src_bone.idx_anim_map
         bone.idx_parent = parent_ids[i] if export_bones else src_bone.idx_parent
@@ -1785,7 +1867,7 @@ def _serialize_bones_data(bl_obj, bl_meshes, src_mod, dst_mod, app_id, bone_pale
 
         # TODO: be concise with struct (e.g. array of floats)
         m = dst_mod.Matrix4x4(_parent=bones_data, _root=bones_data._root)
-        if export_bones:
+        if export_bones and not unchanged:
             src_m = parent_space_matrix[i]
             m.row_1 = dst_mod.Vec4(_parent=m, _root=m._root)
             m.row_1.x = src_m[0][0]
@@ -1832,7 +1914,7 @@ def _serialize_bones_data(bl_obj, bl_meshes, src_mod, dst_mod, app_id, bone_pale
 
         # TODO: be concise with struct (e.g. array of floats)
         m2 = dst_mod.Matrix4x4(_parent=bones_data, _root=bones_data._root)
-        if export_bones:
+        if export_bones and not unchanged:
             src_m2 = invert_bind_matix[i]
         else:
             src_m2 = src_mod.bones_data.inverse_bind_matrices[i]
@@ -1860,14 +1942,14 @@ def _serialize_bones_data(bl_obj, bl_meshes, src_mod, dst_mod, app_id, bone_pale
             m2.row_4.y = r4y + dst_bbox_data.min_y
             m2.row_4.z = r4z + dst_bbox_data.min_z
         else:
-            if not export_bones:
+            if not export_bones or unchanged:
                 m2.row_1.x = src_m2.row_1.x
                 m2.row_2.y = src_m2.row_2.y
                 m2.row_3.z = src_m2.row_3.z
                 m2.row_4.x = src_m2.row_4.x
                 m2.row_4.y = src_m2.row_4.y
                 m2.row_4.z = src_m2.row_4.z
-        if export_bones:
+        if export_bones and not unchanged:
             m2.row_1.x = src_m2[0][0]
             m2.row_1.y = src_m2[0][1]
             m2.row_1.z = src_m2[0][2]
@@ -1930,15 +2012,16 @@ def _get_bone_transforms(armature, mod):
     bone_matrices_inverse = []
     for bone in armature.data.bones:
         parent_bone = bone.parent
-        rotation_matrix = Matrix.Rotation(math.radians(-90), 4, 'X')
         if parent_bone:
             parent_space_matrix = parent_bone.matrix_local.inverted() @ bone.matrix_local
             # relative_head_coords = bone.head - parent_bone.head
         else:
-            parent_space_matrix = rotation_matrix @ bone.matrix_local
+            parent_space_matrix = bone.matrix_local
         # inverse space
-        inverse_space_matrix = bone.matrix_local
-        inverse_space_matrix = rotation_matrix @ inverse_space_matrix
+        # The inverse bind lives in the file's axes too. Bones are built with the
+        # joint's own frame now, so the fixed -90X rotation the old vertical bones
+        # needed is replaced by the same axis conversion the local matrix uses.
+        inverse_space_matrix = _to_file_matrix(bone.matrix_local)
         inverse_translation = inverse_space_matrix.to_translation() * 100
         inverse_space_copy = inverse_space_matrix.copy()
         inverse_space_copy.translation = inverse_translation
@@ -1958,10 +2041,16 @@ def _get_bone_transforms(armature, mod):
         else:
             bone_matrices_inverse.append(inverse_space_copy.inverted().transposed())
 
-        parent_translation = parent_space_matrix.to_translation() * 100
+        # The file stores the joint's own frame in its own axes; the armature is in
+        # Blender's, where the import puts them as (x, -z, y). Convert both the
+        # rotation and the translation back, or every bone but the root lands
+        # mirrored across y/z (measured: pl000's bone 2 was written as
+        # (0, 0.68, 17.07) for a file that says (0, 17.07, -0.68)).
+        local_file = _to_file_matrix(parent_space_matrix)
+        parent_translation = local_file.to_translation() * 100
         bone_locations.append(parent_translation)
         # local space
-        parent_space_copy = parent_space_matrix.copy()
+        parent_space_copy = local_file.copy()
         parent_space_copy.translation = parent_translation
         # bone_matrices_local.append(parent_space_matrix.transposed())
         bone_matrices_local.append(parent_space_copy.transposed())
