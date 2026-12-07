@@ -374,6 +374,12 @@ def replace_part(new_objs, part_asset, sources=None, transfer=True, convert=True
             report["materials"] += convert_materials(obj, template)
     anchor = originals[0]
     for obj in new_objs:
+        # A part imported from another model (Separate Ways Ada's hand put on
+        # Mercenaries Ada) carries that model's record - its bone table among
+        # it - and attaching keeps a record already there: the part's own
+        # must win, or the export refuses the changed skeleton.
+        for key in [k for k in obj.keys() if k.startswith("cie.")]:
+            del obj[key]
         attach_mesh_to_part(obj, anchor)
     for obj in originals:
         bpy.data.objects.remove(obj)

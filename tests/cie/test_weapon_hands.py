@@ -99,6 +99,110 @@ def test_the_transferred_glove_is_darker_than_the_bare_hand_it_replaces(game):
     assert glove[..., :3].mean() < skin[..., :3].mean()
 
 
+def _sw_hands_on_pl0b(game):
+    """What a modder exports after Replace with selection of pl16's bare hands
+    onto pl0b's hand poses 013-017: pl16's meshes drawn from a new body .tpl
+    slot (9) holding pl16's bare hand image, appended to pl0b's pack (35)."""
+    from albam.engines.cie.tpl_io import TplSlot, build_tpl
+    from albam.engines.cie.weapon_hands import _pack_texture, repoint_slot
+    own = chararc.udas_entries(game.payload("Em/pl0b.udas"))
+    sw = chararc.udas_entries(game.payload("Em/pl16.udas"))
+    magic, slots = read_tpl(own[1][1])
+    skin_slot = read_tpl(sw[12][1])[1][0]
+    exported = [("pl0b_001.tpl", build_tpl(magic, list(slots) + [TplSlot(slots[6].info, 0x0100000B, 35)])),
+                ("0100000b_035.dds", _pack_texture(game, skin_slot.pack_id, skin_slot.texture_id))]
+    exported += [(f"pl0b_{i:03d}.bin", repoint_slot(sw[i][1], 0, 9)) for i in (13, 14, 15, 16, 17)]
+    return exported
+
+
+def test_bare_hands_in_the_mod_give_the_weapon_bare_hands(game):
+    import numpy
+    from albam.engines.cie.weapon_hands import transfer_glove
+    config = _target("Em/pl0b.udas")["sw_weapon_hands"]
+    hands, skin, _size = transfer_glove(game, "Em/pl0b.udas", config, _sw_hands_on_pl0b(game))
+    assert numpy.abs(hands[..., :3] - skin[..., :3]).mean() < 0.02
+
+
+def test_a_recoloured_glove_in_the_mod_reaches_the_weapon_hands(game):
+    from albam.engines.cie.weapon_hands import _encode, _pack_texture, _pixels, transfer_glove
+    config = _target("Em/pl0b.udas")["sw_weapon_hands"]
+    original = _pack_texture(game, 0x0100000B, 6)
+    red = _pixels(original)
+    red[..., 0], red[..., 1], red[..., 2] = 1.0, 0.0, 0.0
+    before, _skin, _size = transfer_glove(game, "Em/pl0b.udas", config)
+    red_glove = [("0100000b_006.dds", _encode(red, original))]
+    after, _skin, _size = transfer_glove(game, "Em/pl0b.udas", config, red_glove)
+    assert after[..., 0].mean() > before[..., 0].mean() + 0.1
+    assert after[..., 1].mean() < before[..., 1].mean()
+
+
+def test_export_of_bare_hands_puts_bare_hands_on_the_weapon(game):
+    import numpy
+    from albam.engines.cie.weapon_hands import _pixels, apply_sw_weapon_hands, transfer_glove
+    config = _target("Em/pl0b.udas")["sw_weapon_hands"]
+    exported, note = apply_sw_weapon_hands(_sw_hands_on_pl0b(game), "Em/pl0b.udas",
+                                           _target("Em/pl0b.udas"), game)
+    files = dict(exported)
+    slot0 = read_tpl(files["pl0b_001.tpl"])[1][0]
+    weapon = _pixels(files[f"0100000b_{slot0.texture_id:03d}.dds"])
+    _glove, skin, _size = transfer_glove(game, "Em/pl0b.udas", config)
+    assert numpy.abs(weapon[..., :3] - skin[..., :3]).mean() < 0.03
+    assert "edited hands" in note
+
+
+def _import_whole(game, model):
+    import bpy
+    from albam.engines.cie import assembly
+    vfs = bpy.context.scene.albam.vfs
+    bpy.context.scene.albam.apps.app_selected = "re4uhd"
+    # the name, not the item: adding another file reallocates the list
+    root = vfs.add_real_file("re4uhd", os.path.join(game.bio4, "Em", f"{model}.udas.lfs")).name
+    vfs.file_list_selected_index = vfs.file_list.find(root)
+    assert bpy.ops.albam.import_character(simple=False) == {"FINISHED"}
+    col = next(c for c in bpy.data.collections if c.get(assembly.ASSEMBLY_PROPERTY) == f"{model}.udas.lfs")
+    return root, col
+
+
+def test_replacing_mercenaries_hands_with_sw_hands_gives_the_weapon_bare_hands(
+        game, tmp_path, _clean_scene):  # noqa: F811
+    """The modder's way: Import whole character of pl0b and pl16, Replace with
+    selection each pl0b hand pose with pl16's (Replace whole group off),
+    Export Character ARC."""
+    import bpy
+    import numpy
+    from albam.engines.cie import assembly
+    from albam.engines.cie.weapon_hands import _pixels, transfer_glove
+    for col in list(bpy.data.collections):
+        if col.get(assembly.ASSEMBLY_PROPERTY) or col.get(assembly.GROUP_PROPERTY):
+            bpy.data.collections.remove(col)
+    root, merc = _import_whole(game, "pl0b")
+    _sw_root, sw = _import_whole(game, "pl16")
+
+    def mesh(col, name):
+        asset = next(a for a in assembly.assembly_assets(col) if a.albam_asset.relative_path.endswith(name))
+        return assembly.asset_meshes(asset)[0]
+
+    for i in (13, 14, 15, 16, 17):
+        new, old = mesh(sw, f"pl16_{i:03d}.bin"), mesh(merc, f"pl0b_{i:03d}.bin")
+        with bpy.context.temp_override(active_object=old, object=old, selected_objects=[new, old]):
+            assert bpy.ops.albam.replace_part(whole_group=False) == {"FINISHED"}
+    vfs = bpy.context.scene.albam.vfs
+    vfs.file_list_selected_index = vfs.file_list.find(root)
+    out = tmp_path / "Ada.arc"
+    assert bpy.ops.albam.export_character_arc(filepath=str(out), mod_name="t", make_fmm=False) == {"FINISHED"}
+    baked = chararc.bake([chararc.read_arc(out.read_bytes())], game).outputs
+    entries = chararc.udas_entries(baked["Em/pl0b.udas"])
+    original = chararc.udas_entries(game.payload("Em/pl0b.udas"))
+    assert all(entries[i][1] != original[i][1] for i in (13, 14, 15, 16, 17))
+    slot0 = read_tpl(entries[1][1])[1][0]
+    hd = next(k for k in baked if k.startswith("ImagePackHD/0100000b"))
+    weapon = _pixels(chararc._original_entry("pack", hd, baked[hd], slot0.texture_id, {}))
+    _glove, skin, _size = transfer_glove(game, "Em/pl0b.udas", _target("Em/pl0b.udas")["sw_weapon_hands"])
+    if weapon.shape != skin.shape:
+        pytest.fail(f"weapon hands {weapon.shape} vs bare hand {skin.shape}")
+    assert numpy.abs(weapon[..., :3] - skin[..., :3]).mean() < 0.05
+
+
 def test_export_character_arc_of_mercenaries_ada_carries_the_glove_fix(
         game, tmp_path, _clean_scene):  # noqa: F811
     """What the modder does: Import whole character (from the game folder),

@@ -11,9 +11,10 @@ out as belt leather (seen in game 02/12/2026).
 The catalog asks for the fix with `sw_weapon_hands` on those targets.
 apply_sw_weapon_hands, run on what Export Character ARC packages for them:
 
-- appends to the character's pack her own glove, transferred onto pl16's
+- appends to the character's pack her own hands, transferred onto pl16's
   hand UVs (transfer_glove: for each texel of pl16's hand poses 013-017, the
-  glove texel at the nearest point of the same pose of her own hands);
+  texel at the nearest point of the same pose of her own hands). Her hands
+  are the mod's when it edits them (bare hands, a new glove), else the game's;
 - body .tpl slot 0 = that glove, the slot 0 it had (the belt) moves to a new
   last slot;
 - every texture field 0 of the parts drawn with the body .tpl (`parts`: the
@@ -65,14 +66,18 @@ def repoint_slot(bin_bytes, old, new):
 
 # --------------------------------------------------------------- the glove
 def _mesh(bin_bytes):
+    """(positions, faces, uvs, diffuse slot of each face)."""
     from .mesh import _build_faces
     from .structs.re4_uhd_bin import Re4UhdBin
     parsed = Re4UhdBin.from_bytes(bin_bytes)
     parsed._read()
-    faces, _ranges = _build_faces(parsed)
+    faces, ranges = _build_faces(parsed)
+    diffuse = [bin_bytes[start + TEXTURE_FIELDS[0]] for start in _material_offsets(bin_bytes)]
+    slot_of = [diffuse[m] for m, (a, b) in enumerate(ranges) for _ in range(a, b)]
     positions = [(v.x, v.y, v.z) for v in parsed.vertex_positions]
     uvs = [(t.u, t.v) for t in parsed.texcoords]
-    return positions, [tuple(f) for f in faces if len(set(f)) == 3], uvs
+    kept = [i for i, f in enumerate(faces) if len(set(f)) == 3]
+    return positions, [tuple(faces[i]) for i in kept], uvs, [slot_of[i] for i in kept]
 
 
 def _pixels(data):
@@ -98,29 +103,52 @@ def _pack_texture(game, pack_id, index):
     return chararc._original_entry("pack", rel[0], game.payload(rel[0]), index, {})
 
 
-def transfer_glove(game, model_rel, config):
-    """(glove, bare hand, (w, h)): RGBA arrays (rows from the top) in the
-    layout of pl16's hand image - the character's glove carried onto it."""
+def _texture_bytes(files, pack_id, index):
+    """A texture the mod writes (appended or replaced), or None."""
+    prefix = f"{pack_id:08x}_{index:03d}."
+    return next((d for n, d in files.items() if os.path.basename(n).lower().startswith(prefix)), None)
+
+
+def transfer_glove(game, model_rel, config, exported=()):
+    """(hands, bare hand, (w, h)): RGBA arrays (rows from the top) in the
+    layout of pl16's hand image - the character's own hands carried onto it.
+
+    The hands are the mod's when it writes them: its hand poses (`exported`
+    `<stem>_013.bin`...), its body .tpl and its textures, so bare hands in the
+    mod give bare weapon hands and a new glove a new glove; otherwise the
+    game's. Each face is sampled from the texture its material draws."""
     import numpy
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
     from mathutils.geometry import barycentric_transform
 
+    files = {os.path.basename(n).lower(): d for n, d in exported}
+    stem = os.path.basename(model_rel).split(".")[0].lower()
     hand_entries = chararc.udas_entries(game.payload(config["hand_model"]))
     hand_slot = read_tpl(hand_entries[config["hand_tpl"]][1])[1][0]
     skin = _pixels(_pack_texture(game, hand_slot.pack_id, hand_slot.texture_id))
     own_entries = chararc.udas_entries(game.payload(model_rel))
     pack_id = chararc._model_pack_id(model_rel)
-    glove_slot = read_tpl(own_entries[config["body_tpl"]][1])[1][config["glove_slot"]]
-    glove = _pixels(_pack_texture(game, glove_slot.pack_id or pack_id, glove_slot.texture_id))
+    body_tpl = files.get(f"{stem}_{config['body_tpl']:03d}.tpl", own_entries[config["body_tpl"]][1])
+    slots = read_tpl(body_tpl)[1]
+    images = {}
+
+    def image(slot_index):
+        if slot_index not in images:
+            slot = slots[min(slot_index, len(slots) - 1)]
+            pid = slot.pack_id or pack_id
+            data = _texture_bytes(files, pid, slot.texture_id) or _pack_texture(game, pid, slot.texture_id)
+            images[slot_index] = _pixels(data)
+        return images[slot_index]
+
     h, w = skin.shape[:2]
-    gh, gw = glove.shape[:2]
     out = numpy.zeros_like(skin)
     filled = numpy.zeros((h, w), dtype=bool)
 
     for part in config["hand_parts"]:
-        dst_pos, dst_faces, dst_uv = _mesh(hand_entries[part][1])
-        src_pos, src_faces, src_uv = _mesh(own_entries[part][1])
+        dst_pos, dst_faces, dst_uv, _slots = _mesh(hand_entries[part][1])
+        own = files.get(f"{stem}_{part:03d}.bin", own_entries[part][1])
+        src_pos, src_faces, src_uv, src_slots = _mesh(own)
         tree = BVHTree.FromPolygons([Vector(p) for p in src_pos], src_faces)
         for face in dst_faces:
             uv = [Vector((dst_uv[i][0] * w, dst_uv[i][1] * h, 0.0)) for i in face]
@@ -145,6 +173,8 @@ def transfer_glove(game, model_rel, config):
                     sf = src_faces[index]
                     s_uv = barycentric_transform(hit, *[Vector(src_pos[i]) for i in sf],
                                                  *[Vector((src_uv[i][0], src_uv[i][1], 0.0)) for i in sf])
+                    glove = image(src_slots[index])
+                    gh, gw = glove.shape[:2]
                     gx = min(gw - 1, max(0, int(s_uv.x * gw)))
                     gy = min(gh - 1, max(0, int(s_uv.y * gh)))
                     out[py, px] = glove[gy, gx]
@@ -200,7 +230,9 @@ def apply_sw_weapon_hands(exported, rel, target, game):
              for m in [re.fullmatch(rf"{pack_id:08x}_(\d+)\.\w+", n.lower())] if m]
     index = max([count - 1] + taken) + 1
 
-    glove, _skin, _size = transfer_glove(game, rel, config)
+    names = {os.path.basename(n).lower() for n in files}
+    edited = [p for p in config["hand_parts"] if f"{stem}_{p:03d}.bin" in names]
+    glove, _skin, _size = transfer_glove(game, rel, config, exported)
     hand_entries = chararc.udas_entries(game.payload(config["hand_model"]))
     hand_slot = read_tpl(hand_entries[config["hand_tpl"]][1])[1][0]
     image = _encode(glove, _pack_texture(game, hand_slot.pack_id, hand_slot.texture_id))
@@ -216,6 +248,7 @@ def apply_sw_weapon_hands(exported, rel, target, game):
         moved = repoint_slot(data, 0, belt)
         if moved != data:
             out = [(n, d) for n, d in out if n != name] + [(name, moved)]
-    note = (f"{stem}: Ada's own glove on the hands of her Separate Ways weapons (shotgun) - body .tpl "
+    whose = "the mod's edited hands" if edited else "Ada's own glove"
+    note = (f"{stem}: {whose} on the hands of her Separate Ways weapons (shotgun) - body .tpl "
             f"slot 0, the belt moved to slot {belt}")
     return out, note
