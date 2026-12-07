@@ -131,7 +131,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - RE4 UHD Replace with selection of a part with another model's imported part
   (Separate Ways Ada's hands on Mercenaries Ada): the new mesh kept that
   model's record, so the export refused the part's changed bone table; the
-  replaced part's own record now wins
+  replaced part's own record now wins; textures the new part reads from the
+  other model's pack (01000016) are copied into the model's own pack, which
+  is the only one the game opens for it
 - RE4 UHD Mercenaries / Assignment Ada: the hands of the weapons made for
   Separate Ways Ada (shotgun) copy the hands the mod writes - bare hands give
   bare weapon hands, a new glove the new glove - instead of always the game's

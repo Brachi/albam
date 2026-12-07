@@ -511,6 +511,9 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
             exported = [(os.path.basename(n), d) for n, d in exported]
             if (target or {}).get("tpl_overrides"):     # a character whose head .tpl files are siblings
                 exported = chararc.sync_sibling_tpls(exported, rel, game)
+            # images bound on another character's pack (a part replaced with
+            # one imported from another model) go into this model's pack
+            exported = chararc.localize_new_textures(exported, rel, game)
             exported, hands_note = apply_sw_weapon_hands(exported, rel, target, game)
             gameplay_notes += [hands_note] if hands_note else []
             arc = chararc.build_from_exports(meta, rel, exported, game, contexts=contexts)

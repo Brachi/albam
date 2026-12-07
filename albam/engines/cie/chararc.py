@@ -654,7 +654,39 @@ def _pack_images(game, pack_id):
     return [sha1_hex(bytes(e.data.raw_data)) for e in pack.file_entries]
 
 
-def localize_textures(exported, model_rel, game, extra=None):
+def localize_new_textures(exported, model_rel, game):
+    """localize_textures for the slots an edit brought in: a slot on another
+    pack that the game's own .tpl already has (where the game means it) stays.
+
+    Replace with selection of a part imported from another model (Separate
+    Ways Ada's hands on Mercenaries Ada) keeps that model's image binding, a
+    slot on its pack (01000016) - which Mercenaries never opens."""
+    from .tpl_io import read_tpl
+    if not model_rel.lower().endswith(".udas") or not game.exists(model_rel):
+        return exported
+    stem = os.path.basename(model_rel).split(".")[0].lower()
+    shipped = {}
+    for i, (kind, data) in enumerate(udas_entries(game.payload(model_rel))):
+        if kind == "TPL":
+            shipped[f"{stem}_{i:03d}.tpl"] = {(s.pack_id, s.texture_id) for s in read_tpl(data)[1]}
+    own = _model_pack_id(model_rel)
+
+    def keep(name, s):
+        return (s.pack_id, s.texture_id) in shipped.get(name.lower(), ())
+
+    def brought_in(name, data):
+        base = name.rpartition("/")[2]
+        return base.lower().endswith(".tpl") and any(
+            s.pack_id not in (0, own) and not keep(base, s) for s in read_tpl(data)[1])
+
+    # Nothing brought in (an enemy whose textures live on another pack id
+    # by design): leave the export alone, without opening any pack.
+    if not any(brought_in(name, data) for name, data in exported):
+        return exported
+    return localize_textures(exported, model_rel, game, keep=keep)
+
+
+def localize_textures(exported, model_rel, game, extra=None, keep=None):
     """`exported` (a model's entries and pack textures, as albam names them)
     with every .tpl slot on another pack moved onto the model's own pack.
 
@@ -696,7 +728,8 @@ def localize_textures(exported, model_rel, game, extra=None):
         magic, slots = read_tpl(data)
         new_slots = []
         for s in slots:
-            image = foreign(s.pack_id, s.texture_id) if s.pack_id != own else None
+            kept = s.pack_id in (0, own) or (keep is not None and keep(name.rpartition("/")[2], s))
+            image = None if kept else foreign(s.pack_id, s.texture_id)
             if image is None:
                 new_slots.append(s)
                 continue

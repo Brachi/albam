@@ -194,6 +194,11 @@ def test_replacing_mercenaries_hands_with_sw_hands_gives_the_weapon_bare_hands(
     entries = chararc.udas_entries(baked["Em/pl0b.udas"])
     original = chararc.udas_entries(game.payload("Em/pl0b.udas"))
     assert all(entries[i][1] != original[i][1] for i in (13, 14, 15, 16, 17))
+    # Mercenaries opens only Ada's own pack (0100000b): pl16's hand image is
+    # copied into it, not named in Separate Ways Ada's pack (01000016)
+    for i, (kind, data) in enumerate(entries):
+        if kind == "TPL":
+            assert {s.pack_id for s in read_tpl(data)[1]} <= {0, 0x0100000B}, i
     slot0 = read_tpl(entries[1][1])[1][0]
     hd = next(k for k in baked if k.startswith("ImagePackHD/0100000b"))
     weapon = _pixels(chararc._original_entry("pack", hd, baked[hd], slot0.texture_id, {}))
