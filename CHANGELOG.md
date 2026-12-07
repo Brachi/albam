@@ -137,7 +137,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - RE4 UHD Mercenaries / Assignment Ada: the hands of the weapons made for
   Separate Ways Ada (shotgun) copy the hands the mod writes - bare hands give
   bare weapon hands, a new glove the new glove - instead of always the game's
-  glove
+  glove; the other weapons (handgun, rifle), whose hands draw the glove slot
+  of the body .tpl, get the mod's hands too when its hand poses no longer
+  draw the glove
 - RE4 UHD simple view: writing an edited group object (Head / Body / Hands)
   back into its parts cleared the weights of the new mesh, so the edited parts
   exported on bone 0 and stood in the T-pose in game; the same pattern also

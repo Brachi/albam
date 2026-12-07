@@ -150,6 +150,34 @@ def test_export_of_bare_hands_puts_bare_hands_on_the_weapon(game):
     assert "edited hands" in note
 
 
+def test_bare_hands_in_the_mod_give_the_other_weapons_bare_hands(game):
+    """The other weapons (handgun, rifle) carry hands drawn with the glove slot
+    (6) of the body .tpl and pl0b's glove UVs: hands no longer drawn with it
+    give that slot a new image, the mod's hands on those UVs (seen in game
+    07/12/2026: shotgun bare, handgun and rifle still gloved)."""
+    from albam.engines.cie.weapon_hands import _pack_texture, _pixels, apply_sw_weapon_hands
+    exported, _note = apply_sw_weapon_hands(_sw_hands_on_pl0b(game), "Em/pl0b.udas",
+                                            _target("Em/pl0b.udas"), game)
+    files = dict(exported)
+    slots = read_tpl(files["pl0b_001.tpl"])[1]
+    assert slots[6].pack_id == 0x0100000B and slots[6].texture_id not in (6, slots[0].texture_id)
+    hands = _pixels(files[f"0100000b_{slots[6].texture_id:03d}.dds"])
+    glove = _pixels(_pack_texture(game, 0x0100000B, 6))
+    assert hands.shape == glove.shape
+    assert hands[..., :3].mean() > glove[..., :3].mean() + 0.1
+    again, note = apply_sw_weapon_hands(exported, "Em/pl0b.udas", _target("Em/pl0b.udas"), game)
+    assert again == exported and note is None
+
+
+def test_hands_still_drawn_with_the_glove_keep_the_glove_slot(game):
+    from albam.engines.cie.weapon_hands import apply_sw_weapon_hands
+    own = chararc.udas_entries(game.payload("Em/pl0b.udas"))
+    moved = [(f"pl0b_{i:03d}.bin", own[i][1]) for i in (13, 14)]
+    exported, _note = apply_sw_weapon_hands(moved, "Em/pl0b.udas", _target("Em/pl0b.udas"), game)
+    slots = read_tpl(dict(exported)["pl0b_001.tpl"])[1]
+    assert (slots[6].pack_id, slots[6].texture_id) == (0x0100000B, 6)
+
+
 def _import_whole(game, model):
     import bpy
     from albam.engines.cie import assembly

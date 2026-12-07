@@ -20,6 +20,11 @@ apply_sw_weapon_hands, run on what Export Character ARC packages for them:
 - every texture field 0 of the parts drawn with the body .tpl (`parts`: the
   body, the knife, the hand poses) now names that last slot.
 
+The other weapons (handgun, rifle) carry hands drawn with the slot her own
+hand poses draw (the glove, slot 6) and those poses' UVs. When the mod's hand
+poses no longer draw it (bare hands put on), that slot gets a new image: the
+mod's hands painted onto those UVs (_glove_slot).
+
 The weapon archives stay as they are: Leon and Separate Ways Ada see no change.
 A body .tpl whose slot 0 is not the original's any more (the fix applied
 before, or the modder's own choice) is left alone.
@@ -117,6 +122,17 @@ def transfer_glove(game, model_rel, config, exported=()):
     `<stem>_013.bin`...), its body .tpl and its textures, so bare hands in the
     mod give bare weapon hands and a new glove a new glove; otherwise the
     game's. Each face is sampled from the texture its material draws."""
+    hand_entries = chararc.udas_entries(game.payload(config["hand_model"]))
+    hand_slot = read_tpl(hand_entries[config["hand_tpl"]][1])[1][0]
+    skin = _pixels(_pack_texture(game, hand_slot.pack_id, hand_slot.texture_id))
+    targets = {part: hand_entries[part][1] for part in config["hand_parts"]}
+    return _transfer(game, model_rel, config, exported, targets, skin), skin, (skin.shape[1], skin.shape[0])
+
+
+def _transfer(game, model_rel, config, exported, targets, base):
+    """`base` (RGBA, rows from the top) with each texel that `targets`
+    ({hand part: .bin}) map through their UVs painted from the character's
+    hands at the nearest point of the same pose (see transfer_glove)."""
     import numpy
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
@@ -124,9 +140,6 @@ def transfer_glove(game, model_rel, config, exported=()):
 
     files = {os.path.basename(n).lower(): d for n, d in exported}
     stem = os.path.basename(model_rel).split(".")[0].lower()
-    hand_entries = chararc.udas_entries(game.payload(config["hand_model"]))
-    hand_slot = read_tpl(hand_entries[config["hand_tpl"]][1])[1][0]
-    skin = _pixels(_pack_texture(game, hand_slot.pack_id, hand_slot.texture_id))
     own_entries = chararc.udas_entries(game.payload(model_rel))
     pack_id = chararc._model_pack_id(model_rel)
     body_tpl = files.get(f"{stem}_{config['body_tpl']:03d}.tpl", own_entries[config["body_tpl"]][1])
@@ -141,12 +154,12 @@ def transfer_glove(game, model_rel, config, exported=()):
             images[slot_index] = _pixels(data)
         return images[slot_index]
 
-    h, w = skin.shape[:2]
-    out = numpy.zeros_like(skin)
+    h, w = base.shape[:2]
+    out = numpy.zeros_like(base)
     filled = numpy.zeros((h, w), dtype=bool)
 
-    for part in config["hand_parts"]:
-        dst_pos, dst_faces, dst_uv, _slots = _mesh(hand_entries[part][1])
+    for part, target in targets.items():
+        dst_pos, dst_faces, dst_uv, _slots = _mesh(target)
         own = files.get(f"{stem}_{part:03d}.bin", own_entries[part][1])
         src_pos, src_faces, src_uv, src_slots = _mesh(own)
         tree = BVHTree.FromPolygons([Vector(p) for p in src_pos], src_faces)
@@ -187,9 +200,9 @@ def transfer_glove(game, model_rel, config, exported=()):
             out[src] = numpy.roll(numpy.roll(out, dy, 0), dx, 1)[src]
             grown |= src
         filled = grown
-    out[~filled] = skin[~filled]
+    out[~filled] = base[~filled]
     out[..., 3] = 1.0
-    return out, skin, (w, h)
+    return out
 
 
 def _encode(pixels, original):
@@ -208,12 +221,70 @@ def _encode(pixels, original):
 
 # --------------------------------------------------------------- the package
 def apply_sw_weapon_hands(exported, rel, target, game):
-    """(exported, note) with the fix described above, or (exported, None)
-    when the catalog does not ask for it or the model already has it.
+    """(exported, note) with the fixes described above, or (exported, None)
+    when the catalog does not ask for them or the model already has them.
     `exported` is [(name, bytes)] as build_from_exports takes it."""
     config = (target or {}).get("sw_weapon_hands")
     if not config or not game.exists(config["hand_model"]):
         return exported, None
+    exported, slot0 = _sw_weapons(exported, rel, config, game)
+    exported, glove = _glove_slot(exported, rel, config, game)
+    notes = [n for n in (slot0, glove) if n]
+    return exported, "; ".join(notes) or None
+
+
+def _next_index(files, pack_id, game):
+    """The pack index after the game's pack and the textures `files` add."""
+    hd = [r for r in game.pack_files(pack_id) if r.startswith("ImagePackHD")] or game.pack_files(pack_id)
+    count = len(chararc.pack_info(game.payload(hd[0]))[1])
+    taken = [int(m.group(1)) for n in files
+             for m in [re.fullmatch(rf"{pack_id:08x}_(\d+)\.\w+", os.path.basename(n).lower())] if m]
+    return max([count - 1] + taken) + 1
+
+
+def _glove_slot(exported, rel, config, game):
+    """The other weapons (handgun, rifle) carry hands drawn with the slot the
+    character's own hand poses draw (the glove, 6 on pl0b) and those poses'
+    UVs. When the mod's hand poses no longer draw it (Separate Ways Ada's bare
+    hands put on), that slot gets a new image: the glove with the mod's hands
+    painted over the hand poses' UVs, so those weapons show the same hands.
+    Seen in game 07/12/2026: shotgun bare, handgun and rifle still gloved."""
+    stem = os.path.basename(rel).split(".")[0].lower()
+    pack_id = chararc._model_pack_id(rel)
+    entries = chararc.udas_entries(game.payload(rel))
+    files = dict(exported)
+    names = {os.path.basename(n).lower(): n for n in files}
+    edited = [p for p in config["hand_parts"] if f"{stem}_{p:03d}.bin" in names]
+    original_slots = {s for p in config["hand_parts"] for s in _mesh(entries[p][1])[3]}
+    if not edited or len(original_slots) != 1:
+        return exported, None
+    glove_slot = original_slots.pop()
+    for p in config["hand_parts"]:
+        data = files[names[f"{stem}_{p:03d}.bin"]] if p in edited else entries[p][1]
+        if glove_slot in _mesh(data)[3]:
+            return exported, None   # the glove is still drawn: it stays theirs
+    tpl_name = f"{stem}_{config['body_tpl']:03d}.tpl"
+    magic, current = read_tpl(files.get(tpl_name, entries[config["body_tpl"]][1]))
+    _m, original = read_tpl(entries[config["body_tpl"]][1])
+    slot = current[glove_slot]
+    if (slot.pack_id, slot.texture_id) != (original[glove_slot].pack_id, original[glove_slot].texture_id):
+        return exported, None
+    pid = slot.pack_id or pack_id
+    source = _pack_texture(game, pid, slot.texture_id)
+    base = _pixels(_texture_bytes(files, pid, slot.texture_id) or source)
+    targets = {p: entries[p][1] for p in config["hand_parts"]}
+    hands = _transfer(game, rel, config, exported, targets, base)
+    index = _next_index(files, pack_id, game)
+    slots = list(current)
+    slots[glove_slot] = TplSlot(slot.info, pack_id, index)
+    out = [(n, d) for n, d in exported if n != tpl_name]
+    out.append((tpl_name, build_tpl(magic, slots)))
+    out.append((f"{pack_id:08x}_{index:03d}.dds", _encode(hands, source)))
+    return out, (f"{stem}: the mod's hands on the hands of her other weapons (handgun, rifle) - "
+                 f"body .tpl slot {glove_slot}")
+
+
+def _sw_weapons(exported, rel, config, game):
     stem = os.path.basename(rel).split(".")[0].lower()
     pack_id = chararc._model_pack_id(rel)
     entries = chararc.udas_entries(game.payload(rel))
@@ -224,11 +295,7 @@ def apply_sw_weapon_hands(exported, rel, target, game):
     if (current[0].pack_id, current[0].texture_id) != (original[0].pack_id, original[0].texture_id):
         return exported, None
 
-    hd = [r for r in game.pack_files(pack_id) if r.startswith("ImagePackHD")] or game.pack_files(pack_id)
-    count = len(chararc.pack_info(game.payload(hd[0]))[1])
-    taken = [int(m.group(1)) for n in files
-             for m in [re.fullmatch(rf"{pack_id:08x}_(\d+)\.\w+", n.lower())] if m]
-    index = max([count - 1] + taken) + 1
+    index = _next_index(files, pack_id, game)
 
     names = {os.path.basename(n).lower() for n in files}
     edited = [p for p in config["hand_parts"] if f"{stem}_{p:03d}.bin" in names]
