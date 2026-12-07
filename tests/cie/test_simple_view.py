@@ -49,6 +49,13 @@ def character(game_root, local_app_id, local_archive_path_hash, _clean_scene):  
         _cleanup()
 
 
+def _show_collection_of(obj):
+    """Click the eye of the collection holding `obj` (pl16 Body...), hidden
+    while the group object stands for its parts."""
+    for c in obj.users_collection:
+        assembly._layer_collection(bpy.context.view_layer.layer_collection, c).hide_viewport = False
+
+
 def _parts_by_name(col):
     return {os.path.basename(a.albam_asset.relative_path): a for a in assembly.assembly_assets(col)}
 
@@ -66,6 +73,19 @@ def test_each_group_becomes_one_object_standing_for_its_parts(character):
         assert all(not m.visible_get() for p in parts for m in assembly.asset_meshes(p))
     assert all(a.name in covered for a in assembly.assembly_assets(col)
                if a.get(assembly.GROUP_PROPERTY) in ("head", "body", "hands"))
+
+
+def test_revealing_hidden_objects_does_not_bring_the_parts_back(character):
+    """Alt+H (Show Hidden) after Import whole character showed every game
+    part on top of the Head / Body / Hands objects: two bodies in the
+    viewport. The parts stay out of sight until their collection is shown."""
+    col, gobjs = character
+    for obj in bpy.context.view_layer.objects:  # what Alt+H does (needs a 3D view to run)
+        obj.hide_set(False)
+    for gobj in gobjs:
+        assert gobj.visible_get()
+        for p in assembly.group_object_parts(gobj):
+            assert not any(m.visible_get() for m in assembly.asset_meshes(p)), p.name
 
 
 def test_the_hair_is_an_object_of_its_own(character):
@@ -181,6 +201,7 @@ def test_a_group_put_away_to_edit_its_parts_directly_keeps_those_edits(character
     main = assembly.group_object_parts(body)[0]
     mesh = assembly.asset_meshes(main)[0]
     body.hide_set(True)
+    _show_collection_of(mesh)
     mesh.hide_set(False)
     for v in mesh.data.vertices:
         v.co.z += 0.01
@@ -223,6 +244,7 @@ def test_a_new_mesh_named_ahead_of_the_original_keeps_the_part_s_bones(character
         skin.modifiers.new("Armature", "ARMATURE").object = mod.object
     skin.vertex_groups.new(name="0").add([0, 1, 2, 3], 1.0, "REPLACE")
     body.hide_set(True)
+    _show_collection_of(orig)
     orig.hide_set(True)
     assert assembly.asset_meshes(part)[0] is skin          # sorts first, as in the scene
     settings = bpy.context.scene.albam.export_settings
@@ -267,6 +289,7 @@ def test_a_mesh_carrying_another_part_s_record_does_not_change_the_skeleton(char
             skin[key] = donor[key]                                  # the other part's record
     skin.vertex_groups.new(name="0").add([0, 1, 2], 1.0, "REPLACE")
     body.hide_set(True)
+    _show_collection_of(orig)
     orig.hide_set(True)
     settings = bpy.context.scene.albam.export_settings
     before = getattr(settings, "export_visible", False)

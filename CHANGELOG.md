@@ -151,6 +151,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
   package check refused the hands inside Ada's weapons, which the game draws
   with the character's body .tpl (slot 6 of wep38, whose own .tpl has 2). All
   48 weapon files with a model now import, export and package
+- RE4 UHD simple view: Alt+H (Show Hidden) after Import whole character
+  brought every game part back on top of the Head / Body / Hands objects -
+  two bodies in the viewport. The parts' collections (pl0b Body...) are now
+  hidden as a whole; showing one is how to work part by part
 - RE4 UHD simple view: writing an edited group object (Head / Body / Hands)
   back into its parts cleared the weights of the new mesh, so the edited parts
   exported on bone 0 and stood in the T-pose in game; the same pattern also

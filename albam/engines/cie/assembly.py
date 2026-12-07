@@ -488,6 +488,7 @@ def build_group_objects(context, assembly):
     stem = (assembly.get(ASSEMBLY_PROPERTY) or assembly.name).split(".")[0]
     alts = _alt_collection_objects(assembly)
     created = []
+    behind = set()
     for key, label, game_group, which in SIMPLE_GROUPS:
         assets = [a for a in assembly_assets(assembly) if a.get(GROUP_PROPERTY) == game_group]
         parts = sorted((a for a in assets if not any(m in alts for m in asset_meshes(a))), key=entry_number)
@@ -532,10 +533,30 @@ def build_group_objects(context, assembly):
         assembly.objects.link(gobj)
         for part in assets:
             for m in asset_meshes(part):
-                m.hide_set(True)
                 m.hide_render = True
+                behind.add(m)
         created.append(gobj)
+    _hide_parts_behind(context, behind)
     return created
+
+
+def _hide_parts_behind(context, meshes):
+    """Hide the parts the group objects stand for. A game group's collection
+    (pl0b Body...) holding nothing else is hidden as a whole, the eye icon:
+    Alt+H (Show Hidden) clears only objects' own hiding, and brought every
+    part back on top of the group objects - two bodies in the viewport.
+    Showing the collection is then all it takes to work part by part."""
+    cols = {c for m in meshes for c in m.users_collection}
+    hidden_cols = set()
+    for col in cols:
+        others = [o for o in col.all_objects if o.type == "MESH" and o not in meshes]
+        layer = _layer_collection(context.view_layer.layer_collection, col)
+        if layer and not col.get(ASSEMBLY_PROPERTY) and not others:
+            layer.hide_viewport = True
+            hidden_cols.add(col)
+    for m in meshes:
+        if not hidden_cols.intersection(m.users_collection):
+            m.hide_set(True)
 
 
 def _split_out(gobj, face_indices, part_obj):
