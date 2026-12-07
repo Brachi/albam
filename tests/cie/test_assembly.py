@@ -1,4 +1,4 @@
-﻿"""Whole-character workflow (albam.engines.cie.assembly) and the Fluffy Mod
+"""Whole-character workflow (albam.engines.cie.assembly) and the Fluffy Mod
 Manager output (chararc.write_fmm_mod).
 
 The grouping and FMM tests need no game data; the import tests use the
@@ -18,6 +18,7 @@ from tests.cie.lfs_paths import resolve_archive_hashes
 from tests.cie.test_chararc import _build_udas, _tpl, PACK_ID
 from tests.cie.test_pack_operator import _clean_scene  # noqa: F401
 from tests.cie.test_pack_writer import FAKE_DDS, FAKE_TGA, _build_pack
+from albam.engines.cie.tpl_io import read_tpl
 
 DATASETS_DIR = os.path.join(os.path.dirname(__file__), "datasets")
 with open(os.path.join(DATASETS_DIR, "bin_serialization_hashes.json")) as f:
@@ -187,6 +188,27 @@ def test_with_a_fluffy_mod_installed_new_slots_go_on_the_original_tpl(fluffy_ins
                                 get_bytes=lambda: _tpl(0, 1, 29, 30))
     export = SimpleNamespace(_tpl_vfile=tpl_vfile)
     assert TextureExport._original_tpl_bytes(export) == _tpl(0, 1)
+
+
+def test_an_image_the_installed_mod_put_in_a_slot_is_not_the_game_s(fluffy_install):
+    """Imported with "RE2 Ada mod v3" installed, the images of its slots 9-13
+    (past the game's .tpl) and of slot 0 and 6 (the game's slots, holding the
+    mod's textures 38 and 39) were exported as the game's slots: unchanged,
+    their textures were never written, and the package only worked with v3
+    installed (07/12/2026). They are new images to the game."""
+    from albam.engines.cie.textures import TextureExport
+    export = SimpleNamespace(_tpl_vfile=object(), _original_slots=lambda: read_tpl(_tpl(0, 1))[1])
+
+    def image(index):
+        return SimpleNamespace(pack_id=f"{PACK_ID:08x}", pack_entry=f"{PACK_ID:08x}_{index:03d}.dds")
+
+    assert TextureExport._game_holds(export, 0, image(0))
+    assert TextureExport._game_holds(export, 1, image(1))
+    assert not TextureExport._game_holds(export, 1, image(38))       # the mod's image in a game slot
+    assert not TextureExport._game_holds(export, 2, image(2))        # a slot the game's .tpl lacks
+    # an image with only a slot (none recorded from a pack) keeps its slot
+    assert TextureExport._game_holds(export, 1, SimpleNamespace(pack_id="", pack_entry=""))
+    assert TextureExport._game_holds(export, 7, SimpleNamespace(pack_id="", pack_entry=""))
 
 
 def test_a_mod_uninstalled_after_import_is_not_read_from_the_vfs(fluffy_install):

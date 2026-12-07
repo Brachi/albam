@@ -654,6 +654,76 @@ def _pack_images(game, pack_id):
     return [sha1_hex(bytes(e.data.raw_data)) for e in pack.file_entries]
 
 
+def parts_from_installed_mod(game, model_rel):
+    """{entry name ('pl0b_013.bin')} of the model in the game folder that
+    differ from the game's original: what a mod installed through Fluffy
+    changed. Imported over that mod and left alone in Blender, such a part
+    is still the mod's - Export must write it, not leave it out as unedited
+    (the package gave Mercenaries Ada her gloves back, 07/12/2026)."""
+    if not model_rel.lower().endswith(".udas"):
+        return set()
+    base = os.path.join(game.bio4, model_rel.replace("/", os.sep))
+    live = next((p for p in (base + ".lfs", base) if os.path.isfile(p)), None)
+    original = game.locate(model_rel)
+    if live is None or original is None or os.path.normcase(live) == os.path.normcase(original):
+        return set()
+    stem = os.path.basename(model_rel).split(".")[0].lower()
+    mine = udas_entries(_decoded_file(live))
+    game_s = udas_entries(game.payload(model_rel))
+    return {f"{stem}_{i:03d}.{kind.lower()}" for i, (kind, data) in enumerate(mine)
+            if i >= len(game_s) or game_s[i][1] != data}
+
+
+def carry_installed_textures(exported, model_rel, game):
+    """(exported, note): the textures the exported .tpl files name past the
+    end of the game's pack, which the export does not write, added from the
+    pack in the game folder.
+
+    Imported while a mod that added textures is installed (Fluffy), the
+    model's images are that mod's; unchanged since import, the export names
+    their indices and writes nothing, and the package only worked on top of
+    that mod (RE2 Ada mod v3, 07/12/2026). The indices are carried with no
+    gap from the game's last one. One no copy holds stops the export."""
+    from .tpl_io import read_tpl
+    named = {}
+    for name, data in exported:
+        if name.lower().endswith(".tpl"):
+            for s in read_tpl(data)[1]:
+                if s.pack_id:
+                    named[s.pack_id] = max(named.get(s.pack_id, -1), s.texture_id)
+    written = {name.rpartition("/")[2].lower().rsplit(".", 1)[0] for name, _ in exported}
+    out, carried = list(exported), []
+    for pack_id, last in sorted(named.items()):
+        rels = game.pack_files(pack_id)
+        if not rels:
+            continue
+        count = min(len(pack_info(game.payload(r))[1]) for r in rels)
+        wanted = [i for i in range(count, last + 1) if f"{pack_id:08x}_{i:03d}" not in written]
+        if not wanted:
+            continue
+        live = os.path.join(game.bio4, rels[0].replace("/", os.sep))
+        payload = _decoded_file(live)
+        have = len(pack_info(payload)[1])
+        if wanted[-1] >= have:
+            raise ArcError(
+                f"{model_rel} names texture {wanted[-1]} of pack {pack_id:08x}, which neither the game "
+                f"({count} textures) nor the pack in the game folder ({have}) has: it would "
+                f"crash the game. Install the mod the model was imported with, or re-point "
+                f"the material at a texture the model has, then export again.")
+        for i in wanted:
+            data = _original_entry("pack", rels[0], payload, i, {})
+            ext = "dds" if data[:4] == b"DDS " else "tga"
+            out.append((f"{pack_id:08x}_{i:03d}.{ext}", data))
+            carried.append((pack_id, i))
+    if not carried:
+        return exported, None
+    ids = sorted({p for p, _ in carried})
+    spans = ", ".join(f"{p:08x} {min(i for q, i in carried if q == p)}-{max(i for q, i in carried if q == p)}"
+                      for p in ids)
+    return out, (f"textures {spans} came from the mod installed when the model was imported: "
+                 f"the package carries them")
+
+
 def localize_new_textures(exported, model_rel, game):
     """localize_textures for the slots an edit brought in: a slot on another
     pack that the game's own .tpl already has (where the game means it) stays.

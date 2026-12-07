@@ -504,3 +504,81 @@ def test_other_characters_texture_packs_are_left_as_they_are(tmp_path):
     before = outputs[rel]
     assert chararc.fit_texture_budget(outputs, game) == []
     assert outputs[rel] == before
+
+
+# ------------------------------------------- textures of a mod imported over
+@pytest.fixture
+def modded_pack(tmp_path, monkeypatch):
+    """pl00 drawn from a pack Fluffy shows with a mod installed: the install's
+    copy holds 4 textures (the mod added 2 and 3), Fluffy's Backup the
+    game's 2."""
+    from albam.engines.cie import fluffy
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    root = tmp_path / "Resident Evil 4"
+    for d in ("Em", "ImagePackHD"):
+        (root / "BIO4" / d).mkdir(parents=True)
+    (root / "BIO4" / "Em" / "pl00.udas").write_bytes(
+        _build_udas([("BIN", b"MESH0..." * 10), ("TPL", _tpl(0, 1))]))
+    added = (b"DDS " + b"\x21" * 220, b"DDS " + b"\x42" * 220)
+    (root / "BIO4" / "ImagePackHD" / "01000000.pack.yz2").write_bytes(
+        _build_pack(PACK_ID, [(FAKE_DDS, 1), (FAKE_TGA, 0), (added[0], 1), (added[1], 1)]))
+    (root / "ModdedByFluffyModManager.txt").write_text("x")
+    fmm = tmp_path / "modmanager" / "Games" / "RE4"
+    (fmm / "Mods").mkdir(parents=True)
+    (fmm / "Backup" / "BIO4" / "ImagePackHD").mkdir(parents=True)
+    (fmm / "Backup" / "BIO4" / "ImagePackHD" / "01000000.pack.yz2").write_bytes(
+        _build_pack(PACK_ID, [(FAKE_DDS, 1), (FAKE_TGA, 0)]))
+    (fmm / "installed.ini").write_text(
+        f"GameInstallPath={root}\n\n[v3]\nfile=BIO4\\ImagePackHD\\01000000.pack.yz2\n")
+    fluffy.remember_mods_dir(str(fmm / "Mods"))
+    return chararc.GameFiles(str(root / "BIO4")), added
+
+
+def test_textures_an_installed_mod_added_ride_along_with_the_package(modded_pack):
+    """Imported with "RE2 Ada mod v3" installed and edited, the export named
+    its textures 35-39 in the .tpl but wrote none of them (unchanged since
+    import): the package only worked on top of v3 (seen 07/12/2026)."""
+    game, added = modded_pack
+    exported = [("pl00_001.tpl", _tpl(0, 1, 3))]
+    out, note = chararc.carry_installed_textures(exported, "Em/pl00.udas", game)
+    files = dict(out)
+    # numbered on with no gap: 2 rides along too, though no slot names it
+    assert files["01000000_002.dds"] == added[0] and files["01000000_003.dds"] == added[1]
+    assert "2-3" in note
+
+
+def test_textures_the_export_already_writes_are_left_as_they_are(modded_pack):
+    game, _added = modded_pack
+    mine = b"DDS " + b"\x63" * 220
+    exported = [("pl00_001.tpl", _tpl(0, 1, 2)), ("01000000_002.dds", mine)]
+    out, note = chararc.carry_installed_textures(exported, "Em/pl00.udas", game)
+    assert out == exported and note is None
+
+
+def test_a_slot_past_every_copy_of_the_pack_stops_the_export(modded_pack):
+    game, _added = modded_pack
+    with pytest.raises(chararc.ArcError, match="texture 5"):
+        chararc.carry_installed_textures([("pl00_001.tpl", _tpl(0, 5))], "Em/pl00.udas", game)
+
+
+def test_parts_an_installed_mod_changed_are_listed(modded_pack, tmp_path):
+    """Imported over an installed mod, a part left alone in Blender is still
+    the mod's, not the game's: Export left it out as unedited, and the
+    package gave Mercenaries Ada her gloves back (07/12/2026)."""
+    from albam.engines.cie import fluffy
+    game, _added = modded_pack
+    root = tmp_path / "Resident Evil 4"
+    fmm = tmp_path / "modmanager" / "Games" / "RE4"
+    original = _build_udas([("BIN", b"MESH0..." * 10), ("TPL", _tpl(0, 1)), ("BIN", b"MESH2..." * 10)])
+    modded = _build_udas([("BIN", b"MESH0..." * 10), ("TPL", _tpl(0, 1, 2)), ("BIN", b"HAND2..." * 10)])
+    (fmm / "Backup" / "BIO4" / "Em").mkdir(parents=True)
+    (fmm / "Backup" / "BIO4" / "Em" / "pl00.udas").write_bytes(original)
+    (root / "BIO4" / "Em" / "pl00.udas").write_bytes(modded)
+    (fmm / "installed.ini").write_text((fmm / "installed.ini").read_text() + "file=BIO4\\Em\\pl00.udas\n")
+    fluffy.remember_mods_dir(str(fmm / "Mods"))
+    game = chararc.GameFiles(str(root / "BIO4"))
+    assert chararc.parts_from_installed_mod(game, "Em/pl00.udas") == {"pl00_001.tpl", "pl00_002.bin"}
+
+
+def test_with_nothing_installed_no_part_is_the_mod_s(game):
+    assert chararc.parts_from_installed_mod(game, "Em/pl00.udas") == set()

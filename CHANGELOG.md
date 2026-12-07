@@ -140,6 +140,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
   glove; the other weapons (handgun, rifle), whose hands draw the glove slot
   of the body .tpl, get the mod's hands too when its hand poses no longer
   draw the glove
+- RE4 UHD Export Character ARC of a model imported while a Fluffy mod is
+  installed (to make a new mod on top of it): the mod's parts left alone in
+  Blender were left out as unedited, and its textures (slots the mod added,
+  or game slots it pointed at its own images) were named but never written,
+  so the package only worked with that mod installed - or gave back the
+  game's parts. Those parts and textures are now written into the package
 - RE4 UHD simple view: writing an edited group object (Head / Body / Hands)
   back into its parts cleared the weights of the new mesh, so the edited parts
   exported on bone 0 and stood in the T-pose in game; the same pattern also

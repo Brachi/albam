@@ -274,10 +274,12 @@ FLAT_PROPERTY = "cie.last_flat_shading"
 UNGROUPED_PROPERTY = "cie.last_ungrouped"
 
 
-def export_whole_character(assembly):
+def export_whole_character(assembly, keep=()):
     """[(name, bytes)] for every part of an assembly, leaving out the .bin of
-    parts not edited since import (textures they changed are kept). Exported
-    twice if growing a shared .tpl raised num_tpl on parts already written."""
+    parts not edited since import (textures they changed are kept) - unless
+    named in `keep` (lowercase): parts imported from an installed mod, which
+    differ from the game's whatever Blender did (chararc.parts_from_installed_mod).
+    Exported twice if growing a shared .tpl raised num_tpl on parts already written."""
     import json
     from .assembly import (_alt_collection_objects, assembly_assets, asset_meshes, is_unedited,
                            parts_behind_group_objects, spill_oversized_parts, sync_assembly)
@@ -359,7 +361,7 @@ def export_whole_character(assembly):
                 # is just "pl00_005.bin", a cutscene part's is
                 # "event/model/ev0000/ev0001.bin".
                 name = (vfile.relative_path or vfile.display_name).replace("\\", "/").lstrip("/")
-                if unedited and name.lower() == own:
+                if unedited and name.lower() == own and name.rpartition("/")[2].lower() not in keep:
                     skipped.append(name)
                     continue
                 files[name] = vfile.get_bytes() if hasattr(vfile, "get_bytes") else vfile.data_bytes
@@ -482,7 +484,8 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
         skipped = []
         gameplay_notes = []
         if assembly is not None:
-            exported, skipped = export_whole_character(assembly)
+            exported, skipped = export_whole_character(
+                assembly, keep=chararc.parts_from_installed_mod(game, rel))
         else:
             exported = [(item.relative_path or item.display_name, item.get_bytes())
                         for item in export_files_for_archive(context, archive)]
@@ -500,6 +503,8 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
                 gp_exported = drop_unused_new_textures(gp_exported, game)
                 if gp_exported:
                     _c, gp_target = chararc.catalog_lookup(gp_rel)
+                    gp_exported, carry_note = chararc.carry_installed_textures(gp_exported, gp_rel, game)
+                    gameplay_notes += [carry_note] if carry_note else []
                     gp_exported, hands_note = apply_sw_weapon_hands(gp_exported, gp_rel, gp_target, game)
                     gameplay_notes += [hands_note] if hands_note else []
                     gp_arc = chararc.build_from_exports(
@@ -511,6 +516,9 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
             exported = [(os.path.basename(n), d) for n, d in exported]
             if (target or {}).get("tpl_overrides"):     # a character whose head .tpl files are siblings
                 exported = chararc.sync_sibling_tpls(exported, rel, game)
+            # imported with a mod installed: the textures it added ride along
+            exported, carry_note = chararc.carry_installed_textures(exported, rel, game)
+            gameplay_notes += [carry_note] if carry_note else []
             # images bound on another character's pack (a part replaced with
             # one imported from another model) go into this model's pack
             exported = chararc.localize_new_textures(exported, rel, game)

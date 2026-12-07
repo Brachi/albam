@@ -684,6 +684,11 @@ class TextureExport:
         # Pack entry name -> the bytes it is being rewritten with.
         self._replaced = {}
 
+        # Images an installed mod put in the .tpl (see _game_holds): written
+        # as new textures, never as the game's slot or pack entry.
+        self._from_mod = set()
+        self._original_tpl_slots = None
+
         pending = []
         seen = set()
         for bl_material, field, bl_image in bindings:
@@ -692,9 +697,6 @@ class TextureExport:
             seen.add(bl_image.name)
             custom_properties = bl_image.albam_custom_properties.get_custom_properties_for_appid(
                 app_id)
-            imported = custom_properties.tpl_index >= 0 and custom_properties.pack_entry
-            if imported and _image_was_edited(bl_image, custom_properties):
-                self._replace_pack_entry(bl_image, custom_properties)
             # One of this model's own textures if this model's .tpl is among
             # the ones the image was imported under (#395: a shared image
             # used to remember only the first). A slot with no .tpl recorded
@@ -702,6 +704,13 @@ class TextureExport:
             own_slot = tpl_slot_for(custom_properties, self._tpl_id)
             if own_slot is None and not custom_properties.tpl_id and custom_properties.tpl_index >= 0:
                 own_slot = custom_properties.tpl_index
+            if own_slot is not None and not self._game_holds(own_slot, custom_properties):
+                self._from_mod.add(bl_image.name)
+                own_slot = None
+            imported = custom_properties.tpl_index >= 0 and custom_properties.pack_entry
+            if imported and bl_image.name not in self._from_mod and \
+                    _image_was_edited(bl_image, custom_properties):
+                self._replace_pack_entry(bl_image, custom_properties)
             if own_slot is not None:
                 self.slots[bl_image.name] = own_slot
             else:
@@ -709,6 +718,31 @@ class TextureExport:
 
         if pending:
             self._add_slots(pending, carried)
+
+    def _original_slots(self):
+        if self._original_tpl_slots is None:
+            self._original_tpl_slots = read_tpl(self._original_tpl_bytes())[1]
+        return self._original_tpl_slots
+
+    def _game_holds(self, slot, custom_properties):
+        """Whether the game's own .tpl has this image at `slot`. Imported
+        while a mod was installed (Fluffy), a slot may be one the mod added
+        (past the end of the game's .tpl) or a game slot the mod pointed at
+        its own texture (Mercenaries Ada's 0 and 6 under RE2 Ada mod v3):
+        the image is then new to the game, and its texture has to be
+        written - unchanged since import, it used to be left out, and the
+        package only worked with that mod installed (07/12/2026)."""
+        if self._tpl_vfile is None or not custom_properties.pack_entry or not custom_properties.pack_id:
+            return True     # not imported from a pack: its slot is all there is to go by
+        try:
+            original = self._original_slots()
+        except Exception:   # noqa: BLE001 - unreadable: keep the old behaviour
+            return True
+        if slot >= len(original):
+            return False
+        game = original[slot]
+        mine = (int(custom_properties.pack_id, 16), _texture_index(custom_properties.pack_entry))
+        return (game.texture_id == mine[1] and game.pack_id in (0, mine[0]))
 
     def _tpl_id_from_images(self, bindings):
         """The .tpl most of the model's imported images came from - for a
@@ -884,7 +918,14 @@ class TextureExport:
             _, template_bytes = self._pack(template.pack_id)[template.texture_id]
 
             info = template.info
-            if custom_properties.pack_entry:
+            from_pack = bool(custom_properties.pack_entry) and bl_image.name not in self._from_mod
+            if from_pack and custom_properties.pack_entry not in self._replaced:
+                # A pack entry the game's pack lacks is one an installed mod
+                # added (Jacket Ashley's 33 on pl21): new to the game.
+                index = _texture_index(custom_properties.pack_entry)
+                if index not in self._pack(int(custom_properties.pack_id, 16)):
+                    from_pack = False
+            if from_pack:
                 # Imported from another .tpl: the texture is already in a
                 # pack - rewritten there above if it was edited - and only
                 # needs a slot here. Its slot info (format, wrap, filtering)
