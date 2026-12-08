@@ -269,6 +269,19 @@ def _assembly_character(assembly):
     return assembly.get(CHARACTER_PROPERTY) if assembly is not None else None
 
 
+def default_mod_stem(char_id, target, archive_path):
+    """The name a first Export Character ARC of an archive starts from: the
+    character ("Leon" -> "Leon mod", Leon.arc), the file's stem when the
+    catalog does not know it, and for a weapon the character and the gun
+    ("Leon handgun") - a gun named after its character would be saved over
+    the body mod."""
+    stem = (char_id or os.path.basename(archive_path).split(".")[0]).capitalize()
+    target_id = (target or {}).get("id", "")
+    if char_id and target_id.startswith("weapon."):
+        stem += " " + target_id.split(".", 1)[1].replace("_", " ")
+    return stem
+
+
 SPILL_PROPERTY = "cie.last_spill"
 FLAT_PROPERTY = "cie.last_flat_shading"
 UNGROUPED_PROPERTY = "cie.last_ungrouped"
@@ -408,8 +421,8 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
         archive = _selected_archive(context)
         _bio4, rel = chararc.bio4_relative(archive.absolute_path)
         char = _assembly_character(_assembly_for(archive))
-        char_id, _target = chararc.catalog_lookup(rel or "", char_id=char)
-        stem = (char_id or os.path.basename(archive.absolute_path).split(".")[0]).capitalize()
+        char_id, target = chararc.catalog_lookup(rel or "", char_id=char)
+        stem = default_mod_stem(char_id, target, archive.absolute_path)
         remembered = _remembered(context, rel)
         if remembered:
             # Exporting the same mod again: same file, same details - the

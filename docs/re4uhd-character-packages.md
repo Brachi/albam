@@ -81,6 +81,17 @@ otherwise.
   two (`sw_weapon_hands` in the catalog, `weapon_hands.py`) appends her glove,
   transferred onto `pl16`'s hand UVs, puts it in slot 0 and moves the belt to
   a new last slot; the weapon archives are left alone.
+- **Weapons in the catalog** (`weapon.*` targets, seen in game by painting
+  each weapon's pack with its number): Leon handgun `wep02`, Blacktail
+  `wep04`, Punisher `wep01`, Red9 `wep03`, Broken Butterfly `wep05`, TMP
+  `wep11`, shotgun `wep07`, riot gun `wep33`, Striker `wep08`, rifle `wep16`,
+  semi-auto rifle `wep10`, mine thrower `wep14`, Chicago Typewriter `wep12`;
+  Ada Punisher `wep38`, TMP `wep39`, semi-auto rifle `wep40`, shotgun
+  `wep48`, bowgun `wep50`; HUNK TMP `wep29`; Krauser bow `wep28`. Wesker's
+  pistol is not placed yet. Leon's rocket launcher is no `wep` file: it is a
+  part of his body archive (entry 114 of `pl00/06/08/09/10/19`), drawn with
+  texture 22 of `01000000` (12, 23, 25, 22, 24 in the other outfits); its
+  rocket is another part, not placed yet.
 
 ## Edit
 

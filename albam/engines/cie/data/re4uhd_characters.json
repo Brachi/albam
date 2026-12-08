@@ -1,7 +1,7 @@
 {
  "format": "re4uhd-character-catalog",
  "version": 1,
- "generated": "2026-11-28",
+ "generated": "2026-12-07",
  "status_legend": {
   "verified": "confirmed in game (runtime trace / in-game test)",
   "supported": "packages can target it today; id mapping from community sources",
@@ -5375,6 +5375,178 @@
      "packs": [
       "ImagePackHD/44000500.pack.yz2",
       "ImagePack/44000500.pack.yz2"
+     ]
+    },
+    {
+     "id": "weapon.handgun",
+     "contexts": [
+      "gameplay.weapon.handgun"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep02.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "weapon.blacktail",
+     "contexts": [
+      "gameplay.weapon.blacktail"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep04.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ],
+     "note": "named by its 15-round magazine"
+    },
+    {
+     "id": "weapon.punisher",
+     "contexts": [
+      "gameplay.weapon.punisher"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep01.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ],
+     "note": "named by its 18-round magazine (upgraded)"
+    },
+    {
+     "id": "weapon.red9",
+     "contexts": [
+      "gameplay.weapon.red9"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep03.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "weapon.broken_butterfly",
+     "contexts": [
+      "gameplay.weapon.broken_butterfly"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep05.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "weapon.tmp",
+     "contexts": [
+      "gameplay.weapon.tmp"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep11.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "weapon.shotgun",
+     "contexts": [
+      "gameplay.weapon.shotgun"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep07.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "weapon.riot_gun",
+     "contexts": [
+      "gameplay.weapon.riot_gun"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep33.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "weapon.striker",
+     "contexts": [
+      "gameplay.weapon.striker"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep08.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "weapon.rifle",
+     "contexts": [
+      "gameplay.weapon.rifle"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep16.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ],
+     "note": "the rifle with scope"
+    },
+    {
+     "id": "weapon.semi_auto_rifle",
+     "contexts": [
+      "gameplay.weapon.semi_auto_rifle"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep10.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "weapon.mine_thrower",
+     "contexts": [
+      "gameplay.weapon.mine_thrower"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep14.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "weapon.chicago_typewriter",
+     "contexts": [
+      "gameplay.weapon.chicago_typewriter"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep12.udas",
+     "adapters": [
+      "udas",
+      "pack"
      ]
     }
    ]
@@ -13902,6 +14074,72 @@
        }
       }
      ]
+    },
+    {
+     "id": "weapon.punisher",
+     "contexts": [
+      "gameplay.weapon.punisher"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep38.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ],
+     "note": "the hands inside draw slot 6 of her body .tpl (the glove)"
+    },
+    {
+     "id": "weapon.tmp",
+     "contexts": [
+      "gameplay.weapon.tmp"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep39.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "weapon.semi_auto_rifle",
+     "contexts": [
+      "gameplay.weapon.semi_auto_rifle"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep40.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "weapon.shotgun",
+     "contexts": [
+      "gameplay.weapon.shotgun"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep48.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "weapon.bowgun",
+     "contexts": [
+      "gameplay.weapon.bowgun"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep50.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ]
     }
    ]
   },
@@ -13953,6 +14191,20 @@
      "tpl_overrides": {
       "pl06_014.bin": "pl06_013.tpl"
      }
+    },
+    {
+     "id": "weapon.tmp",
+     "contexts": [
+      "gameplay.weapon.tmp"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep29.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ],
+     "note": "the TMP with stock"
     }
    ]
   },
@@ -13973,6 +14225,19 @@
      ],
      "skeleton": "c983ff97489a",
      "bones": 129,
+     "adapters": [
+      "udas",
+      "pack"
+     ]
+    },
+    {
+     "id": "weapon.bow",
+     "contexts": [
+      "gameplay.weapon.bow"
+     ],
+     "status": "verified",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "model": "Em/wep28.udas",
      "adapters": [
       "udas",
       "pack"

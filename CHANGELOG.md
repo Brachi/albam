@@ -15,7 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
   - Character catalog: which archive is which character and game mode, its
     packs, cutscene parts and per-part `.tpl` overrides (hands import with the
     glove, not the radio). Leon and Ada's Separate Ways, Assignment Ada and
-    Mercenaries models verified in game
+    Mercenaries models verified in game. Weapons: which Em/wepNN.udas is each
+    gun of Leon, Ada, HUNK and Krauser, seen in game (imports titled
+    "wep02 - Leon S. Kennedy (handgun)"; a weapon's mod is named
+    "Leon handgun", not after the character's body mod)
   - Replace with selection (weights transferred and fitted, materials
     converted), Attach mesh to part, Hide part in game, Fit weights to RE4
     limits
