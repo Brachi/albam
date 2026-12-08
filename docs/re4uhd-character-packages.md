@@ -122,7 +122,8 @@ otherwise.
   the case entry of every language (`case_models.py`, package target
   `dat:SS/eng/ss_pzzl.dat#070`); its materials draw with the case copies of
   their textures, and the shadow quad the case lays under every item is
-  kept. The file holds every item, so two Fluffy mods that each bring it
+  kept. That quad is the item's cell (300 x 200 for the handgun): a gun that
+  grew past it is shrunk evenly and slid back into it. The file holds every item, so two Fluffy mods that each bring it
   do not combine: the one installed last wins.
 
 ## Edit

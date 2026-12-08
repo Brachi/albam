@@ -122,8 +122,10 @@ def test_a_reshaped_gun_rebuilds_its_case_model_in_every_language(game):
     original = chararc.dat_entries(game.payload("SS/eng/ss_pzzl.dat"))
     baked = chararc.dat_entries(outputs["SS/eng/ss_pzzl.dat"])
     assert baked[74] == original[74] and baked[71] == original[71]
-    new, old = _arrays(_parse(baked[70][1]))[0], _arrays(_parse(original[70][1]))[0]
-    assert (new.max(0) - new.min(0)).max() > 1.5 * (old.max(0) - old.min(0)).max()
+    assert baked[70] != original[70]
+    # the handgun nearly fills its 300 x 200 cell already: the bigger one is fitted into it
+    gun = _arrays(_parse(baked[70][1]))[0][:_parse(part).header.num_vertices]
+    assert abs(gun[:, 0]).max() <= 150.5 and abs(gun[:, 1]).max() <= 100.5
 
 
 def test_a_gun_whose_body_is_unchanged_leaves_the_case_model_alone(game):
@@ -135,3 +137,23 @@ def test_a_gun_whose_body_is_unchanged_leaves_the_case_model_alone(game):
     assert add_case_models(arc, [("pl00_000.bin", b"x")], "Em/pl00.udas", _target("Em/pl00.udas"),
                            game) is None
     assert not arc.bindings
+
+
+def test_a_gun_too_big_for_its_case_cell_is_shrunk_into_it(game):
+    from albam.engines.cie.case_models import _arrays, _parse, _slot_map, build_case_bin
+    rel = "Em/wep02.udas"
+    target = _target(rel)
+    info = target["case_model"]
+    entries = chararc.udas_entries(game.payload(rel))
+    cases = chararc.dat_entries(game.payload("SS/eng/ss_pzzl.dat"))
+    case_bin = cases[70][1]
+    mapping, main = _slot_map(entries[info["tpl"]][1], cases[71][1], target["case_textures"],
+                              0x02000002, 0x3b000001)
+    big = _stretched(entries[info["part"]][1], 2.0)
+    built = _parse(build_case_bin(big, case_bin, info["matrix"], mapping, main))
+    gun = _arrays(built)[0][:_parse(big).header.num_vertices]
+    # the cell is the shadow quad the case lays under the item: 300 x 200 for the handgun
+    assert gun[:, 0].min() >= -150.5 and gun[:, 0].max() <= 150.5
+    assert gun[:, 1].min() >= -100.5 and gun[:, 1].max() <= 100.5
+    ext = gun.max(0) - gun.min(0)
+    assert ext[0] > 290 or ext[1] > 190       # shrunk only as far as needed

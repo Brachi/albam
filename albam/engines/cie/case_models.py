@@ -90,6 +90,34 @@ def _tpl_slots(tpl_bytes):
     return [(s.pack_id, s.texture_id) for s in read_tpl(tpl_bytes)[1]]
 
 
+def _fit_in_cell(positions, gun_count, case_corners):
+    """Shrink and slide the gun's corners (the first `gun_count`) into its cell.
+
+    The cell is the shadow quad the case lays under the item (the corners
+    after the gun's); without one, the case model's own extent. A gun that
+    already fits is left where the fit put it.
+    """
+    import numpy
+
+    points = numpy.asarray(positions, float)
+    gun = points[:gun_count]
+    cell = points[gun_count:]
+    if not len(cell):
+        cell = numpy.asarray([(c.x, c.y, c.z) for c in case_corners], float)
+    if not len(gun) or not len(cell):
+        return positions
+    low, high = cell[:, :2].min(0), cell[:, :2].max(0)
+    g_low, g_high = gun[:, :2].min(0), gun[:, :2].max(0)
+    extent = numpy.maximum(g_high - g_low, 1e-6)
+    scale = min(1.0, *((high - low) / extent))
+    centre = numpy.concatenate([(g_low + g_high) / 2, [gun[:, 2].mean()]])
+    gun = centre + (gun - centre) * scale
+    g_low, g_high = gun[:, :2].min(0), gun[:, :2].max(0)
+    gun[:, :2] += numpy.clip(0, low - g_low, None) + numpy.clip(0, None, high - g_high)
+    points[:gun_count] = gun
+    return [tuple(p) for p in points]
+
+
 def build_case_bin(part_bin, case_bin, matrix, slot_map, main_slot):
     """The case model made from `part_bin` (an in-hand part, as exported).
 
@@ -143,6 +171,7 @@ def build_case_bin(part_bin, case_bin, matrix, slot_map, main_slot):
                     colors.append((c_col[i].r, c_col[i].g, c_col[i].b, c_col[i].a))
             materials.append((material, None))
         first += count
+    positions = _fit_in_cell(positions, len(part.vertex_positions), c_pos)
 
     dst = Re4UhdBin()
     header = dst.UhdBinHeader(_parent=dst, _root=dst._root)
