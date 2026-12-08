@@ -17,6 +17,7 @@ import bpy
 from ...registry import blender_registry
 from ...blender_ui.error_handling import handle_operator_exception
 from . import chararc
+from .case_textures import apply_case_textures
 from .weapon_hands import apply_sw_weapon_hands
 
 APP_ID = "re4uhd"
@@ -537,6 +538,9 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
             exported = chararc.localize_new_textures(exported, rel, game)
             exported, hands_note = apply_sw_weapon_hands(exported, rel, target, game)
             gameplay_notes += [hands_note] if hands_note else []
+            # a repainted gun: its small copy in the attache case too
+            exported, case_note = apply_case_textures(exported, rel, target, game)
+            gameplay_notes += [case_note] if case_note else []
             arc = chararc.build_from_exports(meta, rel, exported, game, contexts=contexts)
         twin_notes = []
         if arc.bindings and rel.lower().endswith(".udas"):

@@ -19,6 +19,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
     gun of Leon, Ada, HUNK and Krauser, seen in game (imports titled
     "wep02 - Leon S. Kennedy (handgun)"; a weapon's mod is named
     "Leon handgun", not after the character's body mod)
+  - Weapons in the attache case: the case and the merchant draw each gun
+    with a small copy of its in-hand texture (pack 3b0000LL, one per
+    language). Export Character ARC of a repainted gun writes that copy too,
+    for Leon's handgun, Blacktail, Punisher, Red9, Broken Butterfly,
+    shotgun, TMP, semi-auto rifle and mine thrower (catalog `case_textures`)
   - Replace with selection (weights transferred and fitted, materials
     converted), Attach mesh to part, Hide part in game, Fit weights to RE4
     limits

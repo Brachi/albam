@@ -92,6 +92,21 @@ otherwise.
   part of his body archive (entry 114 of `pl00/06/08/09/10/19`), drawn with
   texture 22 of `01000000` (12, 23, 25, 22, 24 in the other outfits); its
   rocket is another part, not placed yet.
+- **Weapons in the attache case**: the case and the merchant's screens draw
+  each gun with a small, square copy of its in-hand texture, kept in pack
+  `3b0000LL` (one copy per language; `3b000000`, Japanese, in an order of
+  its own). The gun examined from the case is another model
+  (`SS/item/idmNNN.bin`, pack `43000NNN`, UVs of its own) and is not
+  updated yet. The catalog's `case_textures` says which texture of the
+  weapon's pack each case copy is made from; Export Character ARC of a gun
+  whose texture was repainted scales it to each copy's size and writes it
+  there too (`case_textures.py`). Seen in game (case texture of `3b000001`):
+  handgun 90, Blacktail 94, Punisher 84, Red9 93, Broken Butterfly 99,
+  shotgun 105, TMP 117, semi-auto rifle 114, mine thrower 127. Not done:
+  the riot gun (175) and rifle (111) case textures are no copy of their
+  in-hand texture; Leon's rocket launcher (124 from `01000000` #22, its
+  rocket 123 from #20). The first export of a gun decompresses the eight
+  case packs, which takes a minute or two; later ones use the cache.
 
 ## Edit
 
