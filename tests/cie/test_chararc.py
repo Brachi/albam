@@ -97,12 +97,13 @@ def test_validation_flags_what_cannot_be_applied():
     arc.bind("udas:Em/pl00.udas", "replace", b"x")                   # no index
     arc.bind("udas:Em/pl00.udas#200", "append", b"x")                # append without ext
     arc.bind("file:../outside.bin", "replace", b"x")                 # escapes BIO4
-    arc.bind("dat:SS/eng/ss_term.dat#001", "replace", b"x")          # unknown, required
+    arc.bind("sdt:SS/eng/ss_term.sdt#001", "replace", b"x")          # unknown, required
+    arc.bind("dat:SS/eng/ss_pzzl.dat#070", "append", b"x")           # dat entries are replaced
     arc.bind("fix:Title/x.fix#000", "replace", b"x", required=False)  # unknown, optional
     errors, warnings = chararc.validate_arc(arc)
     text = " ".join(errors)
     assert "needs an #index" in text and "extension" in text and "escapes" in text
-    assert "'dat'" in text
+    assert "'sdt'" in text and "dat entries can only be replaced" in text
     assert any("'fix'" in w and "skipped" in w for w in warnings)
 
 

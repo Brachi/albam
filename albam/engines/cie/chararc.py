@@ -46,7 +46,7 @@ COMPRESSION_NONE = 0
 COMPRESSION_ZLIB = 1
 
 OPS = {"replace", "append"}
-KNOWN_KINDS = {"udas", "pack", "file", "evd"}
+KNOWN_KINDS = {"udas", "pack", "file", "evd", "dat"}
 # udas/pack entries are addressed by number, evd entries by their own name
 # ("evd:Evd/r100s03.evd#event/model/ev0000/ev0001.bin").
 TARGET_RE = re.compile(r"^(?P<kind>[a-z0-9_]+):(?P<path>[^#]+?)(?:#(?P<index>.+))?$")
@@ -263,10 +263,12 @@ def validate_arc(arc, known_kinds=KNOWN_KINDS):
             errors.append(f"{b.target}: unknown op {b.op!r}")
         if b.blob not in arc.blobs:
             errors.append(f"{b.target}: blob {b.blob[:12]} is missing from the package")
-        if kind in ("udas", "pack", "evd") and index is None:
+        if kind in ("udas", "pack", "evd", "dat") and index is None:
             errors.append(f"{b.target}: a {kind} target needs an #index")
         if kind == "evd" and b.op != "replace":
             errors.append(f"{b.target}: evd entries can only be replaced")
+        if kind == "dat" and b.op != "replace":
+            errors.append(f"{b.target}: dat entries can only be replaced")
         if kind == "file" and (index is not None or b.op != "replace"):
             errors.append(f"{b.target}: a file target is replaced whole, with no #index")
         if kind == "udas" and b.op == "append" and not b.ext:
@@ -569,7 +571,69 @@ class FileAdapter:
         return data
 
 
-ADAPTERS = {a.kind: a for a in (UdasAdapter(), PackAdapter(), EvdAdapter(), FileAdapter())}
+DAT_HEADER_SIZE = 16
+DAT_ALIGNMENT = 32   # the entries of a plain DAT (SS/*/ss_pzzl.dat) start on 32 bytes
+
+
+def _dat_table(payload):
+    count = struct.unpack_from("<I", payload, 0)[0]
+    offsets = list(struct.unpack_from(f"<{count}I", payload, DAT_HEADER_SIZE))
+    names_at = DAT_HEADER_SIZE + 4 * count
+    names = [payload[names_at + 4 * i:names_at + 4 * i + 4].rstrip(b"\0").decode("ascii", "replace")
+             for i in range(count)]
+    return offsets, names
+
+
+def _span(offsets, names, index, size):
+    """(start, end) of entry `index`: up to the next entry starting after it.
+    An entry with no extension holds nothing."""
+    start = offsets[index]
+    if not names[index]:
+        return start, start
+    return start, next((o for o in offsets[index + 1:] if o > start), size)
+
+
+def dat_entries(payload):
+    """[(extension, bytes)] of a DAT, each entry with the padding after it."""
+    offsets, names = _dat_table(payload)
+    return [(names[i], payload[slice(*_span(offsets, names, i, len(payload)))])
+            for i in range(len(offsets))]
+
+
+def rebuild_dat(payload, replacements):
+    """`payload` with entries replaced ({index: bytes}). Everything else is
+    kept byte for byte; the entries after a replaced one move by the change
+    in its (32-aligned) length."""
+    offsets, names = _dat_table(payload)
+    out = bytearray(payload)
+    for index in sorted(replacements, key=lambda i: offsets[i], reverse=True):
+        if not 0 <= index < len(offsets) or not names[index]:
+            raise ArcError(f"entry {index} of the DAT holds nothing to replace")
+        start, end = _span(offsets, names, index, len(out))
+        data = bytes(replacements[index])
+        data += b"\0" * (-len(data) % DAT_ALIGNMENT)
+        shift = len(data) - (end - start)
+        out[start:end] = data
+        for i, o in enumerate(offsets):
+            if o > start:
+                offsets[i] = o + shift
+    struct.pack_into(f"<{len(offsets)}I", out, DAT_HEADER_SIZE, *offsets)
+    return bytes(out)
+
+
+class DatAdapter:
+    kind = "dat"
+
+    def apply(self, payload, ops):
+        """ops: [(index, op, data, ext)], replacements only."""
+        for _index, op, _data, _ext in ops:
+            if op != "replace":
+                raise ArcError("dat entries can only be replaced")
+        return rebuild_dat(payload, {index: data for index, _op, data, _ext in ops})
+
+
+ADAPTERS = {a.kind: a for a in (UdasAdapter(), PackAdapter(), EvdAdapter(), FileAdapter(),
+                                DatAdapter())}
 
 
 # ------------------------------------------------------------- build
@@ -1461,6 +1525,8 @@ def _original_entry(kind, rel, payload, index, cache):
             cache[rel] = {i: bytes(e.data.raw_data) for i, e in enumerate(p.file_entries)}
         elif kind == "udas":
             cache[rel] = {i: d for i, (_e, d) in enumerate(udas_entries(payload))}
+        elif kind == "dat":
+            cache[rel] = {i: d for i, (_e, d) in enumerate(dat_entries(payload))}
         else:
             cache[rel] = {None: payload}
     return cache[rel].get(index)

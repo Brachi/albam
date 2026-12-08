@@ -107,6 +107,23 @@ otherwise.
   in-hand texture; Leon's rocket launcher (124 from `01000000` #22, its
   rocket 123 from #20). The first export of a gun decompresses the eight
   case packs, which takes a minute or two; later ones use the cache.
+- **Models in the attache case**: the case and the merchant draw every item
+  with a model of its own, entry `2 * item` of `SS/<language>/ss_pzzl.dat`
+  (a DAT of 408 entries; the entry after it is the item's .tpl into pack
+  `3b0000LL`; `item` is the number the examine model is named by, `idm023`
+  and entry 70 for the handgun). Neither `Em/wepNN.udas` nor
+  `SS/cmn/ss_wepNN.dat` (another screen's, pack `20000002`) changes the case:
+  tested in game by stretching each. A gun's case model is its in-hand body
+  part turned and scaled (16/15 for the handgun; the shotgun's barrel
+  shortened to 0.76), fitted on corners with shared UVs by
+  `research/tools/gen_case_models.py` into the catalog's `case_model`
+  (`entry`, in-hand `part` and `tpl`, 3x4 `matrix`). Export Character ARC of
+  a gun whose body part changed writes that part, mapped into the case, over
+  the case entry of every language (`case_models.py`, package target
+  `dat:SS/eng/ss_pzzl.dat#070`); its materials draw with the case copies of
+  their textures, and the shadow quad the case lays under every item is
+  kept. The file holds every item, so two Fluffy mods that each bring it
+  do not combine: the one installed last wins.
 
 ## Edit
 

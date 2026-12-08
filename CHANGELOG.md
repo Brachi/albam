@@ -23,7 +23,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
     with a small copy of its in-hand texture (pack 3b0000LL, one per
     language). Export Character ARC of a repainted gun writes that copy too,
     for Leon's handgun, Blacktail, Punisher, Red9, Broken Butterfly,
-    shotgun, TMP, semi-auto rifle and mine thrower (catalog `case_textures`)
+    shotgun, TMP, semi-auto rifle and mine thrower (catalog `case_textures`).
+    The case models are SS/<language>/ss_pzzl.dat (entry 2 x item); a gun
+    whose body was reshaped gets its case model rebuilt from it, turned and
+    scaled into the case (catalog `case_model`, new package target kind
+    `dat`)
   - Replace with selection (weights transferred and fitted, materials
     converted), Attach mesh to part, Hide part in game, Fit weights to RE4
     limits

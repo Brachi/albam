@@ -1,0 +1,262 @@
+"""The guns' models in the attache case.
+
+The attache case and the merchant draw every item with a model of its own,
+kept in SS/<language>/ss_pzzl.dat - a DAT of 408 entries where entry 2 * item
+is the item's .bin (one bone, a simplified copy of the in-hand model) and the
+entry after it its .tpl (the item's textures in pack 3b0000LL, see
+case_textures). `item` is the number the examine model is named by
+(SS/item/idm023 and entry 70 are the handgun). Found 08/12/2026: stretching
+entry 70 stretched the handgun in the case, while stretching Em/wep02.udas
+and SS/cmn/ss_wep02.dat (another screen's, pack 20000002) did not.
+
+A gun's case model is its in-hand body part turned, scaled and moved: the
+catalog's `case_model` on the weapon's target gives the entry, the in-hand
+part (`part`, its udas entry), the .tpl that part draws with (`tpl`) and
+the 3x4 affine map from the part's vertices to the case model's (`matrix`,
+row-major), fitted on the original files by research/tools/gen_case_models.py
+(about 0.01 mm off, the handgun scaled by 16/15).
+
+add_case_models, run on what Export Character ARC packages for a weapon: if
+the mod changed that part's mesh, the part is mapped into the case model's
+space and written over the case entry in every language's ss_pzzl.dat. Its
+materials draw with the case copies of their textures; a material whose
+texture has no case copy keeps the case's main one. The case model's own
+materials drawing textures the in-hand part does not use - the shadow
+quad (300 x 200) the case lays under every item - are carried over as they
+are.
+"""
+from . import chararc
+
+CASE_ARCHIVE = "SS/{}/ss_pzzl.dat"
+# which language's ss_pzzl.dat draws from which copy of pack 3b
+CASE_LANGUAGES = {0x3b000000: "jpn", 0x3b000001: "eng", 0x3b000002: "fra", 0x3b000003: "ger",
+                  0x3b000004: "ita", 0x3b000005: "esp", 0x3b000006: "cht", 0x3b000009: "chs"}
+NO_TEXTURE = 0xFF
+TEXTURE_FIELDS = ("diffuse_map", "bump_map", "opacity_map", "generic_specular_map", "custom_specular_map")
+# material_flag bit of each optional slot (see re4-uhd-bin.ksy)
+FLAG_BITS = {"bump_map": 0x01, "generic_specular_map": 0x02, "opacity_map": 0x04,
+             "custom_specular_map": 0x10}
+
+
+# ------------------------------------------------------------- geometry
+def _parse(data):
+    from .structs.re4_uhd_bin import Re4UhdBin
+    model = Re4UhdBin.from_bytes(bytes(data))
+    model._read()
+    return model
+
+
+def _arrays(model):
+    import numpy
+    return (numpy.array([(p.x, p.y, p.z) for p in model.vertex_positions], float),
+            numpy.array([(t.u, t.v) for t in model.texcoords], float))
+
+
+def fit_affine(part_bin, case_bin, min_pairs=12):
+    """(3x4 matrix, corners kept, corners paired, median miss) mapping the
+    in-hand part's vertices onto the case model's, or None when they share
+    too few UVs. Pairs are the case corners whose UV is found at exactly one
+    position of the part; the fit is redone without the worst ones until it
+    settles."""
+    import numpy
+    ppos, puv = _arrays(_parse(part_bin))
+    cpos, cuv = _arrays(_parse(case_bin))
+    where = {}
+    for p, t in zip(ppos, puv):
+        where.setdefault(tuple(numpy.round(t, 5)), set()).add(tuple(numpy.round(p, 3)))
+    pairs = []
+    for c, t in zip(cpos, cuv):
+        found = where.get(tuple(numpy.round(t, 5)), ())
+        if len(found) == 1:
+            pairs.append((next(iter(found)), c))
+    if len(pairs) < min_pairs:
+        return None
+    a = numpy.array([p for p, _c in pairs])
+    b = numpy.array([c for _p, c in pairs])
+    a1 = numpy.hstack([a, numpy.ones((len(a), 1))])
+    keep = numpy.ones(len(a), bool)
+    for _ in range(8):
+        m, *_ = numpy.linalg.lstsq(a1[keep], b[keep], rcond=None)
+        miss = numpy.linalg.norm(a1 @ m - b, axis=1)
+        new_keep = miss < max(numpy.median(miss) * 3, 0.5)
+        if new_keep.sum() < min_pairs or (new_keep == keep).all():
+            break
+        keep = new_keep
+    return m.T, int(keep.sum()), len(pairs), float(numpy.median(miss))
+
+
+def _tpl_slots(tpl_bytes):
+    from .tpl_io import read_tpl
+    return [(s.pack_id, s.texture_id) for s in read_tpl(tpl_bytes)[1]]
+
+
+def build_case_bin(part_bin, case_bin, matrix, slot_map, main_slot):
+    """The case model made from `part_bin` (an in-hand part, as exported).
+
+    Positions go through `matrix` (3x4), normals through its inverse
+    transpose. The bone, weights, flags and slot count are the case model's
+    (`case_bin`). Materials keep their strips; their texture slots become the
+    case's through `slot_map` ({part slot: case slot}) - a diffuse with no
+    case copy draws with `main_slot`, any other slot with none is dropped.
+    The case model's materials drawing a slot nothing in `slot_map` lands on
+    are appended with their own corners.
+    """
+    import numpy
+    from mathutils import Vector
+    from .mesh import (_MATERIAL_BYTE_FIELDS, _MATERIAL_NO_TEXTURE_FIELDS, _layout_and_write,
+                       _serialize_normals, _serialize_uvs, _serialize_vec3s, _serialize_weights)
+    from .structs.re4_uhd_bin import Re4UhdBin
+
+    part, case = _parse(part_bin), _parse(case_bin)
+    linear = numpy.asarray(matrix, float).reshape(3, 4)
+    rot, move = linear[:, :3], linear[:, 3]
+    normal_map = numpy.linalg.inv(rot).T
+
+    def corners(model):
+        return (list(model.vertex_positions), list(model.normals), list(model.texcoords),
+                list(model.vertex_colors or []))
+
+    def counts(model):
+        return [sum(s.fcount for s in m.face_index.strips) for m in model.materials]
+
+    positions, normals, uvs, colors = [], [], [], []
+    for p in part.vertex_positions:
+        positions.append(tuple(rot @ (p.x, p.y, p.z) + move))
+    for n in part.normals:
+        v = normal_map @ (n.x, n.y, n.z)
+        normals.append(tuple(v / (numpy.linalg.norm(v) or 1)))
+    uvs = [(t.u, t.v) for t in part.texcoords]
+    colors = [(c.r, c.g, c.b, c.a) for c in (part.vertex_colors or [])]
+
+    materials = [(m, slot_map) for m in part.materials]
+    kept_slots = set(slot_map.values())
+    c_pos, c_nrm, c_uv, c_col = corners(case)
+    first = 0
+    for material, count in zip(case.materials, counts(case)):
+        if material.diffuse_map not in kept_slots and material.diffuse_map != NO_TEXTURE:
+            for i in range(first, first + count):
+                positions.append((c_pos[i].x, c_pos[i].y, c_pos[i].z))
+                v = Vector((c_nrm[i].x, c_nrm[i].y, c_nrm[i].z))
+                normals.append(tuple(v.normalized()))
+                uvs.append((c_uv[i].u, c_uv[i].v))
+                if c_col:
+                    colors.append((c_col[i].r, c_col[i].g, c_col[i].b, c_col[i].a))
+            materials.append((material, None))
+        first += count
+
+    dst = Re4UhdBin()
+    header = dst.UhdBinHeader(_parent=dst, _root=dst._root)
+    for attribute in ("offset_bones", "unk_00", "unk_01", "offset_vertex_colors",
+                      "offset_vertex_texcoord", "offset_weights", "num_weights",
+                      "num_bones", "num_materials", "offset_materials", "flags", "num_tpl",
+                      "vertex_scale", "unk_02", "num_weights2", "offset_morphs",
+                      "offset_vertex_position", "offset_vertex_normals", "num_vertices",
+                      "num_vertex_normals", "version_flags", "offset_bonepairs",
+                      "offset_adjacents", "offset_index_buffer", "offset_index_buffer2"):
+        setattr(header, attribute, getattr(case.header, attribute))
+    dst.header = header
+    dst.bones = []
+    for bone in case.bones:
+        dst_bone = dst.Bone(_parent=dst, _root=dst._root)
+        for attribute in ("bone_id", "parent", "filler", "x", "y", "z"):
+            setattr(dst_bone, attribute, getattr(bone, attribute))
+        dst_bone._check()
+        dst.bones.append(dst_bone)
+    dst.weights = _serialize_weights(dst, [(tuple(w.bone_ids), tuple(w.weights), w.count)
+                                           for w in (case.weights or [])])
+    dst.vertex_positions = _serialize_vec3s(dst, positions)
+    dst.normals = _serialize_normals(dst, normals)
+    dst.texcoords = _serialize_uvs(dst, uvs)
+    total = len(positions)
+    if case.header.offset_index_buffer:
+        dst.indexes = [0] * total
+        dst.indexes2 = [0] * total
+    dst.vertex_colors = []
+    for rgba in (colors if len(colors) == total else [(255, 255, 255, 255)] * total):
+        color = dst.Rgba(_parent=dst, _root=dst._root)
+        color.r, color.g, color.b, color.a = rgba
+        color._check()
+        dst.vertex_colors.append(color)
+
+    dst.materials = []
+    for material, mapping in materials:
+        out = dst.Material(_parent=dst, _root=dst._root)
+        for attribute in _MATERIAL_BYTE_FIELDS + _MATERIAL_NO_TEXTURE_FIELDS:
+            setattr(out, attribute, getattr(material, attribute))
+        if mapping is not None:
+            for field in TEXTURE_FIELDS:
+                slot = getattr(material, field)
+                if slot == NO_TEXTURE:
+                    continue
+                new = mapping.get(slot, main_slot if field == "diffuse_map" else NO_TEXTURE)
+                setattr(out, field, new)
+                if new == NO_TEXTURE and field in FLAG_BITS:
+                    out.material_flag &= ~FLAG_BITS[field]
+        face_index = dst.FaceIndex(_parent=out, _root=dst._root)
+        strips = []
+        for src in material.face_index.strips:
+            strip = dst.Strip(_parent=face_index, _root=dst._root)
+            strip.ftype, strip.fcount = src.ftype, src.fcount
+            strip._check()
+            strips.append(strip)
+        face_index.strip_count = len(strips)
+        face_index.strips = strips
+        face_index.num_triangles = material.face_index.num_triangles
+        body = 4 + 4 * len(strips)
+        face_index.buffer_size = body + (-body % 16)
+        face_index.padding = b"\0" * (face_index.buffer_size - body)
+        face_index._check()
+        out.face_index = face_index
+        out._check()
+        dst.materials.append(out)
+    return _layout_and_write(dst, total, template_header=case.header)
+
+
+# ------------------------------------------------------------- export
+def _slot_map(part_tpl, case_tpl, case_textures, pack_id, case_pack):
+    """{part slot: case slot} for the part's slots whose texture has a copy
+    in the case's .tpl, and the case slot of the main (first) copy."""
+    case_slots = {texture: i for i, (pid, texture) in enumerate(_tpl_slots(case_tpl))}
+    copies = {}
+    for entry in case_textures:
+        index = entry["case"].get(f"{case_pack:08x}")
+        if index is not None and index in case_slots:
+            copies[entry["source"]] = case_slots[index]
+    mapping = {i: copies[texture] for i, (pid, texture) in enumerate(_tpl_slots(part_tpl))
+               if pid == pack_id and texture in copies}
+    main = copies.get(case_textures[0]["source"], 0)
+    return mapping, main
+
+
+def add_case_models(arc, exported, rel, target, game, contexts=()):
+    """Bind the gun's case model, made from its edited in-hand part, into
+    every language's ss_pzzl.dat. Returns a note, or None when the mod leaves
+    that part's mesh as the game has it (or the catalog has no case model)."""
+    info = (target or {}).get("case_model")
+    if not info:
+        return None
+    stem = rel.replace("\\", "/").rsplit("/", 1)[-1].split(".")[0].lower()
+    entries = chararc.udas_entries(game.payload(rel))
+    part_name = f"{stem}_{info['part']:03d}.bin"
+    tpl_name = f"{stem}_{info['tpl']:03d}.tpl"
+    mine = {n.lower(): d for n, d in exported}
+    part = mine.get(part_name)
+    if part is None or part == entries[info["part"]][1]:
+        return None
+    part_tpl = mine.get(tpl_name, entries[info["tpl"]][1])
+    pack_id = chararc._model_pack_id(rel)
+    written = 0
+    for case_pack, language in sorted(CASE_LANGUAGES.items()):
+        case_rel = CASE_ARCHIVE.format(language)
+        if not game.exists(case_rel):
+            continue
+        payload = game.payload(case_rel)
+        cases = chararc.dat_entries(payload)
+        case_bin, case_tpl = cases[info["entry"]][1], cases[info["entry"] + 1][1]
+        mapping, main = _slot_map(part_tpl, case_tpl, target.get("case_textures", []), pack_id, case_pack)
+        data = build_case_bin(part, case_bin, info["matrix"], mapping, main)
+        arc.bind(chararc.make_target("dat", case_rel, info["entry"]), "replace", data,
+                 contexts=list(contexts), base_sha256=chararc.sha256_hex(payload),
+                 label=f"attache case model ({language})")
+        written += 1
+    return f"attache case: model in {written} languages" if written else None

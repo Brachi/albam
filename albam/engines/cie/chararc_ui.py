@@ -17,6 +17,7 @@ import bpy
 from ...registry import blender_registry
 from ...blender_ui.error_handling import handle_operator_exception
 from . import chararc
+from .case_models import add_case_models
 from .case_textures import apply_case_textures
 from .weapon_hands import apply_sw_weapon_hands
 
@@ -542,6 +543,9 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
             exported, case_note = apply_case_textures(exported, rel, target, game)
             gameplay_notes += [case_note] if case_note else []
             arc = chararc.build_from_exports(meta, rel, exported, game, contexts=contexts)
+            # a reshaped gun: its model in the attache case too
+            case_model_note = add_case_models(arc, exported, rel, target, game, contexts)
+            gameplay_notes += [case_model_note] if case_model_note else []
         twin_notes = []
         if arc.bindings and rel.lower().endswith(".udas"):
             twin_notes = add_twins(arc, rel, target, game)
