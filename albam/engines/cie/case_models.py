@@ -118,7 +118,7 @@ def _fit_in_cell(positions, gun_count, case_corners):
     return [tuple(p) for p in points]
 
 
-def build_case_bin(part_bin, case_bin, matrix, slot_map, main_slot):
+def build_case_bin(part_bin, case_bin, matrix, slot_map, main_slot, num_tpl=None, fit_cell=True):
     """The case model made from `part_bin` (an in-hand part, as exported).
 
     Positions go through `matrix` (3x4), normals through its inverse
@@ -127,7 +127,8 @@ def build_case_bin(part_bin, case_bin, matrix, slot_map, main_slot):
     case's through `slot_map` ({part slot: case slot}) - a diffuse with no
     case copy draws with `main_slot`, any other slot with none is dropped.
     The case model's materials drawing a slot nothing in `slot_map` lands on
-    are appended with their own corners.
+    are appended with their own corners. `num_tpl` replaces the case's
+    slot count; `fit_cell` False keeps a grown gun as big as it got.
     """
     import numpy
     from mathutils import Vector
@@ -171,7 +172,8 @@ def build_case_bin(part_bin, case_bin, matrix, slot_map, main_slot):
                     colors.append((c_col[i].r, c_col[i].g, c_col[i].b, c_col[i].a))
             materials.append((material, None))
         first += count
-    positions = _fit_in_cell(positions, len(part.vertex_positions), c_pos)
+    if fit_cell:
+        positions = _fit_in_cell(positions, len(part.vertex_positions), c_pos)
 
     dst = Re4UhdBin()
     header = dst.UhdBinHeader(_parent=dst, _root=dst._root)
@@ -183,6 +185,8 @@ def build_case_bin(part_bin, case_bin, matrix, slot_map, main_slot):
                       "num_vertex_normals", "version_flags", "offset_bonepairs",
                       "offset_adjacents", "offset_index_buffer", "offset_index_buffer2"):
         setattr(header, attribute, getattr(case.header, attribute))
+    if num_tpl is not None:
+        header.num_tpl = num_tpl
     dst.header = header
     dst.bones = []
     for bone in case.bones:

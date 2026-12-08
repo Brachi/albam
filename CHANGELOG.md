@@ -27,7 +27,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
     The case models are SS/<language>/ss_pzzl.dat (entry 2 x item); a gun
     whose body was reshaped gets its case model rebuilt from it, turned and
     scaled into the case and shrunk into its cell when it got bigger
-    (catalog `case_model`, new package target kind `dat`)
+    (catalog `case_model`, new package target kind `dat`). The gun
+    examined from the case (SS/item/idmNNN.bin, pack 43000NNN) is rebuilt
+    from the gun in hand when its body or its textures changed (catalog
+    `examine_model`)
   - Replace with selection (weights transferred and fitted, materials
     converted), Attach mesh to part, Hide part in game, Fit weights to RE4
     limits

@@ -123,7 +123,19 @@ otherwise.
   `dat:SS/eng/ss_pzzl.dat#070`); its materials draw with the case copies of
   their textures, and the shadow quad the case lays under every item is
   kept. That quad is the item's cell (300 x 200 for the handgun): a gun that
-  grew past it is shrunk evenly and slid back into it. The file holds every item, so two Fluffy mods that each bring it
+  grew past it is shrunk evenly and slid back into it.
+- **The gun examined from the case**: `SS/item/idmNNN.bin` (NNN = the item
+  in hex, `idm023` for the handgun) with `idmNNN.tpl` into pack `43000NNN`.
+  A finer mesh than the in-hand one (4076 corners against 518 for the
+  handgun, a 512 x 1024 texture against 256 x 512) with UVs of its own,
+  placed where the in-hand body part lands turned and scaled (fitted on
+  closest points by `research/tools/gen_examine_models.py` into the
+  catalog's `examine_model`). Its UVs fit no texture a mod paints, so
+  Export Character ARC of a gun whose body part or any texture that part
+  draws changed rebuilds it from the gun in hand: the part through the
+  matrix, a .tpl of the part's slots pointed at the examine pack, and the
+  in-hand textures over that pack's first entries (`examine_models.py`).
+  The examine view then shows the in-hand detail, not the finer original. The file holds every item, so two Fluffy mods that each bring it
   do not combine: the one installed last wins.
 
 ## Edit
