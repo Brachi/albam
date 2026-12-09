@@ -1785,14 +1785,6 @@ def _serialize_bones_data(bl_obj, bl_meshes, src_mod, dst_mod, app_id, bone_pale
     export_bones = export_settings.export_bones
     bone_magnitudes, bone_transfroms, parent_space_matrix, invert_bind_matix = _get_bone_transforms(
         bl_obj, dst_mod)
-    # What the importer would have produced for this armature, from the source file.
-    # A bone still sitting there keeps the source's own matrices: a few joints in
-    # these files carry an inverse bind that no formula reproduces (pl000's bone 57
-    # is 228 units from its parent where its own parent_distance says 44), so
-    # deriving every matrix on an untouched rig rewrites shipped data and the round
-    # trip starts drifting.
-    imported_poses = (_bone_poses_in_blender_space(
-        app_id, src_mod, _create_bbox_data(src_mod)) if export_bones else None)
     if export_bones:
         # The rig decides how many bones there are, which is what lets one gain
         # bones the file it came from never had.
@@ -1833,16 +1825,9 @@ def _serialize_bones_data(bl_obj, bl_meshes, src_mod, dst_mod, app_id, bone_pale
     for i in range(dst_mod.header.num_bones):
         # Only the branch that copies needs the original, and it is not there to
         # read once the rig has more bones than the file did.
-        src_bone = None if export_bones else src_mod.bones_data.bones_hierarchy[i]
-        unchanged = False
-        if export_bones and imported_poses is not None and i < len(imported_poses):
-            head, rotation = imported_poses[i]
-            bone_matrix = bl_obj.data.bones[i].matrix_local
-            head_delta = max(abs(bone_matrix.to_translation()[axis] - head[axis])
-                             for axis in range(3))
-            angle = rotation.to_quaternion().rotation_difference(
-                bone_matrix.to_quaternion()).angle
-            unchanged = head_delta < 1e-4 and angle < math.radians(0.1)
+        source_bones = (src_mod.bones_data.bones_hierarchy
+                        if src_mod.bones_data is not None else [])
+        src_bone = source_bones[i] if i < len(source_bones) else None
         bone = dst_mod.Bone(_parent=bones_data, _root=bones_data._root)
         bone.idx_anim_map = anim_map_ids[i] if export_bones else src_bone.idx_anim_map
         bone.idx_parent = parent_ids[i] if export_bones else src_bone.idx_parent
@@ -1867,7 +1852,7 @@ def _serialize_bones_data(bl_obj, bl_meshes, src_mod, dst_mod, app_id, bone_pale
 
         # TODO: be concise with struct (e.g. array of floats)
         m = dst_mod.Matrix4x4(_parent=bones_data, _root=bones_data._root)
-        if export_bones and not unchanged:
+        if export_bones:
             src_m = parent_space_matrix[i]
             m.row_1 = dst_mod.Vec4(_parent=m, _root=m._root)
             m.row_1.x = src_m[0][0]
@@ -1914,7 +1899,13 @@ def _serialize_bones_data(bl_obj, bl_meshes, src_mod, dst_mod, app_id, bone_pale
 
         # TODO: be concise with struct (e.g. array of floats)
         m2 = dst_mod.Matrix4x4(_parent=bones_data, _root=bones_data._root)
-        if export_bones and not unchanged:
+        # Inverse bind matrices are the bind pose itself: a chain bound away from
+        # its rest pose records that displacement in these matrices and nowhere
+        # else (pl000_03's coat chains are bound 28.8 and 53.0 units off their rest
+        # position, with no trace in the skeleton or in the .lmt), so they are
+        # carried over rather than recomputed. Only a bone the source file does not
+        # have - a rig that gained bones - gets a matrix derived from the armature.
+        if export_bones and src_bone is None:
             src_m2 = invert_bind_matix[i]
         else:
             src_m2 = src_mod.bones_data.inverse_bind_matrices[i]
@@ -1942,14 +1933,14 @@ def _serialize_bones_data(bl_obj, bl_meshes, src_mod, dst_mod, app_id, bone_pale
             m2.row_4.y = r4y + dst_bbox_data.min_y
             m2.row_4.z = r4z + dst_bbox_data.min_z
         else:
-            if not export_bones or unchanged:
+            if not export_bones or src_bone is not None:
                 m2.row_1.x = src_m2.row_1.x
                 m2.row_2.y = src_m2.row_2.y
                 m2.row_3.z = src_m2.row_3.z
                 m2.row_4.x = src_m2.row_4.x
                 m2.row_4.y = src_m2.row_4.y
                 m2.row_4.z = src_m2.row_4.z
-        if export_bones and not unchanged:
+        if export_bones and src_bone is None:
             m2.row_1.x = src_m2[0][0]
             m2.row_1.y = src_m2[0][1]
             m2.row_1.z = src_m2[0][2]

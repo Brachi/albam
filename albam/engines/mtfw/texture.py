@@ -1090,9 +1090,21 @@ def _serialize_texture_21(app_id, dict_tex):
         dds_data_size = len(tex.dds_data)
 
     custom_properties.set_to_dest(tex)
-    for field_name, fallback in TEX_HEADER_DEFAULTS.get(app_id, {}).items():
-        if not getattr(tex, field_name, None):
-            setattr(tex, field_name, fallback)
+    # A texture with no .tex of its own has no header, and the version (plus the
+    # byte after it, which is that field's high byte) is supplied by the image's
+    # albam custom properties - the Autoset texture params tool fills them for the
+    # selected app. Refusing here is deliberate: filling the value per app in the
+    # exporter would duplicate that table and quietly hide a texture whose header
+    # nobody set.
+    if not getattr(tex, "version", None):
+        raise AlbamCheckFailure(
+            message="The texture header has no version",
+            details=("Nothing in the scene supplies a .tex version for this image, "
+                     "which a texture created in Blender does not carry."),
+            solution=("Select the model and run Tools > Autoset texture params, "
+                      "which sets the version (and the byte after it) for the "
+                      "selected app, then export again."),
+        )
     if not is_rtex:
         tex.compression_format, warning = _resolve_compression_format_21(
             app_id, dict_tex, custom_properties.compression_format, dds_header)
@@ -1277,15 +1289,6 @@ class Tex112CustomProperties(bpy.types.PropertyGroup):
         except TypeError:
             setattr(dst, name, hex(src_value))
 
-
-# Version and the header byte after it that a *new* texture is written with,
-# for apps whose whole retail set agrees on them. An imported texture keeps
-# whatever its file carried; these only decide the fallback. DMC4SE: 4437 of
-# 4437 retail .tex are version 158 with 0x80 there, and its own engine reads
-# nothing else.
-TEX_HEADER_DEFAULTS = {
-    "dmc4se": {"version": 158, "unk": 0x80},
-}
 
 TEX_VERSION = {
     "0x99": 153,

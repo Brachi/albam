@@ -1771,6 +1771,11 @@ def set_image_albam_attr(blender_material, app_id, local_path):
     # Autosetter and export's own non-DDS-texture encoding
     # (check_dds_textures), so the two can't quietly disagree on a game's
     # Specular/Diffuse compression_format code.
+    # The .tex format version per app, as the number itself: the property is an
+    # enum whose items are TEX_VERSION's keys ("0x9d" and so on), so the key is
+    # derived from the number here instead of being spelled out twice - a value
+    # that disagreed with the enum's own spelling ("0x9E" vs "0x9e") used to raise
+    # on assignment.
     VERSION = {
         "re0": "0x9d",
         "re1": "0x9d",
@@ -1778,6 +1783,7 @@ def set_image_albam_attr(blender_material, app_id, local_path):
         "rev2": "0x9d",
         "re6": "0x9a",
         "dd": "0x99",
+        "dmc4se": "0x9e",
     }
 
     UNK = {
@@ -1786,6 +1792,7 @@ def set_image_albam_attr(blender_material, app_id, local_path):
         "rev1": 160,
         "rev2": 32,
         "re6": 0,
+        "dmc4se": 128,
     }
     overwrite_tex_path = bpy.context.scene.albam.tools_settings.asettr_overwrite_tex_path
     if not blender_material or not blender_material.node_tree:
