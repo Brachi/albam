@@ -336,3 +336,20 @@ def test_an_attache_case_file_within_what_played_is_left_alone(game):
     before = dict(outputs)
     assert fit_case_budget(outputs, game) == []
     assert outputs == before
+
+
+def test_her_attache_case_file_over_what_played_gets_its_largest_rebuilt_models_back(game):
+    """omk_pzzl.dat, Ada's case: at 1,871,168 bytes (her Blacktail replaced
+    with a 27,905-corner gun) the merchant crashed (09/12/2026)."""
+    from albam.engines.cie.case_models import CASE_ARCHIVE_BUDGET, fit_case_budget
+    rel = "SS/eng/omk_pzzl.dat"
+    if not game.exists(rel):
+        skip_missing("Ada's attache case is not in this install")
+    entries = chararc.dat_entries(game.payload(rel))
+    outputs = {rel: chararc.rebuild_dat(game.payload(rel), {78: entries[78][1] + bytes(1100000),
+                                                            66: entries[66][1] + bytes(50000)})}
+    notes = fit_case_budget(outputs, game)
+    now = chararc.dat_entries(outputs[rel])
+    assert len(outputs[rel]) <= CASE_ARCHIVE_BUDGET
+    assert now[78] == entries[78] and now[66] != entries[66]
+    assert notes and "78" in notes[0]

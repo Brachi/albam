@@ -440,7 +440,9 @@ def _restore_pack_texture(outputs, game, pack_id, index):
 
 
 def fit_case_budget(outputs, game, catalog=None):
-    """Give each language's ss_pzzl.dat in `outputs` (finished files, as a
+    """Give each language's ss_pzzl.dat and omk_pzzl.dat (Ada's case: the
+    merchant crashed with it at 1,871,168 bytes, 09/12/2026) in `outputs`
+    (finished files, as a
     bake leaves them) its rebuilt case models back as the game has them,
     largest growth first, until it weighs what played (CASE_ARCHIVE_BUDGET).
     A redrawn case texture goes back with its model. Returns notes."""
@@ -448,7 +450,7 @@ def fit_case_budget(outputs, game, catalog=None):
     notes = []
     redrawn = _redrawn_textures(catalog)
     for rel in sorted(outputs):
-        match = re.fullmatch(r"ss/(\w+)/ss_pzzl\.dat", rel.replace("\\", "/").lower())
+        match = re.fullmatch(r"ss/(\w+)/(?:ss|omk)_pzzl\.dat", rel.replace("\\", "/").lower())
         if not match or len(outputs[rel]) <= CASE_ARCHIVE_BUDGET or not game.exists(rel):
             continue
         shipped = game.payload(rel)
