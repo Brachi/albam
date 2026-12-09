@@ -41,8 +41,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
     semi-auto rifle (wep40) and shotgun (wep48) rebuild their models in the case of Separate Ways and Assignment
     Ada, SS/<language>/omk_pzzl.dat with pack 2e0000LL (catalog `case_model`
     `archive`), leaving Leon's ss_pzzl.dat alone; her shotgun is examined
-    from SS/item/idm047, her own. The others are examined from Leon's guns'
-    files and are left as they are.
+    from SS/item/idm047, her own, and her Blacktail from idm027 - Leon's
+    Blacktail's too, rebuilt all the same at her request. The others are
+    examined from Leon's guns' files and are left as they are.
     A gun replaced with one drawing a texture the mod adds to the weapon's
     pack gets a copy of it in the case's pack (the case .tpl one slot longer),
     and the inventory screen's copy of the gun the character holds

@@ -101,6 +101,22 @@ def test_the_inventory_screen_holds_the_new_gun_with_its_texture(game):
         assert chararc._original_entry("pack", out_rel, outputs[out_rel], 1, {}) == texture
 
 
+def test_her_new_gun_is_examined_with_its_new_texture(game):
+    """Ada's Blacktail is examined from idm027, Leon's Blacktail's too: she
+    asked for it rebuilt all the same (09/12/2026)."""
+    from albam.engines.cie.examine_models import add_examine_models
+    from albam.engines.cie.tpl_io import read_tpl
+    exported, texture = _new_gun_export(game)
+    arc = chararc.build_from_exports({"name": "t"}, REL, exported, game)
+    assert add_examine_models(arc, exported, REL, chararc.catalog_lookup(REL)[1], game)
+    outputs = chararc.bake([arc], game).outputs
+    slots = read_tpl(outputs["SS/item/idm027.tpl"])[1]
+    assert [(s.pack_id, s.texture_id) for s in slots] == [(0x43000027, 0), (0x43000027, 1)]
+    for pack_rel in game.pack_files(0x43000027):
+        out_rel = pack_rel[:-4] if pack_rel.lower().endswith(".lfs") else pack_rel
+        assert chararc._original_entry("pack", out_rel, outputs[out_rel], 1, {}) == texture
+
+
 def test_a_gun_left_as_it_is_leaves_the_inventory_screen_alone(game):
     from albam.engines.cie.menu_models import add_menu_models
     entries = chararc.udas_entries(game.payload(REL))

@@ -154,7 +154,8 @@ otherwise.
   of Separate Ways and Assignment Ada: `SS/<language>/omk_pzzl.dat`, the
   same meshes as Leon's file with textures of pack `2e0000LL` (`archive:
   "omk_pzzl"` on the `case_model`). Only her shotgun's examine model
-  (`idm047`) is hers alone; the others are examined from the same files as
+  (`idm047`) is hers alone. Her Blacktail rebuilds `idm027`, which Leon's
+  Blacktail is examined from too; the others are examined from the same files as
   Leon's guns and are left as they are. A replaced gun drawing a texture the
   mod adds gets a copy of it in the case's pack. The inventory screen draws
   the character holding the gun from `SS/cmn/ss_wepNN.dat` (copies of the

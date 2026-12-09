@@ -14950,7 +14950,7 @@
       "udas",
       "pack"
      ],
-     "note": "the hands inside draw slot 6 of her body .tpl (the glove)",
+     "note": "the hands inside draw slot 6 of her body .tpl (the glove); examined from SS/item/idm027, Leon's Blacktail's too - rebuilt anyway (asked for, 2026-12-09)",
      "case_textures": [
       {
        "source": 4,
@@ -14984,6 +14984,25 @@
        1.166074,
        -0.000437,
        28.046829
+      ]
+     },
+     "examine_model": {
+      "file": "SS/item/idm027",
+      "part": 2,
+      "tpl": 1,
+      "matrix": [
+       -1.012712,
+       0.008234,
+       -0.002576,
+       -151.325477,
+       -0.002474,
+       0.01247,
+       1.012669,
+       -10.443516,
+       0.008265,
+       1.012638,
+       -0.012449,
+       27.078744
       ]
      }
     },
