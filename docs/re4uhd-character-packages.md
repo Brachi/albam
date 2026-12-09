@@ -160,7 +160,10 @@ otherwise.
   mod adds gets a copy of it in the case's pack. The inventory screen draws
   the character holding the gun from `SS/cmn/ss_wepNN.dat` (copies of the
   weapon's body and hand parts, textures in pack `2000NNNN`): the parts the
-  mod changed are written there too, with their new textures. The rocket launcher is part
+  mod changed are written there too, with their new textures. Both case
+  files must stay within 1,440,000 bytes (the merchant crashes past that):
+  a gun too heavy for them is simplified for the case only - in hand, on
+  the inventory screen and when examined it keeps every corner. The rocket launcher is part
   of Leon's body archives, not a weapon archive, and is not covered yet.
   `research/tools/gen_case_textures.py` finds a gun's case texture copies
   by pixels. The file holds every item, so two Fluffy mods that each bring it

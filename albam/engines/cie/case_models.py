@@ -132,6 +132,128 @@ def _fit_in_cell(positions, gun_count, case_corners):
     return [tuple(p) for p in points]
 
 
+# ------------------------------------------------------------- simplifying
+def simplified_part(part_bin, max_corners):
+    """`part_bin` (an in-hand part) with Blender's Decimate (collapse) brought
+    down to at most `max_corners` corners, as a model build_case_bin takes in
+    place of the part's bytes: the same materials, each drawing the
+    triangles that were its own, as strips. UVs, vertex colours and the
+    part's own normals are carried through the collapse as corner data.
+
+    For the case only: there the gun is drawn a few centimetres long, and a
+    gun brought from another game with tens of thousands of corners pushes
+    the case file past what the game loads (see CASE_ARCHIVE_BUDGET)."""
+    from types import SimpleNamespace as NS
+    import bmesh
+    import bpy
+    from .mesh import _MATERIAL_BYTE_FIELDS, _MATERIAL_NO_TEXTURE_FIELDS, _build_faces
+
+    model = _parse(part_bin)
+    faces, ranges = _build_faces(model)
+    pos = [(p.x, p.y, p.z) for p in model.vertex_positions]
+    nrm = [(n.x, n.y, n.z) for n in model.normals]
+    uvs = [(t.u, t.v) for t in model.texcoords]
+    cols = [(c.r / 255, c.g / 255, c.b / 255, c.a / 255) for c in (model.vertex_colors or [])]
+    if len(cols) != len(pos):
+        cols = [(1.0, 1.0, 1.0, 1.0)] * len(pos)
+
+    bm = bmesh.new()
+    welded = {}
+    for p in pos:
+        key = tuple(round(c, 5) for c in p)
+        if key not in welded:
+            welded[key] = bm.verts.new(p)
+    uv_layer = bm.loops.layers.uv.new("uv")
+    col_layer = bm.loops.layers.float_color.new("col")
+    nrm_layer = bm.loops.layers.float_vector.new("nrm")
+    for material, (start, end) in enumerate(ranges):
+        for face in faces[start:end]:
+            verts = [welded[tuple(round(c, 5) for c in pos[i])] for i in face]
+            if len(set(verts)) < 3:
+                continue
+            try:
+                f = bm.faces.new(verts)
+            except ValueError:             # the same triangle twice (both sides)
+                continue
+            f.material_index = material
+            for loop, i in zip(f.loops, face):
+                loop[uv_layer].uv = uvs[i]
+                loop[col_layer] = cols[i]
+                loop[nrm_layer] = nrm[i]
+    mesh = bpy.data.meshes.new("albam_case_simplify")
+    bm.to_mesh(mesh)
+    bm.free()
+    for _ in model.materials:
+        mesh.materials.append(None)
+    obj = bpy.data.objects.new("albam_case_simplify", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    try:
+        decimate = obj.modifiers.new("simplify", "DECIMATE")
+        decimate.decimate_type = "COLLAPSE"
+        ratio = max_corners / max(len(pos), 1)
+        for _attempt in range(6):          # strips and seams make corners per triangle vary
+            decimate.ratio = max(0.005, min(1.0, ratio))
+            result = _decimated(obj, model, bpy)
+            count = sum(len(s) for strips in result[1] for s in strips)
+            if count <= max_corners or decimate.ratio <= 0.005:
+                break
+            ratio *= max_corners / count * 0.95
+    finally:
+        bpy.data.objects.remove(obj)
+        bpy.data.meshes.remove(mesh)
+    corners, strips_per_material = result
+    positions, normals, texcoords, colors, materials = [], [], [], [], []
+    for material, strips in zip(model.materials, strips_per_material):
+        for strip in strips:
+            for i in strip:
+                p, n, t, c = corners[i]
+                positions.append(NS(x=p[0], y=p[1], z=p[2]))
+                normals.append(NS(x=n[0], y=n[1], z=n[2]))
+                texcoords.append(NS(u=t[0], v=t[1]))
+                colors.append(NS(**{k: max(0, min(255, round(v * 255))) for k, v in zip("rgba", c)}))
+        fields = {a: getattr(material, a) for a in _MATERIAL_BYTE_FIELDS + _MATERIAL_NO_TEXTURE_FIELDS}
+        face_index = NS(strips=[NS(ftype=6, fcount=len(s)) for s in strips],
+                        num_triangles=sum(len(s) - 2 for s in strips))
+        materials.append(NS(face_index=face_index, **fields))
+    return NS(vertex_positions=positions, normals=normals, texcoords=texcoords,
+              vertex_colors=colors, materials=materials)
+
+
+def _decimated(obj, model, bpy):
+    """(corners, [strips of each material]) of `obj` as its modifiers leave
+    it: a corner is (position, normal, uv, rgba), shared by the triangles
+    that agree on all four."""
+    from .mesh import _strips_from_triangles
+    evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    out = evaluated.to_mesh()
+    try:
+        out.calc_loop_triangles()
+        uv = out.uv_layers[0].uv if out.uv_layers else None
+        col = out.attributes.get("col")
+        vec = out.attributes.get("nrm")
+        corners, ids, per_material = [], {}, [[] for _ in model.materials]
+        for tri in out.loop_triangles:
+            triangle = []
+            for loop in tri.loops:
+                p = tuple(out.vertices[out.loops[loop].vertex_index].co)
+                n = tuple(vec.data[loop].vector) if vec else tuple(tri.normal)
+                length = sum(c * c for c in n) ** 0.5 or 1.0
+                n = tuple(c / length for c in n)
+                t = tuple(uv[loop].vector) if uv else (0.0, 0.0)
+                c = tuple(col.data[loop].color) if col else (1.0, 1.0, 1.0, 1.0)
+                key = (tuple(round(x, 5) for x in p), tuple(round(x, 3) for x in n),
+                       tuple(round(x, 5) for x in t), tuple(round(x, 3) for x in c))
+                if key not in ids:
+                    ids[key] = len(corners)
+                    corners.append((p, n, t, c))
+                triangle.append(ids[key])
+            if len(set(triangle)) == 3:
+                per_material[min(tri.material_index, len(per_material) - 1)].append(tuple(triangle))
+    finally:
+        evaluated.to_mesh_clear()
+    return corners, [_strips_from_triangles(tris) if tris else [] for tris in per_material]
+
+
 def build_case_bin(part_bin, case_bin, matrix, slot_map, main_slot, num_tpl=None, fit_cell=True):
     """The case model made from `part_bin` (an in-hand part, as exported).
 
@@ -143,6 +265,7 @@ def build_case_bin(part_bin, case_bin, matrix, slot_map, main_slot, num_tpl=None
     The case model's materials drawing a slot nothing in `slot_map` lands on
     are appended with their own corners. `num_tpl` replaces the case's
     slot count; `fit_cell` False keeps a grown gun as big as it got.
+    `part_bin` may be a model simplified_part made.
     """
     import numpy
     from mathutils import Vector
@@ -150,7 +273,8 @@ def build_case_bin(part_bin, case_bin, matrix, slot_map, main_slot, num_tpl=None
                        _serialize_normals, _serialize_uvs, _serialize_vec3s, _serialize_weights)
     from .structs.re4_uhd_bin import Re4UhdBin
 
-    part, case = _parse(part_bin), _parse(case_bin)
+    part = _parse(part_bin) if isinstance(part_bin, (bytes, bytearray)) else part_bin
+    case = _parse(case_bin)
     linear = numpy.asarray(matrix, float).reshape(3, 4)
     rot, move = linear[:, :3], linear[:, 3]
     normal_map = numpy.linalg.inv(rot).T
@@ -364,7 +488,7 @@ def add_case_models(arc, exported, rel, target, game, contexts=()):
     pack_id = chararc._model_pack_id(rel)
     shipped = len(chararc.pack_info(game.payload(game.pack_files(pack_id)[0]))[1])
     archive = info.get("archive", "ss_pzzl")
-    written = 0
+    written, shape, simplified = 0, bytes(part), None
     for case_pack, language in sorted(case_languages(archive).items()):
         case_rel = f"SS/{language}/{archive}.dat"
         if not game.exists(case_rel):
@@ -387,12 +511,26 @@ def add_case_models(arc, exported, rel, target, game, contexts=()):
             arc.bind(chararc.make_target("dat", case_rel, info["entry"] + 1), "replace", case_tpl,
                      contexts=list(contexts), base_sha256=chararc.sha256_hex(payload),
                      label=f"attache case textures ({language})")
-        data = build_case_bin(part, case_bin, info["matrix"], mapping, main, num_tpl=num_tpl)
+        data = build_case_bin(shape, case_bin, info["matrix"], mapping, main, num_tpl=num_tpl)
+        # a gun too heavy for the case file is simplified for it (the merchant
+        # crashed past CASE_ARCHIVE_BUDGET): once, kept for the other languages
+        room = CASE_ARCHIVE_BUDGET - (len(payload) - len(case_bin)) - CASE_FILE_MARGIN
+        for _attempt in range(4):
+            if len(data) <= room:
+                break
+            model = _parse(shape) if isinstance(shape, bytes) else shape
+            corners = len(model.vertex_positions)
+            shape = simplified_part(part, int(corners * room / len(data) * 0.9))
+            simplified = len(shape.vertex_positions)
+            data = build_case_bin(shape, case_bin, info["matrix"], mapping, main, num_tpl=num_tpl)
         arc.bind(chararc.make_target("dat", case_rel, info["entry"]), "replace", data,
                  contexts=list(contexts), base_sha256=chararc.sha256_hex(payload),
                  label=f"attache case model ({language})")
         written += 1
-    return f"attache case: model in {written} languages" if written else None
+    if not written:
+        return None
+    note = f"attache case: model in {written} languages"
+    return note + (f", simplified to {simplified:,} corners to fit the case file" if simplified else "")
 
 
 # ------------------------------------------------------------- the file's size
@@ -403,6 +541,8 @@ def add_case_models(arc, exported, rel, target, game, contexts=()):
 # gun) showing the riot gun at the merchant crashed the game inside a .tpl
 # loaded after it. The riot gun alone (1,374,336) played.
 CASE_ARCHIVE_BUDGET = 1_440_000
+# kept free when simplifying a gun for the case: the .tpl and the DAT's alignment
+CASE_FILE_MARGIN = 4096
 
 
 def _redrawn_textures(catalog=None):

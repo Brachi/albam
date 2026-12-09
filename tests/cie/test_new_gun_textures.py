@@ -124,3 +124,43 @@ def test_a_gun_left_as_it_is_leaves_the_inventory_screen_alone(game):
     arc = chararc.build_from_exports({"name": "t"}, REL, exported, game)
     assert add_menu_models(arc, exported, REL, chararc.catalog_lookup(REL)[1], game) is None
     assert not arc.bindings
+
+
+def test_a_part_simplified_for_the_case_keeps_its_shape_and_materials(game):
+    import numpy
+    from albam.engines.cie.case_models import _arrays, _parse, simplified_part
+    part = chararc.udas_entries(game.payload(REL))[2][1]
+    model = _parse(part)
+    target = len(model.vertex_positions) // 2
+    small = simplified_part(part, target)
+    assert 0 < len(small.vertex_positions) <= target
+    assert len(small.normals) == len(small.texcoords) == len(small.vertex_positions)
+    assert [m.diffuse_map for m in small.materials] == [m.diffuse_map for m in model.materials]
+    assert sum(s.fcount for m in small.materials for s in m.face_index.strips) == len(small.vertex_positions)
+    before = _arrays(model)[0]
+    after = numpy.array([(p.x, p.y, p.z) for p in small.vertex_positions])
+    extent = numpy.linalg.norm(before.max(0) - before.min(0))
+    assert numpy.abs(after.min(0) - before.min(0)).max() < 0.03 * extent
+    assert numpy.abs(after.max(0) - before.max(0)).max() < 0.03 * extent
+    lengths = numpy.linalg.norm([(n.x, n.y, n.z) for n in small.normals], axis=1)
+    assert numpy.allclose(lengths, 1, atol=1e-3)
+
+
+def test_a_gun_too_heavy_for_the_case_file_is_simplified_into_it(game, monkeypatch):
+    """At the merchant the game crashed with Ada's case file at 1,871,168
+    bytes (a 27,905-corner gun): a gun that would push the file past what
+    played is simplified for the case instead of left out (asked for 09/12/2026)."""
+    from albam.engines.cie import case_models
+    rel = "SS/eng/omk_pzzl.dat"
+    shipped = game.payload(rel)
+    entry = chararc.dat_entries(shipped)[78][1]
+    budget = len(shipped) - len(entry) // 2           # room for half the Blacktail's case model
+    monkeypatch.setattr(case_models, "CASE_ARCHIVE_BUDGET", budget)
+    exported, _texture = _new_gun_export(game)
+    arc = chararc.build_from_exports({"name": "t"}, REL, exported, game)
+    note = case_models.add_case_models(arc, exported, REL, chararc.catalog_lookup(REL)[1], game)
+    assert note and "simplified" in note
+    outputs = chararc.bake([arc], game).outputs
+    assert len(outputs[rel]) <= budget
+    assert case_models.fit_case_budget(outputs, game) == []
+    assert chararc.dat_entries(outputs[rel])[78][1] != entry
