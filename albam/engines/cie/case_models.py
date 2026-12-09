@@ -263,21 +263,52 @@ def _slot_map(part_tpl, case_tpl, case_textures, pack_id, case_pack):
     return mapping, main
 
 
+def reshaped_part(exported, rel, target, game):
+    """The gun's case-model part as the mod exports it, or None when the mod
+    leaves its mesh as the game has it (or the catalog has no case model)."""
+    info = (target or {}).get("case_model")
+    if not info:
+        return None
+    stem = rel.replace("\\", "/").rsplit("/", 1)[-1].split(".")[0].lower()
+    part = {n.lower(): d for n, d in exported}.get(f"{stem}_{info['part']:03d}.bin")
+    if part is None or part == chararc.udas_entries(game.payload(rel))[info["part"]][1]:
+        return None
+    return part
+
+
+def repainted_redrawn(exported, rel, target, game):
+    """Whether the mod repaints an in-hand texture whose case texture is
+    redrawn (catalog `redrawn`: the case texture is no copy of it, so the case
+    model drawing it is rebuilt with the in-hand UVs - the riot gun's)."""
+    from .weapon_hands import _pack_texture
+    pack_id = chararc._model_pack_id(rel)
+    for entry in (target or {}).get("case_textures", []):
+        if not entry.get("redrawn"):
+            continue
+        prefix = f"{pack_id:08x}_{entry['source']:03d}."
+        mine = [d for n, d in exported if n.lower().startswith(prefix)]
+        if mine and mine[-1] != _pack_texture(game, pack_id, entry["source"]):
+            return True
+    return False
+
+
 def add_case_models(arc, exported, rel, target, game, contexts=()):
     """Bind the gun's case model, made from its edited in-hand part, into
     every language's ss_pzzl.dat. Returns a note, or None when the mod leaves
-    that part's mesh as the game has it (or the catalog has no case model)."""
+    that part's mesh as the game has it and repaints no redrawn texture (or
+    the catalog has no case model)."""
     info = (target or {}).get("case_model")
     if not info:
         return None
     stem = rel.replace("\\", "/").rsplit("/", 1)[-1].split(".")[0].lower()
     entries = chararc.udas_entries(game.payload(rel))
-    part_name = f"{stem}_{info['part']:03d}.bin"
     tpl_name = f"{stem}_{info['tpl']:03d}.tpl"
     mine = {n.lower(): d for n, d in exported}
-    part = mine.get(part_name)
-    if part is None or part == entries[info["part"]][1]:
-        return None
+    part = reshaped_part(exported, rel, target, game)
+    if part is None:
+        if not repainted_redrawn(exported, rel, target, game):
+            return None
+        part = entries[info["part"]][1]
     part_tpl = mine.get(tpl_name, entries[info["tpl"]][1])
     pack_id = chararc._model_pack_id(rel)
     written = 0

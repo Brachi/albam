@@ -16,7 +16,8 @@ from albam.engines.cie import chararc
 
 CASE_ENTRY = {"Em/wep01.udas": 66, "Em/wep02.udas": 70, "Em/wep03.udas": 74, "Em/wep04.udas": 78,
               "Em/wep05.udas": 82, "Em/wep07.udas": 88, "Em/wep08.udas": 90, "Em/wep09.udas": 92,
-              "Em/wep10.udas": 94, "Em/wep11.udas": 96, "Em/wep12.udas": 104, "Em/wep14.udas": 108}
+              "Em/wep10.udas": 94, "Em/wep11.udas": 96, "Em/wep12.udas": 104, "Em/wep14.udas": 108,
+              "Em/wep33.udas": 296}
 
 
 @pytest.fixture
@@ -202,3 +203,55 @@ def test_the_case_gun_keeps_its_normals_turned_with_it(game):
     want /= numpy.linalg.norm(want, axis=1)[:, None]
     got = unit(built.normals)[:len(want)]
     assert (got * want).sum(1).min() > 0.999
+
+
+# The riot gun's case texture (175, 142 in Japanese) is no copy of its in-hand
+# one and no other item draws it: its case model is redrawn with the in-hand
+# UVs, so that texture and the model change together (catalog "redrawn").
+RIOT = "Em/wep33.udas"
+
+
+def _riot_export(game, part=None, texture=None):
+    entries = chararc.udas_entries(game.payload(RIOT))
+    exported = [("wep33_001.bin", part if part is not None else entries[1][1])]
+    if texture is not None:
+        exported.append(texture)
+    return exported
+
+
+def _riot_case(game, exported):
+    from albam.engines.cie.case_models import add_case_models
+    from albam.engines.cie.case_textures import apply_case_textures
+    target = _target(RIOT)
+    exported, texture_note = apply_case_textures(exported, RIOT, target, game)
+    arc = chararc.build_from_exports({"name": "t"}, RIOT, exported, game)
+    model_note = add_case_models(arc, exported, RIOT, target, game)
+    return exported, arc, texture_note, model_note
+
+
+def test_a_reshaped_riot_gun_takes_its_in_hand_texture_into_the_case(game):
+    from albam.engines.cie.weapon_hands import _pack_texture, _pixels
+    entries = chararc.udas_entries(game.payload(RIOT))
+    reshaped = _riot_export(game, part=_stretched(entries[1][1], 1.2))
+    exported, arc, texture_note, model_note = _riot_case(game, reshaped)
+    assert texture_note and model_note
+    added = {n.lower(): d for n, d in exported[1:]}
+    assert {n.split(".")[0] for n in added} >= {"3b000001_175", "3b000000_142"}
+    hand = _pixels(_pack_texture(game, 0x02000033, 5))
+    case = _pixels(next(d for n, d in added.items() if n.startswith("3b000001_175.")))
+    # the in-hand texture, at the case copy's size: its average colour
+    assert abs(case[..., :3].mean() - hand[..., :3].mean()) < 0.03
+    assert len([b for b in arc.bindings if b.target.startswith("dat:")]) == 8
+
+
+def test_a_repainted_riot_gun_redraws_its_case_model_too(game):
+    from tests.cie.test_case_textures import _repainted
+    exported, arc, texture_note, model_note = _riot_case(
+        game, _riot_export(game, texture=_repainted(game, RIOT, 5, (1, 0, 0))))
+    assert texture_note and model_note
+    assert {chararc.parse_target(b.target)[2] for b in arc.bindings if b.target.startswith("dat:")} == {296}
+
+
+def test_an_untouched_riot_gun_leaves_the_case_alone(game):
+    exported, arc, texture_note, model_note = _riot_case(game, _riot_export(game))
+    assert texture_note is None and model_note is None

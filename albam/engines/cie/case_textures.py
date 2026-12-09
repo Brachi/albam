@@ -52,14 +52,22 @@ def apply_case_textures(exported, rel, target, game):
     entries = (target or {}).get("case_textures")
     if not entries:
         return exported, None
+    from .case_models import repainted_redrawn, reshaped_part
     from .weapon_hands import _encode, _pack_texture, _pixels
     pack_id = chararc._model_pack_id(rel)
+    # a redrawn case texture goes with its case model, rebuilt when the gun's
+    # body or that texture changed
+    reshaped = reshaped_part(exported, rel, target, game) is not None
+    redraw = reshaped or repainted_redrawn(exported, rel, target, game)
     names = {n.lower() for n, _d in exported}
     added = []
     for entry in entries:
         prefix = f"{pack_id:08x}_{entry['source']:03d}."
         mine = [d for n, d in exported if n.lower().startswith(prefix)]
-        if not mine or mine[-1] == _pack_texture(game, pack_id, entry["source"]):
+        source = _pack_texture(game, pack_id, entry["source"])
+        if entry.get("redrawn") and redraw:
+            mine = mine or [source]
+        elif not mine or mine[-1] == source:
             continue
         px = _pixels(mine[-1])
         by_size = {}

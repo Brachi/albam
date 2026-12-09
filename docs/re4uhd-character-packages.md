@@ -138,9 +138,12 @@ otherwise.
   The examine view then shows the in-hand detail, not the finer original.
   Guns covered: handgun, Punisher, Red9, Blacktail, Broken Butterfly,
   shotgun, Striker, rifle (its body is `Em/wep09.udas`; `wep16` is only
-  the scope), semi-auto rifle, TMP, Chicago Typewriter and mine thrower in
-  the case and the examine view; the riot gun in the examine view only (its
-  case texture is no copy of an in-hand one). The rocket launcher is part
+  the scope), semi-auto rifle, TMP, Chicago Typewriter, mine thrower and
+  riot gun in the case and the examine view. The riot gun's case texture
+  (175, 142 in Japanese) is no copy of an in-hand one and no other item
+  draws it: its `case_textures` entry is `redrawn`, so the in-hand texture
+  is written there with the case model (drawn with the in-hand UVs) whenever
+  the body or that texture changed. The rocket launcher is part
   of Leon's body archives, not a weapon archive, and is not covered yet.
   `research/tools/gen_case_textures.py` finds a gun's case texture copies
   by pixels. The file holds every item, so two Fluffy mods that each bring it
