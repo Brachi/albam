@@ -155,7 +155,11 @@ otherwise.
   same meshes as Leon's file with textures of pack `2e0000LL` (`archive:
   "omk_pzzl"` on the `case_model`). Only her shotgun's examine model
   (`idm047`) is hers alone; the others are examined from the same files as
-  Leon's guns and are left as they are. The rocket launcher is part
+  Leon's guns and are left as they are. A replaced gun drawing a texture the
+  mod adds gets a copy of it in the case's pack. The inventory screen draws
+  the character holding the gun from `SS/cmn/ss_wepNN.dat` (copies of the
+  weapon's body and hand parts, textures in pack `2000NNNN`): the parts the
+  mod changed are written there too, with their new textures. The rocket launcher is part
   of Leon's body archives, not a weapon archive, and is not covered yet.
   `research/tools/gen_case_textures.py` finds a gun's case texture copies
   by pixels. The file holds every item, so two Fluffy mods that each bring it

@@ -20,6 +20,7 @@ from . import chararc
 from .case_models import add_case_models, fit_case_budget
 from .case_textures import apply_case_textures
 from .examine_models import add_examine_models
+from .menu_models import add_menu_models
 from .weapon_hands import apply_sw_weapon_hands
 
 APP_ID = "re4uhd"
@@ -550,6 +551,9 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
             # a reshaped or repainted gun: the model examined from the case too
             examine_note = add_examine_models(arc, exported, rel, target, game, contexts)
             gameplay_notes += [examine_note] if examine_note else []
+            # and the gun the character holds on the inventory screen
+            menu_note = add_menu_models(arc, exported, rel, target, game, contexts)
+            gameplay_notes += [menu_note] if menu_note else []
         twin_notes = []
         if arc.bindings and rel.lower().endswith(".udas"):
             twin_notes = add_twins(arc, rel, target, game)

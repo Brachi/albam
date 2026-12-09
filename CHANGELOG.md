@@ -42,7 +42,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
     Ada, SS/<language>/omk_pzzl.dat with pack 2e0000LL (catalog `case_model`
     `archive`), leaving Leon's ss_pzzl.dat alone; her shotgun is examined
     from SS/item/idm047, her own. The others are examined from Leon's guns'
-    files and are left as they are
+    files and are left as they are.
+    A gun replaced with one drawing a texture the mod adds to the weapon's
+    pack gets a copy of it in the case's pack (the case .tpl one slot longer),
+    and the inventory screen's copy of the gun the character holds
+    (SS/cmn/ss_wepNN.dat, pack 2000NNNN) is rebuilt from the changed parts,
+    with copies of their new textures (no larger than the screen's own)
   - The attache case file (ss_pzzl.dat) is kept within what played in game:
     the game loads it into memory it set aside, and at 1,450,336 bytes (four
     guns rebuilt) the merchant crashed while 1,440,000 played. Over that, the

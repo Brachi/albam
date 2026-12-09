@@ -306,6 +306,43 @@ def repainted_redrawn(exported, rel, target, game):
     return False
 
 
+def _diffuse_slots(bin_bytes):
+    from .weapon_hands import TEXTURE_FIELDS as FIELD_BYTES, _material_offsets
+    return {bin_bytes[start + FIELD_BYTES[0]] for start in _material_offsets(bin_bytes)} - {NO_TEXTURE}
+
+
+def _new_case_textures(arc, exported, game, pack_id, part_slots, missing, case_tpl, main, case_pack,
+                       contexts):
+    """Copies of the part's textures in `missing` (part slots drawing a texture
+    of the weapon's pack the case has no copy of - a gun replaced with one
+    bringing textures of its own) appended to every copy of the case's pack,
+    at the size and in the format of its main texture. Returns (the case .tpl
+    with a slot for each, {part slot: case slot})."""
+    from .case_textures import _resized
+    from .tpl_io import TplSlot, build_tpl, read_tpl
+    from .weapon_hands import _encode, _pack_texture, _pixels
+    magic, slots = read_tpl(case_tpl)
+    main_slot = slots[main]
+    template = _pack_texture(game, case_pack, main_slot.texture_id)
+    size = _pixels(template).shape[:2]
+    copies = game.pack_files(case_pack)
+    count = len(chararc.pack_info(game.payload(copies[0]))[1])
+    slots, mapping = list(slots), {}
+    for rank, part_slot in enumerate(missing):
+        texture = part_slots[part_slot][1]
+        prefix = f"{pack_id:08x}_{texture:03d}."
+        mine = [d for n, d in exported if n.lower().startswith(prefix)]
+        source = mine[-1] if mine else _pack_texture(game, pack_id, texture)
+        data = _encode(_resized(_pixels(source), *size), template)
+        for pack_rel in copies:
+            arc.bind(chararc.make_target("pack", pack_rel, count + rank), "append", data,
+                     contexts=list(contexts), base_sha256=chararc.sha256_hex(game.payload(pack_rel)),
+                     label=f"attache case texture {texture} ({case_pack:08x})")
+        mapping[part_slot] = len(slots)
+        slots.append(TplSlot(main_slot.info, case_pack, count + rank))
+    return build_tpl(magic, slots), mapping
+
+
 def add_case_models(arc, exported, rel, target, game, contexts=()):
     """Bind the gun's case model, made from its edited in-hand part, into
     every language's ss_pzzl.dat. Returns a note, or None when the mod leaves
@@ -325,6 +362,7 @@ def add_case_models(arc, exported, rel, target, game, contexts=()):
         part = entries[info["part"]][1]
     part_tpl = mine.get(tpl_name, entries[info["tpl"]][1])
     pack_id = chararc._model_pack_id(rel)
+    shipped = len(chararc.pack_info(game.payload(game.pack_files(pack_id)[0]))[1])
     archive = info.get("archive", "ss_pzzl")
     written = 0
     for case_pack, language in sorted(case_languages(archive).items()):
@@ -335,7 +373,21 @@ def add_case_models(arc, exported, rel, target, game, contexts=()):
         cases = chararc.dat_entries(payload)
         case_bin, case_tpl = cases[info["entry"]][1], cases[info["entry"] + 1][1]
         mapping, main = _slot_map(part_tpl, case_tpl, target.get("case_textures", []), pack_id, case_pack)
-        data = build_case_bin(part, case_bin, info["matrix"], mapping, main)
+        # a texture the mod adds to the weapon's pack has no copy in the case: it
+        # gets one (the game's own textures without one keep the case's main one)
+        part_slots = _tpl_slots(part_tpl)
+        missing = [i for i in sorted(_diffuse_slots(part) - set(mapping))
+                   if i < len(part_slots) and part_slots[i][0] == pack_id and part_slots[i][1] >= shipped]
+        num_tpl = None
+        if missing:
+            case_tpl, extra = _new_case_textures(arc, exported, game, pack_id, part_slots, missing,
+                                                 case_tpl, main, case_pack, contexts)
+            mapping.update(extra)
+            num_tpl = len(_tpl_slots(case_tpl))
+            arc.bind(chararc.make_target("dat", case_rel, info["entry"] + 1), "replace", case_tpl,
+                     contexts=list(contexts), base_sha256=chararc.sha256_hex(payload),
+                     label=f"attache case textures ({language})")
+        data = build_case_bin(part, case_bin, info["matrix"], mapping, main, num_tpl=num_tpl)
         arc.bind(chararc.make_target("dat", case_rel, info["entry"]), "replace", data,
                  contexts=list(contexts), base_sha256=chararc.sha256_hex(payload),
                  label=f"attache case model ({language})")
@@ -408,6 +460,8 @@ def fit_case_budget(outputs, game, catalog=None):
             if len(payload) <= CASE_ARCHIVE_BUDGET:
                 break
             restored[index] = original[index][1]
+            if now[index + 1][1] != original[index + 1][1]:     # its .tpl, given new textures
+                restored[index + 1] = original[index + 1][1]
             payload = chararc.rebuild_dat(outputs[rel], restored)
         if not restored:
             continue

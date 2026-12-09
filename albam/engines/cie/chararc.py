@@ -1181,7 +1181,7 @@ def bake(arcs, game, check_base=True):
             if kind == "pack" and b.op == "append":
                 pack_id, _ = pack_info(original)
                 index = remap[pack_id][index]
-            if kind in ("udas", "evd") and _is_tpl(data) and renumbered:
+            if kind in ("udas", "evd", "dat") and _is_tpl(data) and renumbered:
                 data = _remap_tpl(data, renumbered)
             slot = per_file.setdefault((kind, rel), {})
             key = index
