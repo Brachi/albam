@@ -17,6 +17,9 @@ from albam.engines.cie import chararc
 CASE_SEEN = {"Em/wep02.udas": (5, 90), "Em/wep04.udas": (4, 94), "Em/wep01.udas": (4, 84),
              "Em/wep03.udas": (2, 93), "Em/wep05.udas": (2, 99), "Em/wep07.udas": (4, 105),
              "Em/wep11.udas": (6, 117), "Em/wep10.udas": (7, 114), "Em/wep14.udas": (11, 127)}
+# found by pixels (research/tools/gen_case_textures.py), not yet seen in game: the
+# Striker's and the Chicago's packs hold their case texture's source twice
+CASE_FOUND = {"Em/wep08.udas": ([3, 2], 108), "Em/wep12.udas": ([3, 4], 120), "Em/wep09.udas": ([6], 111)}
 
 
 @pytest.fixture
@@ -99,3 +102,20 @@ def test_the_case_copy_is_an_area_average_of_the_gun_texture():
     assert numpy.allclose(out[1, 1], (0, 0, 1, 1))
     assert numpy.allclose(out[0, 1], 0) and numpy.allclose(out[1, 0], (0, 0.25, 0, 0))
     assert _resized(px, 8, 16).shape == (8, 16, 4)      # enlarging: nearest texel
+
+
+def test_the_catalog_knows_the_case_texture_found_for_the_other_guns():
+    for rel, (sources, case) in CASE_FOUND.items():
+        entries = _target(rel)["case_textures"]
+        assert [e["source"] for e in entries] == sources, rel
+        assert {e["case"]["3b000001"] for e in entries} == {case}, rel
+
+
+def test_a_texture_held_twice_and_repainted_twice_is_copied_once(game):
+    from albam.engines.cie.case_textures import apply_case_textures
+    rel = "Em/wep08.udas"
+    target = _target(rel)
+    painted = [_repainted(game, rel, 2, (1, 0, 0)), _repainted(game, rel, 3, (0, 1, 0))]
+    exported, note = apply_case_textures(painted, rel, target, game)
+    added = [n.lower() for n, _d in exported[2:]]
+    assert note and len(added) == len(set(added)) == len(target["case_textures"][0]["case"])

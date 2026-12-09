@@ -30,7 +30,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
     (catalog `case_model`, new package target kind `dat`). The gun
     examined from the case (SS/item/idmNNN.bin, pack 43000NNN) is rebuilt
     from the gun in hand when its body or its textures changed (catalog
-    `examine_model`)
+    `examine_model`).
+    Also the Striker, rifle and Chicago Typewriter (case and examine) and
+    the riot gun (examine only: its case texture is no copy of the in-hand
+    one); the rifle's body is Em/wep09.udas, wep16 holding only its scope
   - Replace with selection (weights transferred and fitted, materials
     converted), Attach mesh to part, Hide part in game, Fit weights to RE4
     limits

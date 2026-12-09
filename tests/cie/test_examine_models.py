@@ -15,7 +15,8 @@ from tests.cie.test_pack_operator import _clean_scene  # noqa: F401
 from albam.engines.cie import chararc
 
 WEAPONS = ("Em/wep01.udas", "Em/wep02.udas", "Em/wep03.udas", "Em/wep04.udas", "Em/wep05.udas",
-           "Em/wep07.udas", "Em/wep10.udas", "Em/wep11.udas", "Em/wep14.udas")
+           "Em/wep07.udas", "Em/wep08.udas", "Em/wep09.udas", "Em/wep10.udas", "Em/wep11.udas",
+           "Em/wep12.udas", "Em/wep14.udas", "Em/wep33.udas")
 HANDGUN = "Em/wep02.udas"
 EXAMINE_PACK = 0x43000023
 
@@ -67,9 +68,13 @@ def test_the_catalog_places_every_gun_on_its_examine_model(game):
         for i, v in enumerate(idm):
             tree.insert(v, i)
         tree.balance()
-        miss = [tree.find(v)[2] for v in _moved(part, info["matrix"])]
+        moved = _moved(part, info["matrix"])
+        miss = [tree.find(v)[2] for v in moved]
         extent = numpy.linalg.norm(idm.max(0) - idm.min(0))
         assert numpy.median(miss) < 0.015 * extent, rel
+        # as big as the examine model too: a gun shrunk inside it is near it everywhere
+        # (the Broken Butterfly's first fit, at half its size)
+        assert abs(numpy.linalg.norm(moved.max(0) - moved.min(0)) / extent - 1) < 0.15, rel
 
 
 def test_a_reshaped_gun_rebuilds_its_examine_model_from_the_in_hand_part(game):

@@ -15,8 +15,8 @@ from tests.cie.test_pack_operator import _clean_scene  # noqa: F401
 from albam.engines.cie import chararc
 
 CASE_ENTRY = {"Em/wep01.udas": 66, "Em/wep02.udas": 70, "Em/wep03.udas": 74, "Em/wep04.udas": 78,
-              "Em/wep05.udas": 82, "Em/wep07.udas": 88, "Em/wep10.udas": 94, "Em/wep11.udas": 96,
-              "Em/wep14.udas": 108}
+              "Em/wep05.udas": 82, "Em/wep07.udas": 88, "Em/wep08.udas": 90, "Em/wep09.udas": 92,
+              "Em/wep10.udas": 94, "Em/wep11.udas": 96, "Em/wep12.udas": 104, "Em/wep14.udas": 108}
 
 
 @pytest.fixture
@@ -66,15 +66,35 @@ def test_a_dat_entry_is_replaced_and_the_others_kept(game):
 
 
 def test_the_case_fit_still_matches_the_game(game):
-    from albam.engines.cie.case_models import fit_affine
+    """Each gun's part, through its matrix, lies on the case model's gun (not
+    the shadow quad under it) and is as big. Fitted on shared UVs or, for the
+    Striker, on closest points: checked on the geometry either way."""
     import numpy
+    from mathutils import kdtree
+    from albam.engines.cie.case_models import _arrays, _parse
     cases = chararc.dat_entries(game.payload("SS/eng/ss_pzzl.dat"))
     for rel in CASE_ENTRY:
         info = _target(rel)["case_model"]
-        part = chararc.udas_entries(game.payload(rel))[info["part"]][1]
-        matrix, _kept, _total, median = fit_affine(part, cases[info["entry"]][1])
-        assert median < 3.0, rel
-        assert numpy.allclose(numpy.asarray(matrix).ravel(), info["matrix"], atol=0.05), rel
+        case = _parse(cases[info["entry"]][1])
+        corners, first, gun = _arrays(case)[0], 0, []
+        for m in case.materials:
+            count = sum(s.fcount for s in m.face_index.strips)
+            if m.opacity_map == 0xFF:
+                gun.extend(corners[first:first + count])
+            first += count
+        gun = numpy.array(gun)
+        m = numpy.asarray(info["matrix"], float).reshape(3, 4)
+        moved = _arrays(_parse(chararc.udas_entries(game.payload(rel))[info["part"]][1]))[0]
+        moved = moved @ m[:, :3].T + m[:, 3]
+        tree = kdtree.KDTree(len(gun))
+        for i, v in enumerate(gun):
+            tree.insert(v, i)
+        tree.balance()
+        extent = numpy.linalg.norm(gun.max(0) - gun.min(0))
+        assert numpy.median([tree.find(v)[2] for v in moved]) < 0.02 * extent, rel
+        # as big, give or take what the case model carries the part does not (the mine
+        # thrower's is a fifth longer): a gun shrunk inside it is near it everywhere too
+        assert abs(numpy.linalg.norm(moved.max(0) - moved.min(0)) / extent - 1) < 0.25, rel
 
 
 def test_the_handgun_body_rebuilt_as_its_case_model_lands_where_the_case_has_it(game):

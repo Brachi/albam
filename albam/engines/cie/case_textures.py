@@ -70,8 +70,11 @@ def apply_case_textures(exported, rel, target, game):
             original = _pack_texture(game, case_id, index)
             ext = "dds" if original[:4] == b"DDS " else "tga"
             name = f"{case_id:08x}_{index:03d}.{ext}"
-            if name.lower() in names:   # the mod writes that case texture itself
+            # the mod writes that case texture itself, or another source of it
+            # (a pack holding one texture twice) already did
+            if name.lower() in names:
                 continue
+            names.add(name.lower())
             size = _pixels(original).shape[:2]
             if size not in by_size:
                 by_size[size] = _resized(px, *size)

@@ -135,7 +135,15 @@ otherwise.
   draws changed rebuilds it from the gun in hand: the part through the
   matrix, a .tpl of the part's slots pointed at the examine pack, and the
   in-hand textures over that pack's first entries (`examine_models.py`).
-  The examine view then shows the in-hand detail, not the finer original. The file holds every item, so two Fluffy mods that each bring it
+  The examine view then shows the in-hand detail, not the finer original.
+  Guns covered: handgun, Punisher, Red9, Blacktail, Broken Butterfly,
+  shotgun, Striker, rifle (its body is `Em/wep09.udas`; `wep16` is only
+  the scope), semi-auto rifle, TMP, Chicago Typewriter and mine thrower in
+  the case and the examine view; the riot gun in the examine view only (its
+  case texture is no copy of an in-hand one). The rocket launcher is part
+  of Leon's body archives, not a weapon archive, and is not covered yet.
+  `research/tools/gen_case_textures.py` finds a gun's case texture copies
+  by pixels. The file holds every item, so two Fluffy mods that each bring it
   do not combine: the one installed last wins.
 
 ## Edit
