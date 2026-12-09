@@ -36,7 +36,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
     body is Em/wep09.udas, wep16 holding only its scope. The riot gun's case
     texture is no copy of its in-hand one and only it draws it, so it is
     redrawn: the in-hand texture goes there with the case model, whenever
-    the body or that texture changed (catalog `redrawn`)
+    the body or that texture changed (catalog `redrawn`).
+    Ada's Punisher (wep38), TMP (wep39), semi-auto rifle (wep40) and shotgun
+    (wep48) rebuild their models in the case of Separate Ways and Assignment
+    Ada, SS/<language>/omk_pzzl.dat with pack 2e0000LL (catalog `case_model`
+    `archive`), leaving Leon's ss_pzzl.dat alone; her shotgun is examined
+    from SS/item/idm047, her own. The others are examined from Leon's guns'
+    files and are left as they are
   - The attache case file (ss_pzzl.dat) is kept within what played in game:
     the game loads it into memory it set aside, and at 1,450,336 bytes (four
     guns rebuilt) the merchant crashed while 1,440,000 played. Over that, the

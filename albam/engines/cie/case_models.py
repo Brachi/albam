@@ -28,9 +28,23 @@ are.
 from . import chararc
 
 CASE_ARCHIVE = "SS/{}/ss_pzzl.dat"
+LANGUAGE_CODES = {0: "jpn", 1: "eng", 2: "fra", 3: "ger", 4: "ita", 5: "esp", 6: "cht", 9: "chs"}
+# Each case file and the pack its .tpls draw from (one copy per language,
+# pack base | language code). ss_pzzl is Leon's case; Separate Ways and
+# Assignment Ada draw theirs from omk_pzzl - the same meshes, textures of
+# their own (seen in game 09/12/2026: painting pack 2e numbered those two
+# modes' cases and left Leon's alone). A target's case_model names its file
+# with `archive` (default ss_pzzl).
+CASE_ARCHIVES = {"ss_pzzl": 0x3b000000, "omk_pzzl": 0x2e000000}
+
+
+def case_languages(archive="ss_pzzl"):
+    """{case pack id: language} of a case file (see CASE_ARCHIVES)."""
+    return {CASE_ARCHIVES[archive] | code: language for code, language in LANGUAGE_CODES.items()}
+
+
 # which language's ss_pzzl.dat draws from which copy of pack 3b
-CASE_LANGUAGES = {0x3b000000: "jpn", 0x3b000001: "eng", 0x3b000002: "fra", 0x3b000003: "ger",
-                  0x3b000004: "ita", 0x3b000005: "esp", 0x3b000006: "cht", 0x3b000009: "chs"}
+CASE_LANGUAGES = case_languages()
 NO_TEXTURE = 0xFF
 TEXTURE_FIELDS = ("diffuse_map", "bump_map", "opacity_map", "generic_specular_map", "custom_specular_map")
 # material_flag bit of each optional slot (see re4-uhd-bin.ksy)
@@ -311,9 +325,10 @@ def add_case_models(arc, exported, rel, target, game, contexts=()):
         part = entries[info["part"]][1]
     part_tpl = mine.get(tpl_name, entries[info["tpl"]][1])
     pack_id = chararc._model_pack_id(rel)
+    archive = info.get("archive", "ss_pzzl")
     written = 0
-    for case_pack, language in sorted(CASE_LANGUAGES.items()):
-        case_rel = CASE_ARCHIVE.format(language)
+    for case_pack, language in sorted(case_languages(archive).items()):
+        case_rel = f"SS/{language}/{archive}.dat"
         if not game.exists(case_rel):
             continue
         payload = game.payload(case_rel)

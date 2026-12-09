@@ -14944,13 +14944,48 @@
       "gameplay.weapon.punisher"
      ],
      "status": "verified",
-     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md); case (omk_pzzl) seen in game 2026-12-09: a 1.25x longer body longer in hand and in the case",
      "model": "Em/wep38.udas",
      "adapters": [
       "udas",
       "pack"
      ],
-     "note": "the hands inside draw slot 6 of her body .tpl (the glove)"
+     "note": "the hands inside draw slot 6 of her body .tpl (the glove)",
+     "case_textures": [
+      {
+       "source": 4,
+       "case": {
+        "2e000000": 77,
+        "2e000001": 77,
+        "2e000002": 77,
+        "2e000003": 77,
+        "2e000004": 77,
+        "2e000005": 77,
+        "2e000006": 77,
+        "2e000009": 77
+       }
+      }
+     ],
+     "case_model": {
+      "archive": "omk_pzzl",
+      "entry": 66,
+      "part": 2,
+      "tpl": 1,
+      "matrix": [
+       -1.215792,
+       -0.000156,
+       0.000165,
+       -185.423783,
+       -1e-06,
+       0.000162,
+       1.215894,
+       -27.918157,
+       -7e-06,
+       1.21557,
+       -8.5e-05,
+       29.037396
+      ]
+     }
     },
     {
      "id": "weapon.tmp",
@@ -14958,12 +14993,47 @@
       "gameplay.weapon.tmp"
      ],
      "status": "verified",
-     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md); case (omk_pzzl) seen in game 2026-12-09: a 1.25x longer body longer in hand and in the case",
      "model": "Em/wep39.udas",
      "adapters": [
       "udas",
       "pack"
-     ]
+     ],
+     "case_textures": [
+      {
+       "source": 6,
+       "case": {
+        "2e000000": 92,
+        "2e000001": 92,
+        "2e000002": 92,
+        "2e000003": 92,
+        "2e000004": 92,
+        "2e000005": 92,
+        "2e000006": 92,
+        "2e000009": 92
+       }
+      }
+     ],
+     "case_model": {
+      "archive": "omk_pzzl",
+      "entry": 96,
+      "part": 2,
+      "tpl": 1,
+      "matrix": [
+       -0.95179,
+       6.9e-05,
+       -1.7e-05,
+       -137.20075,
+       -2.2e-05,
+       -2.9e-05,
+       0.951829,
+       -21.509155,
+       -5e-06,
+       0.951639,
+       -3e-06,
+       25.003517
+      ]
+     }
     },
     {
      "id": "weapon.semi_auto_rifle",
@@ -14971,12 +15041,47 @@
       "gameplay.weapon.semi_auto_rifle"
      ],
      "status": "verified",
-     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md); case (omk_pzzl) seen in game 2026-12-09: a 1.25x longer body longer in hand and in the case",
      "model": "Em/wep40.udas",
      "adapters": [
       "udas",
       "pack"
-     ]
+     ],
+     "case_textures": [
+      {
+       "source": 6,
+       "case": {
+        "2e000000": 89,
+        "2e000001": 89,
+        "2e000002": 89,
+        "2e000003": 89,
+        "2e000004": 89,
+        "2e000005": 89,
+        "2e000006": 89,
+        "2e000009": 89
+       }
+      }
+     ],
+     "case_model": {
+      "archive": "omk_pzzl",
+      "entry": 94,
+      "part": 7,
+      "tpl": 5,
+      "matrix": [
+       -0.795241,
+       -2.8e-05,
+       4e-05,
+       -199.031178,
+       4e-06,
+       2.8e-05,
+       0.795263,
+       -51.791463,
+       -1.1e-05,
+       0.691376,
+       -2.3e-05,
+       14.771918
+      ]
+     }
     },
     {
      "id": "weapon.shotgun",
@@ -14984,12 +15089,66 @@
       "gameplay.weapon.shotgun"
      ],
      "status": "verified",
-     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md)",
+     "source": "in-game texture test 2026-12-07: each weapon pack painted its wep number and a colour (work/weapon_map/mapa_armas.md); case (omk_pzzl) seen in game 2026-12-09: a 1.25x longer body longer in hand and in the case and examined",
      "model": "Em/wep48.udas",
      "adapters": [
       "udas",
       "pack"
-     ]
+     ],
+     "case_textures": [
+      {
+       "source": 4,
+       "case": {
+        "2e000000": 104,
+        "2e000001": 104,
+        "2e000002": 104,
+        "2e000003": 104,
+        "2e000004": 104,
+        "2e000005": 104,
+        "2e000006": 104,
+        "2e000009": 104
+       }
+      }
+     ],
+     "case_model": {
+      "archive": "omk_pzzl",
+      "entry": 142,
+      "part": 1,
+      "tpl": 2,
+      "matrix": [
+       -0.99996,
+       0.000193,
+       8e-06,
+       -290.596825,
+       1e-06,
+       4.5e-05,
+       1.000058,
+       -14.429136,
+       -5e-06,
+       0.999375,
+       3.4e-05,
+       26.554158
+      ]
+     },
+     "examine_model": {
+      "file": "SS/item/idm047",
+      "part": 1,
+      "tpl": 2,
+      "matrix": [
+       -1.000766,
+       -0.000543,
+       -0.001281,
+       -314.161539,
+       -0.001281,
+       0.000241,
+       1.000767,
+       -31.307781,
+       -0.000543,
+       1.000767,
+       -0.000242,
+       27.084454
+      ]
+     }
     },
     {
      "id": "weapon.bowgun",

@@ -149,7 +149,13 @@ otherwise.
   within 1,440,000 bytes, what played in game (the merchant crashed at
   1,450,336): over that, the Fluffy build leaves the rebuilt case models
   that grew most as the game has them, with their redrawn textures, and
-  says which. The rocket launcher is part
+  says which. Ada's Punisher (`wep38`), TMP (`wep39`), semi-auto rifle
+  (`wep40`) and shotgun (`wep48`) rebuild their models in her case, the one
+  of Separate Ways and Assignment Ada: `SS/<language>/omk_pzzl.dat`, the
+  same meshes as Leon's file with textures of pack `2e0000LL` (`archive:
+  "omk_pzzl"` on the `case_model`). Only her shotgun's examine model
+  (`idm047`) is hers alone; the others are examined from the same files as
+  Leon's guns and are left as they are. The rocket launcher is part
   of Leon's body archives, not a weapon archive, and is not covered yet.
   `research/tools/gen_case_textures.py` finds a gun's case texture copies
   by pixels. The file holds every item, so two Fluffy mods that each bring it

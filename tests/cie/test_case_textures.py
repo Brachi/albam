@@ -21,6 +21,10 @@ CASE_SEEN = {"Em/wep02.udas": (5, 90), "Em/wep04.udas": (4, 94), "Em/wep01.udas"
 # Striker's and the Chicago's packs hold their case texture's source twice
 CASE_FOUND = {"Em/wep08.udas": ([3, 2], 108), "Em/wep12.udas": ([3, 4], 120), "Em/wep09.udas": ([6], 111),
               "Em/wep15.udas": ([2], 130)}
+# Ada's guns in the case of Separate Ways and Assignment Ada: pack 2e (every
+# language's copy in the same order); colours seen in game 09/12/2026
+ADA_CASE_FOUND = {"Em/wep38.udas": (4, 77), "Em/wep39.udas": (6, 92), "Em/wep40.udas": (6, 89),
+                  "Em/wep48.udas": (4, 104)}
 
 
 @pytest.fixture
@@ -110,6 +114,22 @@ def test_the_catalog_knows_the_case_texture_found_for_the_other_guns():
         entries = _target(rel)["case_textures"]
         assert [e["source"] for e in entries] == sources, rel
         assert {e["case"]["3b000001"] for e in entries} == {case}, rel
+
+
+def test_the_catalog_knows_the_case_texture_of_adas_guns():
+    for rel, (source, case) in ADA_CASE_FOUND.items():
+        entries = _target(rel)["case_textures"]
+        assert [e["source"] for e in entries] == [source], rel
+        assert set(entries[0]["case"]) == {f"2e00000{n}" for n in (0, 1, 2, 3, 4, 5, 6, 9)}, rel
+        assert set(entries[0]["case"].values()) == {case}, rel
+
+
+def test_a_repainted_ada_gun_repaints_her_case_texture(game):
+    from albam.engines.cie.case_textures import apply_case_textures
+    rel = "Em/wep48.udas"
+    exported, note = apply_case_textures([_repainted(game, rel, 4, (1, 0, 0))], rel, _target(rel), game)
+    added = {n.split(".")[0] for n, _d in exported[1:]}
+    assert note and added == {f"2e00000{n}_104" for n in (0, 1, 2, 3, 4, 5, 6, 9)}
 
 
 def test_a_texture_held_twice_and_repainted_twice_is_copied_once(game):

@@ -18,6 +18,9 @@ CASE_ENTRY = {"Em/wep01.udas": 66, "Em/wep02.udas": 70, "Em/wep03.udas": 74, "Em
               "Em/wep05.udas": 82, "Em/wep07.udas": 88, "Em/wep08.udas": 90, "Em/wep09.udas": 92,
               "Em/wep10.udas": 94, "Em/wep11.udas": 96, "Em/wep12.udas": 104, "Em/wep14.udas": 108,
               "Em/wep33.udas": 296, "Em/wep06.udas": 84, "Em/wep15.udas": 110}
+# Ada's guns, in the case of Separate Ways and Assignment Ada (omk_pzzl.dat,
+# pack 2e: painting it numbered those cases, 09/12/2026)
+ADA_CASE_ENTRY = {"Em/wep38.udas": 66, "Em/wep39.udas": 96, "Em/wep40.udas": 94, "Em/wep48.udas": 142}
 
 
 @pytest.fixture
@@ -52,6 +55,11 @@ def test_the_catalog_places_every_gun_seen_in_the_case():
         info = _target(rel)["case_model"]
         assert info["entry"] == entry, rel
         assert len(info["matrix"]) == 12, rel
+        assert info.get("archive", "ss_pzzl") == "ss_pzzl", rel
+    for rel, entry in ADA_CASE_ENTRY.items():
+        info = _target(rel)["case_model"]
+        assert (info["entry"], info["archive"]) == (entry, "omk_pzzl"), rel
+        assert len(info["matrix"]) == 12, rel
 
 
 def test_a_dat_entry_is_replaced_and_the_others_kept(game):
@@ -73,9 +81,9 @@ def test_the_case_fit_still_matches_the_game(game):
     import numpy
     from mathutils import kdtree
     from albam.engines.cie.case_models import _arrays, _parse
-    cases = chararc.dat_entries(game.payload("SS/eng/ss_pzzl.dat"))
-    for rel in CASE_ENTRY:
+    for rel in list(CASE_ENTRY) + list(ADA_CASE_ENTRY):
         info = _target(rel)["case_model"]
+        cases = chararc.dat_entries(game.payload(f"SS/eng/{info.get('archive', 'ss_pzzl')}.dat"))
         case = _parse(cases[info["entry"]][1])
         corners, first, gun = _arrays(case)[0], 0, []
         for m in case.materials:
@@ -147,6 +155,23 @@ def test_a_reshaped_gun_rebuilds_its_case_model_in_every_language(game):
     # the handgun nearly fills its 300 x 200 cell already: the bigger one is fitted into it
     gun = _arrays(_parse(baked[70][1]))[0][:_parse(part).header.num_vertices]
     assert abs(gun[:, 0]).max() <= 150.5 and abs(gun[:, 1]).max() <= 100.5
+
+
+def test_a_reshaped_ada_gun_rebuilds_her_case_model_and_leaves_leons_alone(game):
+    from albam.engines.cie.case_models import add_case_models, case_languages
+    rel = "Em/wep48.udas"
+    part = chararc.udas_entries(game.payload(rel))[1][1]
+    exported = [("wep48_001.bin", _stretched(part, 1.2))]
+    arc = chararc.build_from_exports({"name": "t"}, rel, exported, game)
+    assert add_case_models(arc, exported, rel, _target(rel), game)
+    dat = {chararc.parse_target(b.target)[1].lower(): chararc.parse_target(b.target)[2]
+           for b in arc.bindings if b.target.startswith("dat:")}
+    assert dat == {f"ss/{lang}/omk_pzzl.dat": 142 for lang in case_languages("omk_pzzl").values()}
+    outputs = chararc.bake([arc], game).outputs
+    assert not [r for r in outputs if "ss_pzzl" in r.lower()]
+    original = chararc.dat_entries(game.payload("SS/eng/omk_pzzl.dat"))
+    baked = chararc.dat_entries(outputs["SS/eng/omk_pzzl.dat"])
+    assert baked[142] != original[142] and baked[143] == original[143] and baked[66] == original[66]
 
 
 def test_a_gun_whose_body_is_unchanged_leaves_the_case_model_alone(game):
