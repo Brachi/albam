@@ -14939,6 +14939,55 @@
      ]
     },
     {
+     "id": "weapon.blacktail",
+     "contexts": [
+      "gameplay.weapon.blacktail"
+     ],
+     "status": "verified",
+     "source": "2026-12-09: built like Ada's other guns (wep38's hand parts, same sizes), wep04 being Leon's; its case model (omk_pzzl item 0x27) fits part 2 and draws Leon's Blacktail case texture (2e:81 = 3b:94); seen in game 2026-12-09: a 1.25x longer wep54 body longer in her hand in Separate Ways and in her case",
+     "model": "Em/wep54.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ],
+     "note": "the hands inside draw slot 6 of her body .tpl (the glove)",
+     "case_textures": [
+      {
+       "source": 4,
+       "case": {
+        "2e000000": 81,
+        "2e000001": 81,
+        "2e000002": 81,
+        "2e000003": 81,
+        "2e000004": 81,
+        "2e000005": 81,
+        "2e000006": 81,
+        "2e000009": 81
+       }
+      }
+     ],
+     "case_model": {
+      "archive": "omk_pzzl",
+      "entry": 78,
+      "part": 2,
+      "tpl": 1,
+      "matrix": [
+       -1.115611,
+       0.002532,
+       -0.001062,
+       -173.807006,
+       -4.1e-05,
+       7.9e-05,
+       1.1165,
+       -20.492591,
+       0.000173,
+       1.166074,
+       -0.000437,
+       28.046829
+      ]
+     }
+    },
+    {
      "id": "weapon.punisher",
      "contexts": [
       "gameplay.weapon.punisher"

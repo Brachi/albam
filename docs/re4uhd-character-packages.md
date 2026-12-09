@@ -149,7 +149,7 @@ otherwise.
   within 1,440,000 bytes, what played in game (the merchant crashed at
   1,450,336): over that, the Fluffy build leaves the rebuilt case models
   that grew most as the game has them, with their redrawn textures, and
-  says which. Ada's Punisher (`wep38`), TMP (`wep39`), semi-auto rifle
+  says which. Ada's Blacktail (`wep54`; `wep04` is Leon's), Punisher (`wep38`), TMP (`wep39`), semi-auto rifle
   (`wep40`) and shotgun (`wep48`) rebuild their models in her case, the one
   of Separate Ways and Assignment Ada: `SS/<language>/omk_pzzl.dat`, the
   same meshes as Leon's file with textures of pack `2e0000LL` (`archive:

@@ -20,7 +20,8 @@ CASE_ENTRY = {"Em/wep01.udas": 66, "Em/wep02.udas": 70, "Em/wep03.udas": 74, "Em
               "Em/wep33.udas": 296, "Em/wep06.udas": 84, "Em/wep15.udas": 110}
 # Ada's guns, in the case of Separate Ways and Assignment Ada (omk_pzzl.dat,
 # pack 2e: painting it numbered those cases, 09/12/2026)
-ADA_CASE_ENTRY = {"Em/wep38.udas": 66, "Em/wep39.udas": 96, "Em/wep40.udas": 94, "Em/wep48.udas": 142}
+ADA_CASE_ENTRY = {"Em/wep38.udas": 66, "Em/wep39.udas": 96, "Em/wep40.udas": 94, "Em/wep48.udas": 142,
+                  "Em/wep54.udas": 78}
 
 
 @pytest.fixture

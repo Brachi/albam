@@ -24,7 +24,7 @@ CASE_FOUND = {"Em/wep08.udas": ([3, 2], 108), "Em/wep12.udas": ([3, 4], 120), "E
 # Ada's guns in the case of Separate Ways and Assignment Ada: pack 2e (every
 # language's copy in the same order); colours seen in game 09/12/2026
 ADA_CASE_FOUND = {"Em/wep38.udas": (4, 77), "Em/wep39.udas": (6, 92), "Em/wep40.udas": (6, 89),
-                  "Em/wep48.udas": (4, 104)}
+                  "Em/wep48.udas": (4, 104), "Em/wep54.udas": (4, 81)}
 
 
 @pytest.fixture

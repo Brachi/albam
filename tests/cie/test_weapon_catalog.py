@@ -22,6 +22,7 @@ SEEN_IN_GAME = {
     "Em/wep39.udas": ("ada", "weapon.tmp"),
     "Em/wep40.udas": ("ada", "weapon.semi_auto_rifle"),
     "Em/wep48.udas": ("ada", "weapon.shotgun"),
+    "Em/wep54.udas": ("ada", "weapon.blacktail"),
     "Em/wep50.udas": ("ada", "weapon.bowgun"),
     "Em/wep29.udas": ("hunk", "weapon.tmp"),
     "Em/wep28.udas": ("krauser", "weapon.bow"),
