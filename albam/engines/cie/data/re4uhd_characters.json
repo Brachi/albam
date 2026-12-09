@@ -5957,8 +5957,8 @@
      "contexts": [
       "gameplay.weapon.rifle"
      ],
-     "status": "unverified",
-     "source": "attache case textures and model 2026-12-08: the case rifle (ss_pzzl entry 92) is a copy of this archive's body (part 6, texture 6); wep16 holds only the scope",
+     "status": "verified",
+     "source": "attache case textures and model 2026-12-08: the case rifle (ss_pzzl entry 92) is a copy of this archive's body (part 6, texture 6); in game 2026-12-09 the body stretched here grew in hand, in the case and examined; wep16 holds only the scope",
      "model": "Em/wep09.udas",
      "adapters": [
       "udas",
