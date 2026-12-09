@@ -1450,6 +1450,54 @@ def fmm_mod_dir(arc_path, mod_name):
     return os.path.join(os.path.dirname(os.path.abspath(arc_path)), safe)
 
 
+def compress_lfs_files(payloads, compress=True, workers=None):
+    """{key: .lfs bytes} for {key: payload}.
+
+    The LZX encoder is pure Python, about 0.14 s per 64 KB chunk: a gun's
+    export touching 31 files spent 150 s of its 230 compressing them one
+    after another (09/12/2026). With more than one file to compress, each
+    goes to a child process of its own (chararc_cli.py lfs-compress), up to
+    `workers` at once; the output is byte for byte what compressing here
+    gives, and a file a child failed on is compressed here."""
+    import subprocess
+    import sys
+    import tempfile
+    from .lfs_decompress import xcompress_compress_re4hd
+    if not compress or len(payloads) < 2:
+        return {k: xcompress_compress_re4hd(v, compress=compress) for k, v in payloads.items()}
+    keys = list(payloads)
+    workers = max(1, min(workers or (os.cpu_count() or 2) - 1, len(keys)))
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chararc_cli.py")
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    done = {}
+    with tempfile.TemporaryDirectory(prefix="albam-lfs-") as folder:
+        jobs = []
+        # largest first, so the long ones do not start last
+        for n, key in enumerate(sorted(keys, key=lambda k: -len(payloads[k]))):
+            raw, out = os.path.join(folder, f"{n}.raw"), os.path.join(folder, f"{n}.lfs")
+            with open(raw, "wb") as f:
+                f.write(payloads[key])
+            jobs.append((key, raw, out))
+        queue, running = list(jobs), []
+        while queue or running:
+            while queue and len(running) < workers:
+                _key, raw, out = queue.pop(0)
+                running.append(subprocess.Popen([sys.executable, script, "lfs-compress", raw, out],
+                                                env=env, creationflags=flags, close_fds=True,
+                                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            running[0].wait()
+            running = [p for p in running if p.poll() is None]
+        for key, _raw, out in jobs:
+            if os.path.isfile(out):
+                with open(out, "rb") as f:
+                    done[key] = f.read()
+    for key in keys:                # a child that failed: compress here, and see why
+        if key not in done:
+            done[key] = xcompress_compress_re4hd(payloads[key])
+    return {key: done[key] for key in keys}
+
+
 def write_fmm_mod(outputs, game, meta, out_dir, screenshot_path=None, compress=True, progress=None):
     """A Fluffy Mod Manager mod folder from baked `outputs` ({rel: payload}).
 
@@ -1459,7 +1507,6 @@ def write_fmm_mod(outputs, game, meta, out_dir, screenshot_path=None, compress=T
     (the game prefers it over a loose X, see the E1 trace), plain X when it
     ships loose. Returns [written relative paths].
     """
-    from .lfs_decompress import xcompress_compress_re4hd
     if os.path.isdir(out_dir) and os.listdir(out_dir) and \
             not os.path.isfile(os.path.join(out_dir, "modinfo.ini")):
         raise ArcError(f"{out_dir} already exists and is not a Fluffy mod folder (no modinfo.ini); "
@@ -1473,11 +1520,14 @@ def write_fmm_mod(outputs, game, meta, out_dir, screenshot_path=None, compress=T
     staging = tempfile.mkdtemp(prefix="albam-fmm-")
     try:
         written = []
-        for n, (rel, payload) in enumerate(sorted(outputs.items())):
+        as_lfs = {}
+        for rel in outputs:
             shipped = game.locate(rel)
-            as_lfs = shipped is None or shipped.lower().endswith(".lfs")
-            data = xcompress_compress_re4hd(payload, compress=compress) if as_lfs else payload
-            rel_out = "BIO4/" + rel + (".lfs" if as_lfs else "")
+            as_lfs[rel] = shipped is None or shipped.lower().endswith(".lfs")
+        packed = compress_lfs_files({rel: p for rel, p in outputs.items() if as_lfs[rel]}, compress=compress)
+        for n, (rel, payload) in enumerate(sorted(outputs.items())):
+            data = packed[rel] if as_lfs[rel] else payload
+            rel_out = "BIO4/" + rel + (".lfs" if as_lfs[rel] else "")
             path = os.path.join(staging, *rel_out.split("/"))
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "wb") as f:

@@ -52,7 +52,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
     Ada's case file (omk_pzzl.dat) is kept within 1,440,000 bytes like
     Leon's - the merchant crashed with it at 1,871,168 - and a gun too heavy
     for the case file is simplified for the case (Blender's Decimate,
-    UVs and normals carried through) instead of left out
+    UVs and normals carried through) instead of left out.
+    Exporting a gun with a 2048 texture took over 6 minutes: shrinking a
+    texture now averages blocks of pixels (Blender's numpy spent 19 s per
+    resample the general way), a case model is built once for every
+    language, and a release build compresses its .lfs files in parallel
+    child processes (the same bytes) - about 40 s now
   - The attache case file (ss_pzzl.dat) is kept within what played in game:
     the game loads it into memory it set aside, and at 1,450,336 bytes (four
     guns rebuilt) the merchant crashed while 1,440,000 played. Over that, the

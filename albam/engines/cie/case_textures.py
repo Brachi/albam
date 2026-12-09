@@ -20,7 +20,27 @@ from . import chararc
 
 def _resized(px, h, w):
     """`px` (rows from the top) resampled to h x w: an area average when
-    shrinking, which is what the game's copies are."""
+    shrinking, which is what the game's copies are. Shrinking by whole
+    factors on both sides averages blocks of pixels (the same result, in a
+    fraction of the time: 1.8 s for 2048 -> 1024 the general way)."""
+    import numpy
+    sh, sw = px.shape[:2]
+    if h <= sh and w <= sw and sh % h == 0 and sw % w == 0:
+        fy, fx = sh // h, sw // w
+        blocks = numpy.asarray(px, numpy.float32).reshape(h, fy, w, fx, px.shape[2])
+        return numpy.ascontiguousarray(blocks.mean(axis=(1, 3)))
+    # any other shrink: halve first while that stays at or above the target
+    # (Blender's numpy took 19 s for one 2048 resample the general way)
+    px = numpy.asarray(px, numpy.float32)
+    even = px.shape[0] % 2 == 0 and px.shape[1] % 2 == 0
+    while even and px.shape[0] // 2 >= h and px.shape[1] // 2 >= w:
+        px = px.reshape(px.shape[0] // 2, 2, px.shape[1] // 2, 2, px.shape[2]).mean(axis=(1, 3))
+        even = px.shape[0] % 2 == 0 and px.shape[1] % 2 == 0
+    return _area_resized(px, h, w)
+
+
+def _area_resized(px, h, w):
+    """_resized for any sizes: a weighted area average (nearest when enlarging)."""
     import numpy
     sh, sw = px.shape[:2]
 

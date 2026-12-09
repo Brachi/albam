@@ -82,6 +82,13 @@ if __name__ == "__main__":
         from albam.engines.cie import lfs_cache
         for path in sys.argv[2:]:
             lfs_cache.payload(path)
+    elif sys.argv[1] == "lfs-compress":       # <payload file> <.lfs out>, see chararc.compress_lfs_files
+        from albam.engines.cie.lfs_decompress import xcompress_compress_re4hd
+        with open(sys.argv[2], "rb") as f:
+            data = xcompress_compress_re4hd(f.read())
+        with open(sys.argv[3] + ".tmp", "wb") as f:
+            f.write(data)
+        os.replace(sys.argv[3] + ".tmp", sys.argv[3])
     elif sys.argv[1] == "info":
         cmd_info(sys.argv[2])
     else:

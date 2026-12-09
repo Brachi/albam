@@ -140,3 +140,29 @@ def test_a_texture_held_twice_and_repainted_twice_is_copied_once(game):
     exported, note = apply_case_textures(painted, rel, target, game)
     added = [n.lower() for n, _d in exported[2:]]
     assert note and len(added) == len(set(added)) == len(target["case_textures"][0]["case"])
+
+
+def test_shrinking_by_whole_factors_averages_blocks_like_the_general_resample():
+    """The fast path (blocks of whole pixels) gives what the general area
+    average gives: 2048 -> 1024 and -> 256 took 1.8 s each the general way."""
+    import numpy
+    from albam.engines.cie import case_textures
+    px = numpy.random.default_rng(3).random((64, 128, 4), numpy.float32) * 255
+    for h, w in ((32, 64), (8, 16), (64, 32), (16, 128)):
+        fast = case_textures._resized(px, h, w)
+        general = case_textures._area_resized(px, h, w)
+        assert fast.shape == (h, w, 4)
+        assert numpy.allclose(fast, general, atol=1e-3)
+
+
+def test_shrinking_to_any_size_halves_first_and_stays_close_to_the_area_average():
+    """Blender's own numpy took 19 s per 2048 resample the general way
+    (09/12/2026): any shrink first halves while it can stay above the target."""
+    import numpy
+    from albam.engines.cie import case_textures
+    y, x = numpy.mgrid[0:256, 0:512].astype(numpy.float32)
+    px = numpy.stack([x / 2, y, (x + y) / 3, numpy.full_like(x, 255)], axis=2)
+    for h, w in ((75, 150), (100, 300), (256, 300)):
+        out = case_textures._resized(px, h, w)
+        assert out.shape == (h, w, 4)
+        assert numpy.abs(out - case_textures._area_resized(px, h, w)).max() < 2.0

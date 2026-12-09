@@ -489,6 +489,14 @@ def add_case_models(arc, exported, rel, target, game, contexts=()):
     shipped = len(chararc.pack_info(game.payload(game.pack_files(pack_id)[0]))[1])
     archive = info.get("archive", "ss_pzzl")
     written, shape, simplified = 0, bytes(part), None
+    built, alive = {}, []      # the case meshes are the same in every language: built once each
+
+    def build(shape, case_bin, mapping, main, num_tpl):
+        key = (id(shape), case_bin, tuple(sorted(mapping.items())), main, num_tpl)
+        if key not in built:
+            alive.append(shape)     # its id stays its own while the key is in use
+            built[key] = build_case_bin(shape, case_bin, info["matrix"], mapping, main, num_tpl=num_tpl)
+        return built[key]
     for case_pack, language in sorted(case_languages(archive).items()):
         case_rel = f"SS/{language}/{archive}.dat"
         if not game.exists(case_rel):
@@ -511,7 +519,7 @@ def add_case_models(arc, exported, rel, target, game, contexts=()):
             arc.bind(chararc.make_target("dat", case_rel, info["entry"] + 1), "replace", case_tpl,
                      contexts=list(contexts), base_sha256=chararc.sha256_hex(payload),
                      label=f"attache case textures ({language})")
-        data = build_case_bin(shape, case_bin, info["matrix"], mapping, main, num_tpl=num_tpl)
+        data = build(shape, case_bin, mapping, main, num_tpl)
         # a gun too heavy for the case file is simplified for it (the merchant
         # crashed past CASE_ARCHIVE_BUDGET): once, kept for the other languages
         room = CASE_ARCHIVE_BUDGET - (len(payload) - len(case_bin)) - CASE_FILE_MARGIN
@@ -522,7 +530,7 @@ def add_case_models(arc, exported, rel, target, game, contexts=()):
             corners = len(model.vertex_positions)
             shape = simplified_part(part, int(corners * room / len(data) * 0.9))
             simplified = len(shape.vertex_positions)
-            data = build_case_bin(shape, case_bin, info["matrix"], mapping, main, num_tpl=num_tpl)
+            data = build(shape, case_bin, mapping, main, num_tpl)
         arc.bind(chararc.make_target("dat", case_rel, info["entry"]), "replace", data,
                  contexts=list(contexts), base_sha256=chararc.sha256_hex(payload),
                  label=f"attache case model ({language})")
