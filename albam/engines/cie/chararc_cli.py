@@ -51,6 +51,9 @@ def cmd_fmm(arc_path, bio4, out_dir, log, screenshot=None):
         report = chararc.bake([arc], game)
         for note in chararc.fit_texture_budget(report.outputs, game):
             _log(log, note)
+        from albam.engines.cie.case_models import fit_case_budget
+        for note in fit_case_budget(report.outputs, game):
+            _log(log, note)
         _log(log, f"writing {len(report.outputs)} files to {out_dir}")
         # The operator's "Compress for release" choice (stored = fast test build).
         compress = os.environ.get("ALBAM_FMM_COMPRESS", "1") != "0"

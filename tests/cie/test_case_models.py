@@ -255,3 +255,58 @@ def test_a_repainted_riot_gun_redraws_its_case_model_too(game):
 def test_an_untouched_riot_gun_leaves_the_case_alone(game):
     exported, arc, texture_note, model_note = _riot_case(game, _riot_export(game))
     assert texture_note is None and model_note is None
+
+
+# The game loads ss_pzzl.dat into memory it set aside: at 1,450,336 bytes
+# (four guns rebuilt) the merchant crashed, at 1,440,000 it played (09/12/2026).
+def _grown_case(game, grow):
+    """The game's files with case entries grown ({entry: bytes added}) and the
+    riot gun's redrawn texture changed, as a bake leaves them."""
+    from albam.engines.cie.case_models import CASE_ARCHIVE
+    rel = CASE_ARCHIVE.format("eng")
+    entries = chararc.dat_entries(game.payload(rel))
+    dat = chararc.rebuild_dat(game.payload(rel), {i: entries[i][1] + bytes(n) for i, n in grow.items()})
+    outputs = {rel: dat}
+    for pack_rel in game.pack_files(0x3b000001):
+        out_rel = pack_rel[:-4] if pack_rel.lower().endswith(".lfs") else pack_rel
+        bodies = _pack_with(game.payload(pack_rel), 175, b"DDS " + bytes([0x11]) * 200)
+        outputs[out_rel] = bodies
+    return rel, outputs
+
+
+def _pack_with(payload, index, data):
+    from albam.engines.cie.archive import _assemble_pack, _build_pack_entry
+    from albam.engines.cie.structs.pack import Pack
+    pack = Pack.from_bytes(payload)
+    pack._read()
+    entries = list(pack.file_entries)
+    datas = [bytes(e.data.raw_data) for e in entries]
+    datas[index] = data
+    return _assemble_pack(struct.unpack_from("<I", payload)[0],
+                          [(_build_pack_entry(e, d), True) for e, d in zip(entries, datas)])
+
+
+def test_an_attache_case_file_over_what_played_gets_its_largest_rebuilt_models_back(game):
+    from albam.engines.cie.case_models import CASE_ARCHIVE_BUDGET, fit_case_budget
+    rel, outputs = _grown_case(game, {90: 30000, 296: 64000})
+    assert len(outputs[rel]) > CASE_ARCHIVE_BUDGET
+    notes = fit_case_budget(outputs, game)
+    original = chararc.dat_entries(game.payload(rel))
+    now = chararc.dat_entries(outputs[rel])
+    assert len(outputs[rel]) <= CASE_ARCHIVE_BUDGET
+    assert now[296] == original[296]          # the one that grew most
+    assert now[90] != original[90]            # the rest stays rebuilt
+    assert notes and "296" in notes[0]
+    # the riot gun's redrawn case texture goes back with its model
+    for pack_rel in game.pack_files(0x3b000001):
+        out_rel = pack_rel[:-4] if pack_rel.lower().endswith(".lfs") else pack_rel
+        shipped = chararc._original_entry("pack", pack_rel, game.payload(pack_rel), 175, {})
+        assert chararc._original_entry("pack", out_rel, outputs[out_rel], 175, {}) == shipped
+
+
+def test_an_attache_case_file_within_what_played_is_left_alone(game):
+    from albam.engines.cie.case_models import fit_case_budget
+    rel, outputs = _grown_case(game, {90: 30000})
+    before = dict(outputs)
+    assert fit_case_budget(outputs, game) == []
+    assert outputs == before

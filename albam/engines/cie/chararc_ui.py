@@ -17,7 +17,7 @@ import bpy
 from ...registry import blender_registry
 from ...blender_ui.error_handling import handle_operator_exception
 from . import chararc
-from .case_models import add_case_models
+from .case_models import add_case_models, fit_case_budget
 from .case_textures import apply_case_textures
 from .examine_models import add_examine_models
 from .weapon_hands import apply_sw_weapon_hands
@@ -588,6 +588,9 @@ class ALBAM_OT_ExportCharacterArc(bpy.types.Operator):
             if len(files) <= BACKGROUND_THRESHOLD:
                 baked = chararc.bake([chararc.read_arc(data)], game)
                 for note in chararc.fit_texture_budget(baked.outputs, game):
+                    print(f"[re4uhd] {note}")
+                    message += "; " + note
+                for note in fit_case_budget(baked.outputs, game):
                     print(f"[re4uhd] {note}")
                     message += "; " + note
                 chararc.write_fmm_mod(baked.outputs, game, meta, fmm_dir, screenshot_path=screenshot,

@@ -143,7 +143,11 @@ otherwise.
   (175, 142 in Japanese) is no copy of an in-hand one and no other item
   draws it: its `case_textures` entry is `redrawn`, so the in-hand texture
   is written there with the case model (drawn with the in-hand UVs) whenever
-  the body or that texture changed. The rocket launcher is part
+  the body or that texture changed. Each language's ss_pzzl.dat is kept
+  within 1,440,000 bytes, what played in game (the merchant crashed at
+  1,450,336): over that, the Fluffy build leaves the rebuilt case models
+  that grew most as the game has them, with their redrawn textures, and
+  says which. The rocket launcher is part
   of Leon's body archives, not a weapon archive, and is not covered yet.
   `research/tools/gen_case_textures.py` finds a gun's case texture copies
   by pixels. The file holds every item, so two Fluffy mods that each bring it

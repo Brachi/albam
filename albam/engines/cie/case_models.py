@@ -326,3 +326,84 @@ def add_case_models(arc, exported, rel, target, game, contexts=()):
                  label=f"attache case model ({language})")
         written += 1
     return f"attache case: model in {written} languages" if written else None
+
+
+# ------------------------------------------------------------- the file's size
+# The game loads ss_pzzl.dat into memory it set aside beforehand (bio4.exe
+# 0x78af13), not memory the size of the file. Measured in game (09/12/2026):
+# the English one at 1,440,000 bytes (Striker, rifle and Chicago Typewriter
+# rebuilt) played in the case and at the merchant; at 1,450,336 (and the riot
+# gun) showing the riot gun at the merchant crashed the game inside a .tpl
+# loaded after it. The riot gun alone (1,374,336) played.
+CASE_ARCHIVE_BUDGET = 1_440_000
+
+
+def _redrawn_textures(catalog=None):
+    """{case entry: {case pack id: texture index}} of the case textures that
+    are redrawn with their case model (catalog `redrawn`)."""
+    redrawn = {}
+    for char in (catalog or chararc.load_catalog()).get("characters", {}).values():
+        for target in char.get("targets", []):
+            info = target.get("case_model")
+            for entry in target.get("case_textures", []) if info else []:
+                if entry.get("redrawn"):
+                    redrawn.setdefault(info["entry"], {}).update(
+                        {int(pack, 16): index for pack, index in entry["case"].items()})
+    return redrawn
+
+
+def _restore_pack_texture(outputs, game, pack_id, index):
+    """Put the game's own texture `index` back into every copy of pack
+    `pack_id` in `outputs`."""
+    from .archive import _assemble_pack, _build_pack_entry
+    from .structs.pack import Pack
+    for rel in game.pack_files(pack_id):
+        out_rel = rel[:-4] if rel.lower().endswith(".lfs") else rel
+        if out_rel not in outputs:
+            continue
+        pack = Pack.from_bytes(outputs[out_rel])
+        pack._read()
+        entries = list(pack.file_entries)
+        datas = [bytes(e.data.raw_data) for e in entries]
+        base = Pack.from_bytes(game.payload(rel))
+        base._read()
+        datas[index] = bytes(base.file_entries[index].data.raw_data)
+        outputs[out_rel] = _assemble_pack(pack_id, [(_build_pack_entry(e, d), True)
+                                                    for e, d in zip(entries, datas)])
+
+
+def fit_case_budget(outputs, game, catalog=None):
+    """Give each language's ss_pzzl.dat in `outputs` (finished files, as a
+    bake leaves them) its rebuilt case models back as the game has them,
+    largest growth first, until it weighs what played (CASE_ARCHIVE_BUDGET).
+    A redrawn case texture goes back with its model. Returns notes."""
+    import re
+    notes = []
+    redrawn = _redrawn_textures(catalog)
+    for rel in sorted(outputs):
+        match = re.fullmatch(r"ss/(\w+)/ss_pzzl\.dat", rel.replace("\\", "/").lower())
+        if not match or len(outputs[rel]) <= CASE_ARCHIVE_BUDGET or not game.exists(rel):
+            continue
+        shipped = game.payload(rel)
+        original, now = chararc.dat_entries(shipped), chararc.dat_entries(outputs[rel])
+        grown = sorted(((len(now[i][1]) - len(original[i][1]), i) for i in range(len(original))
+                        if now[i][1] != original[i][1] and original[i][0].upper() == "BIN"), reverse=True)
+        restored, payload = {}, outputs[rel]
+        for _growth, index in grown:
+            if len(payload) <= CASE_ARCHIVE_BUDGET:
+                break
+            restored[index] = original[index][1]
+            payload = chararc.rebuild_dat(outputs[rel], restored)
+        if not restored:
+            continue
+        outputs[rel] = payload
+        packs = {pack for pack, lang in CASE_LANGUAGES.items() if lang == match.group(1)}
+        for index in restored:
+            for pack_id, texture in redrawn.get(index, {}).items():
+                if pack_id in packs:
+                    _restore_pack_texture(outputs, game, pack_id, texture)
+        fits = "" if len(payload) <= CASE_ARCHIVE_BUDGET else " (still over)"
+        notes.append(f"{rel}: case models {', '.join(str(i) for i in sorted(restored))} left as the "
+                     f"game has them, the file now {len(payload):,} bytes{fits} - at the merchant the "
+                     f"game crashed with an attache case file over {CASE_ARCHIVE_BUDGET:,}")
+    return notes

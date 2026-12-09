@@ -36,6 +36,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
     texture is no copy of its in-hand one and only it draws it, so it is
     redrawn: the in-hand texture goes there with the case model, whenever
     the body or that texture changed (catalog `redrawn`)
+  - The attache case file (ss_pzzl.dat) is kept within what played in game:
+    the game loads it into memory it set aside, and at 1,450,336 bytes (four
+    guns rebuilt) the merchant crashed while 1,440,000 played. Over that, the
+    Fluffy build leaves the rebuilt case models that grew most as the game
+    has them (a redrawn case texture goes back with its model) and says so
   - Replace with selection (weights transferred and fitted, materials
     converted), Attach mesh to part, Hide part in game, Fit weights to RE4
     limits
