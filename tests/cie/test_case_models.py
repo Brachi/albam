@@ -17,7 +17,7 @@ from albam.engines.cie import chararc
 CASE_ENTRY = {"Em/wep01.udas": 66, "Em/wep02.udas": 70, "Em/wep03.udas": 74, "Em/wep04.udas": 78,
               "Em/wep05.udas": 82, "Em/wep07.udas": 88, "Em/wep08.udas": 90, "Em/wep09.udas": 92,
               "Em/wep10.udas": 94, "Em/wep11.udas": 96, "Em/wep12.udas": 104, "Em/wep14.udas": 108,
-              "Em/wep33.udas": 296}
+              "Em/wep33.udas": 296, "Em/wep06.udas": 84, "Em/wep15.udas": 110}
 
 
 @pytest.fixture

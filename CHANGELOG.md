@@ -31,7 +31,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
     examined from the case (SS/item/idmNNN.bin, pack 43000NNN) is rebuilt
     from the gun in hand when its body or its textures changed (catalog
     `examine_model`).
-    Also the Striker, rifle, Chicago Typewriter and riot gun; the rifle's
+    Also the Striker, rifle, Chicago Typewriter, riot gun, Killer7
+    (Em/wep06.udas; wep44 is Wesker's) and handcannon (Em/wep15.udas); the rifle's
     body is Em/wep09.udas, wep16 holding only its scope. The riot gun's case
     texture is no copy of its in-hand one and only it draws it, so it is
     redrawn: the in-hand texture goes there with the case model, whenever

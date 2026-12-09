@@ -6278,6 +6278,139 @@
        24.084855
       ]
      }
+    },
+    {
+     "id": "weapon.killer7",
+     "contexts": [
+      "gameplay.weapon.killer7"
+     ],
+     "status": "verified",
+     "source": "attache case model and examine fits 2026-12-09: part 2 lies on the case Killer7 (ss_pzzl entry 84, 1.9% of its size) and on idm02a (1.2%); Em/wep44.udas holds the same gun with other hands and pack (Wesker's, The Mercenaries); in game 2026-12-09 part 2 stretched grew in hand, in the case and examined",
+     "model": "Em/wep06.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ],
+     "case_textures": [
+      {
+       "source": 4,
+       "case": {
+        "3b000000": 87,
+        "3b000001": 102,
+        "3b000002": 102,
+        "3b000003": 102,
+        "3b000004": 102,
+        "3b000005": 102,
+        "3b000006": 102,
+        "3b000009": 102
+       },
+       "redrawn": true
+      }
+     ],
+     "case_model": {
+      "entry": 84,
+      "part": 2,
+      "tpl": 1,
+      "matrix": [
+       -1.069557,
+       -0.010428,
+       -0.021502,
+       -196.276035,
+       -0.021366,
+       -0.013901,
+       1.06952,
+       -53.090003,
+       -0.010704,
+       1.069683,
+       0.013689,
+       23.573965
+      ]
+     },
+     "examine_model": {
+      "file": "SS/item/idm02a",
+      "part": 2,
+      "tpl": 1,
+      "matrix": [
+       0.891876,
+       0.009035,
+       0.171237,
+       134.613022,
+       0.001524,
+       -0.907331,
+       0.039936,
+       -26.910452,
+       0.171468,
+       -0.038931,
+       -0.891028,
+       79.829594
+      ]
+     }
+    },
+    {
+     "id": "weapon.handcannon",
+     "contexts": [
+      "gameplay.weapon.handcannon"
+     ],
+     "status": "verified",
+     "source": "attache case textures and model 2026-12-09: the case Handcannon's texture (ss_pzzl entry 110, eng 130) is a copy of this archive's texture 2, part 2 lies on its case model (0.4%) and on idm037 (1.2%); in game 2026-12-09 part 2 stretched grew in hand, in the case and examined",
+     "model": "Em/wep15.udas",
+     "adapters": [
+      "udas",
+      "pack"
+     ],
+     "case_model": {
+      "entry": 110,
+      "part": 2,
+      "tpl": 1,
+      "matrix": [
+       0.882974,
+       0.000193,
+       0.000371,
+       220.26535,
+       -0.000371,
+       0.000575,
+       0.882974,
+       -37.960735,
+       0.000193,
+       -0.882974,
+       0.000575,
+       -19.924282
+      ]
+     },
+     "case_textures": [
+      {
+       "source": 2,
+       "case": {
+        "3b000000": 115,
+        "3b000001": 130,
+        "3b000002": 130,
+        "3b000003": 130,
+        "3b000004": 130,
+        "3b000005": 130,
+        "3b000006": 130,
+        "3b000009": 130
+       }
+      }
+     ],
+     "examine_model": {
+      "file": "SS/item/idm037",
+      "part": 2,
+      "tpl": 1,
+      "matrix": [
+       -0.979365,
+       0.002055,
+       -0.000449,
+       -233.491203,
+       -0.000444,
+       0.002163,
+       0.979365,
+       -39.50385,
+       0.002056,
+       0.979363,
+       -0.002162,
+       22.812933
+      ]
+     }
     }
    ]
   },

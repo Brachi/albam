@@ -19,7 +19,8 @@ CASE_SEEN = {"Em/wep02.udas": (5, 90), "Em/wep04.udas": (4, 94), "Em/wep01.udas"
              "Em/wep11.udas": (6, 117), "Em/wep10.udas": (7, 114), "Em/wep14.udas": (11, 127)}
 # found by pixels (research/tools/gen_case_textures.py), not yet seen in game: the
 # Striker's and the Chicago's packs hold their case texture's source twice
-CASE_FOUND = {"Em/wep08.udas": ([3, 2], 108), "Em/wep12.udas": ([3, 4], 120), "Em/wep09.udas": ([6], 111)}
+CASE_FOUND = {"Em/wep08.udas": ([3, 2], 108), "Em/wep12.udas": ([3, 4], 120), "Em/wep09.udas": ([6], 111),
+              "Em/wep15.udas": ([2], 130)}
 
 
 @pytest.fixture

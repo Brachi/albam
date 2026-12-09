@@ -139,7 +139,9 @@ otherwise.
   Guns covered: handgun, Punisher, Red9, Blacktail, Broken Butterfly,
   shotgun, Striker, rifle (its body is `Em/wep09.udas`; `wep16` is only
   the scope), semi-auto rifle, TMP, Chicago Typewriter, mine thrower and
-  riot gun in the case and the examine view. The riot gun's case texture
+  riot gun, Killer7 (Em/wep06.udas) and handcannon (Em/wep15.udas) in the
+  case and the examine view. The riot gun's and the Killer7's case textures
+  are redrawn as described next. The riot gun's case texture
   (175, 142 in Japanese) is no copy of an in-hand one and no other item
   draws it: its `case_textures` entry is `redrawn`, so the in-hand texture
   is written there with the case model (drawn with the in-hand UVs) whenever
