@@ -198,7 +198,9 @@ def build_case_bin(part_bin, case_bin, matrix, slot_map, main_slot, num_tpl=None
     dst.weights = _serialize_weights(dst, [(tuple(w.bone_ids), tuple(w.weights), w.count)
                                            for w in (case.weights or [])])
     dst.vertex_positions = _serialize_vec3s(dst, positions)
-    dst.normals = _serialize_normals(dst, normals)
+    # _serialize_normals takes Blender's axes and writes (x, z, -y): these are
+    # the file's already (the gun showed up dark with them turned, 08/12/2026)
+    dst.normals = _serialize_normals(dst, [(x, -z, y) for x, y, z in normals])
     dst.texcoords = _serialize_uvs(dst, uvs)
     total = len(positions)
     if case.header.offset_index_buffer:

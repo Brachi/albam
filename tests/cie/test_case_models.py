@@ -157,3 +157,28 @@ def test_a_gun_too_big_for_its_case_cell_is_shrunk_into_it(game):
     assert gun[:, 1].min() >= -100.5 and gun[:, 1].max() <= 100.5
     ext = gun.max(0) - gun.min(0)
     assert ext[0] > 290 or ext[1] > 190       # shrunk only as far as needed
+
+
+def test_the_case_gun_keeps_its_normals_turned_with_it(game):
+    """The case lights each item by its normals: written on the wrong axes
+    the handgun showed up dark, without its shine, 08/12/2026."""
+    import numpy
+    from albam.engines.cie.case_models import _parse, _slot_map, build_case_bin
+    rel = "Em/wep02.udas"
+    target = _target(rel)
+    info = target["case_model"]
+    entries = chararc.udas_entries(game.payload(rel))
+    cases = chararc.dat_entries(game.payload("SS/eng/ss_pzzl.dat"))
+    mapping, main = _slot_map(entries[info["tpl"]][1], cases[71][1], target["case_textures"],
+                              0x02000002, 0x3b000001)
+    part = _parse(entries[info["part"]][1])
+    built = _parse(build_case_bin(entries[info["part"]][1], cases[70][1], info["matrix"], mapping, main))
+
+    def unit(normals):
+        n = numpy.array([(v.x, v.y, v.z) for v in normals], float)
+        return n / numpy.linalg.norm(n, axis=1)[:, None]
+    rot = numpy.asarray(info["matrix"], float).reshape(3, 4)[:, :3]
+    want = unit(part.normals) @ numpy.linalg.inv(rot)
+    want /= numpy.linalg.norm(want, axis=1)[:, None]
+    got = unit(built.normals)[:len(want)]
+    assert (got * want).sum(1).min() > 0.999
