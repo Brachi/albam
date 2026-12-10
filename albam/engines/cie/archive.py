@@ -62,11 +62,25 @@ def _align(size, alignment=ENTRY_ALIGNMENT):
     return (size + alignment - 1) // alignment * alignment
 
 
+def _parse_lfs(path):
+    """An .lfs parsed from its bytes, with the file already closed.
+
+    Never Lfs.from_file: a kaitai struct references itself (_root), so the
+    handle it opens lives until the cyclic garbage collector runs - with
+    Blender open, the game file stays locked and Fluffy Mod Manager (or the
+    game) cannot replace it.
+    """
+    with open(path, "rb") as f:
+        data = f.read()
+    lfs = Lfs.from_bytes(data)
+    lfs._read()
+    return lfs
+
+
 def _read_payload(archive_path):
     """The decompressed payload of an .lfs, and what it holds."""
-    lfs = Lfs.from_file(archive_path)
-    lfs._read()
-    payload = bytes(xcompress_decompress_re4hd(lfs.chunks))
+    from . import lfs_cache
+    payload = lfs_cache.payload(archive_path)
     _stem, extension = split_archive_name(os.path.basename(archive_path))
     return payload, extension
 
@@ -319,6 +333,11 @@ def _rebuild_pack(payload, replacements):
     replaced = 0
     count = len(pack.file_entries)
     appended = _appended_pack_entries(replacements, count)
+    # Every replacement has to land somewhere: substituted for an entry, or
+    # appended past the last one. One that does neither - a stale pack
+    # number, or an extension the entry no longer agrees with - used to be
+    # dropped without a word once anything else was appended (issue #395).
+    consumed = set(_appended_pack_names(replacements, count))
     for index, entry in enumerate(pack.file_entries):
         original = payload[offsets[index]:ends[index]]
         suffix = f"_{index:03d}.{pack_entry_extension(entry)}"
@@ -326,6 +345,7 @@ def _rebuild_pack(payload, replacements):
         for name, candidate in replacements.items():
             if name.lower().endswith(suffix):
                 new_bytes = candidate
+                consumed.add(name)
                 break
         if new_bytes is None:
             bodies.append((original, False))
@@ -350,7 +370,25 @@ def _rebuild_pack(payload, replacements):
             f"none of {sorted(replacements)} matched an entry in this pack - a "
             f"replacement is matched by the numbered name it was imported under"
         )
+    unmatched = sorted(set(replacements) - consumed)
+    if unmatched:
+        raise ValueError(
+            f"{unmatched} matched no entry of this pack and are not numbered past its "
+            f"{count} entries either, so they would be lost - was the pack changed since "
+            f"the model was imported?"
+        )
     return _assemble_pack(pack.pack_name, bodies)
+
+
+def _appended_pack_names(replacements, count):
+    """The replacement names _appended_pack_entries takes as new entries."""
+    names = []
+    for name in replacements:
+        stem = name.rpartition(".")[0]
+        digits = stem.rpartition("_")[2]
+        if digits.isdigit() and int(digits) >= count:
+            names.append(name)
+    return names
 
 
 def _appended_pack_entries(replacements, count):
@@ -384,8 +422,7 @@ def pack_entry_count(path):
     word, and decoding a whole HD pack takes far longer than that.
     """
     if path.lower().endswith(".lfs"):
-        lfs = Lfs.from_file(path)
-        lfs._read()
+        lfs = _parse_lfs(path)
         head = bytes(xcompress_decompress_re4hd(lfs.chunks[:1]))
     else:
         with open(path, "rb") as f:

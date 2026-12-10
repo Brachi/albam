@@ -550,6 +550,14 @@ class ALBAM_PT_ImportButton(bpy.types.Panel):
         row = self.layout.row()
         row.operator("wm.import_options", icon="OPTIONS", text="")
         row.operator("albam.import_vfile", text="Import")
+        if context.scene.albam.apps.app_selected == "re4uhd":
+            # RE4 UHD only: the whole character as Head / Hair / Body / Hands
+            # objects, rather than one game part at a time.
+            big = self.layout.row()
+            big.scale_y = 1.6
+            big.operator("albam.import_character",
+                         text="Import whole character (Head / Hair / Body / Hands)",
+                         icon="ARMATURE_DATA")
         self.layout.row()
 
 
