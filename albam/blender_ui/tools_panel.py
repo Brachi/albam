@@ -25,6 +25,13 @@ from ..lib.bone_names import (
 from ..lib.tools.handshaker import handshake, dump_frames, frames_path
 from ..lib.tools.bake_of_light import bake_light
 from ..lib.tools.card_sorter import sort_hair_cards
+from ..lib.tools.vg_splitter import (
+    MAX_BONE_PALETTE_SIZE,
+    MIN_FACES_PER_PART,
+    count_exportable_weighted_groups,
+    plan_vertex_group_split,
+    split_mesh_object,
+)
 from ..lib.common_op import _get_mesh_albam_props
 from ..lib.tools.face_painter import SBC_COLOR_PALETTE, NAV_FACE_FLAGS_DESC, SBC_RUNTIME_ATTR_DESC
 from ..lib.misc import number_to_color
@@ -181,6 +188,33 @@ def show_message_box(message="", title="Message Box", icon='INFO'):
         self.layout.label(text=message)
 
     bpy.context.window_manager.popup_menu(draw, title=title, icon=icon)
+
+
+def _restore_mesh_split_context(context, selection, active_object, mode, extra_objects=()):
+    if context.mode != 'OBJECT':
+        try:
+            bpy.ops.object.mode_set(mode='OBJECT')
+        except RuntimeError:
+            pass
+
+    bpy.ops.object.select_all(action='DESELECT')
+    for blender_object in {*selection, *extra_objects}:
+        if bpy.data.objects.get(blender_object.name) == blender_object:
+            blender_object.select_set(True)
+
+    if active_object and bpy.data.objects.get(active_object.name) == active_object:
+        context.view_layer.objects.active = active_object
+    else:
+        context.view_layer.objects.active = next(
+            (obj for obj in extra_objects if bpy.data.objects.get(obj.name) == obj),
+            None,
+        )
+
+    active_object = context.view_layer.objects.active
+    if mode == 'EDIT_MESH' and active_object and active_object.type == 'MESH':
+        bpy.ops.object.mode_set(mode='EDIT')
+    elif mode == 'POSE' and active_object and active_object.type == 'ARMATURE':
+        bpy.ops.object.mode_set(mode='POSE')
 
 
 def mesh_filter(self, object):
@@ -424,6 +458,8 @@ class ALBAM_PT_ToolsPanel(bpy.types.Panel):
         row.operator('albam.remove_empty_vertex_groups', text="Remove empty vertex groups")
         row = layout.row()
         row.operator('albam.remove_unused_material_slots', text="Remove unused material slots")
+        row = layout.row()
+        row.operator('albam.split_mesh_by_bone_palette', text="Split mesh by 32 vertex groups")
         row = layout.row()
         row.operator('albam.vf_guesser', text="Guess vertex format")
         layout.separator()
@@ -834,6 +870,101 @@ class ALBAM_OT_RemoveEmptyVertexGroups(bpy.types.Operator):
                 if not used:
                     ob.vertex_groups.remove(ob.vertex_groups[i])
         show_message_box(message="Removing complete")
+        return {'FINISHED'}
+
+
+@blender_registry.register_blender_type
+class ALBAM_OT_SplitMeshByBonePalette(bpy.types.Operator):
+    """Split selected meshes into connected parts with at most 32 bone groups"""
+
+    bl_idname = "albam.split_mesh_by_bone_palette"
+    bl_label = "Split for RE5 (32-bone limit)"
+    bl_description = (
+        "Grow connected face regions from the most widely used bone group, "
+        "keeping each part within the 32-bone palette limit"
+    )
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return any(obj.type == 'MESH' for obj in context.selected_objects)
+
+    def execute(self, context):
+        selected_meshes = [obj for obj in context.selected_objects if obj.type == 'MESH']
+        initial_selection = list(context.selected_objects)
+        initial_active = context.view_layer.objects.active
+        initial_mode = context.mode
+
+        if initial_mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+
+        plans = []
+        try:
+            for mesh_object in selected_meshes:
+                if mesh_object.library is not None:
+                    raise ValueError(f"{mesh_object.name!r} is linked and cannot be split")
+                mesh_object.update_from_editmode()
+                face_parts = plan_vertex_group_split(mesh_object)
+                if face_parts:
+                    plans.append((mesh_object, face_parts))
+        except (RuntimeError, ValueError) as err:
+            _restore_mesh_split_context(context, initial_selection, initial_active, initial_mode)
+            self.report({'ERROR'}, str(err))
+            return {'CANCELLED'}
+
+        if not plans:
+            _restore_mesh_split_context(context, initial_selection, initial_active, initial_mode)
+            mesh_counts = ", ".join(
+                f"{mesh_object.name}: {count_exportable_weighted_groups(mesh_object)}/"
+                f"{MAX_BONE_PALETTE_SIZE} weighted bone groups"
+                for mesh_object in selected_meshes[:4]
+            )
+            if len(selected_meshes) > 4:
+                mesh_counts += f", and {len(selected_meshes) - 4} more"
+            message = (
+                f"No split needed. {mesh_counts or 'No mesh selected.'} "
+                "The selected meshes already fit the RE5 palette limit."
+            )
+            show_message_box(message, title="RE5 bone palette split")
+            self.report({'INFO'}, message)
+            return {'FINISHED'}
+
+        result_objects = []
+        summaries = []
+        created_part_count = 0
+        split_error = None
+        try:
+            for mesh_object, face_parts in plans:
+                split_objects = split_mesh_object(context, mesh_object, face_parts)
+                result_objects.extend(split_objects)
+                created_part_count += len(split_objects) - 1
+                small_parts = sum(
+                    1 for face_part in face_parts if len(face_part) < MIN_FACES_PER_PART
+                )
+                summaries.append(
+                    f"{mesh_object.name}: {len(split_objects)} parts" +
+                    (f" ({small_parts} small part(s) could not be merged)" if small_parts else "")
+                )
+        except Exception as err:
+            split_error = err
+
+        _restore_mesh_split_context(
+            context,
+            initial_selection,
+            initial_active,
+            initial_mode,
+            result_objects,
+        )
+
+        if split_error:
+            self.report({'ERROR'}, f"Mesh split failed: {type(split_error).__name__}: {split_error}")
+            return {'CANCELLED'}
+
+        message = (
+            f"The mesh was split into {created_part_count} parts"
+        )
+        show_message_box(message, title="RE5 bone palette split")
+        self.report({'INFO'}, "; ".join(summaries))
         return {'FINISHED'}
 
 
