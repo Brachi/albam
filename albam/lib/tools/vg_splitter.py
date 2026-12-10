@@ -168,8 +168,7 @@ def _face_parts(
                 frontier_candidates = [
                     candidate_entry(face_index)
                     for face_index in frontier
-                    if face_index in remaining
-                    and len(palette | face_groups[face_index]) <= max_groups
+                    if face_index in remaining and len(palette | face_groups[face_index]) <= max_groups
                 ]
                 heapify(frontier_candidates)
 

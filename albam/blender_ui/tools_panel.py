@@ -25,7 +25,7 @@ from ..lib.bone_names import (
 from ..lib.tools.handshaker import handshake, dump_frames, frames_path
 from ..lib.tools.bake_of_light import bake_light
 from ..lib.tools.card_sorter import sort_hair_cards
-from ..lib.tools.vertex_group_splitter import (
+from ..lib.tools.vg_splitter import (
     MAX_BONE_PALETTE_SIZE,
     MIN_FACES_PER_PART,
     count_exportable_weighted_groups,
