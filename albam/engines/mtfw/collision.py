@@ -33,7 +33,7 @@ SBC_CLASS_MAGIC = {
 # the struct of the selected app.
 SBC_STAMP_CLASS = {
     0x781ACA20: Sbc21,  # re0
-    0x77DF43D8: Sbc21,  # re1, rev1
+    0x77DF43D8: Sbc21,  # re1, rev1, dmc4se
     0x77DF43D9: Sbc21,  # rev2
     0x77DF2114: Sbc21,  # dd
     0x77CF8DF8: Sbc211,  # re6
@@ -43,12 +43,8 @@ APPID_SBC_CLASS_MAPPER = {
     "re0": Sbc21,
     "re1": Sbc21,
     "re5": Sbc156,
-    "dmc4": Sbc156,
-    # SE's .sbc still carries the "SBC1" magic, so the 156 reader is the one
-    # that can open it, but its version field is 216 where the 2008 game's is
-    # 18 and the layout past the header is unverified. Mapped so collision
-    # import is reachable; treat a failure here as a format finding.
-    "dmc4se": Sbc156,
+    "dmc4": Sbc21,
+    "dmc4se": Sbc21,
     "re6": Sbc211,
     "rev1": Sbc21,
     "rev2": Sbc21,
@@ -65,7 +61,7 @@ CUSTOM_PROPS_VERSION = {
     "re1": "sbc_21_mesh",
     "re5": "sbc_156_mesh",
     "dmc4": "sbc_156_mesh",
-    "dmc4se": "sbc_156_mesh",
+    "dmc4se": "sbc_21_mesh",
     "rev1": "sbc_21_mesh",
     "rev2": "sbc_21_mesh",
     "re6": "sbc_21_mesh",
@@ -184,6 +180,7 @@ def _validate_app_id_for_sbc(app_id, sbc_bytes):
 @blender_registry.register_import_function(app_id="re1", extension='sbc', albam_asset_type="COLLISION")
 @blender_registry.register_import_function(app_id="re5", extension='sbc', albam_asset_type="COLLISION")
 @blender_registry.register_import_function(app_id="dmc4", extension='sbc', albam_asset_type="COLLISION")
+@blender_registry.register_import_function(app_id="dmc4se", extension='sbc', albam_asset_type="COLLISION")
 @blender_registry.register_import_function(app_id="re6", extension='sbc', albam_asset_type="COLLISION")
 @blender_registry.register_import_function(app_id="rev1", extension='sbc', albam_asset_type="COLLISION")
 @blender_registry.register_import_function(app_id="rev2", extension='sbc', albam_asset_type="COLLISION")
@@ -379,6 +376,7 @@ def cycles(verts):
 @blender_registry.register_export_function(app_id="re5", extension="sbc")
 @blender_registry.register_export_function(app_id="dd", extension="sbc")
 @blender_registry.register_export_function(app_id="dmc4", extension="sbc")
+@blender_registry.register_export_function(app_id="dmc4se", extension="sbc")
 def export_sbc(bl_obj):
     asset = bl_obj.albam_asset
     app_id = asset.app_id
@@ -460,7 +458,7 @@ def build_sbc(bl_obj, src_sbc, dst_sbc, verts, tris, quads, sbcs, links, parent_
     # Kaitai initializes repeated fields while parsing, but dst_sbc is a new
     # write-only object here. pair_aabbs is checked even when its repeat count
     # is zero (the exporter currently writes the non-grid layout).
-    if app_id in ("re0", "re1", "rev1", "rev2", "dd"):
+    if app_id in ("re0", "re1", "rev1", "rev2", "dd", "dmc4se"):
         dst_sbc.pair_aabbs = []
 
     dst_sbc.sbc_bvhc = [_serialize_bvhc(dst_sbc, sbc) for sbc in sbcs]
@@ -482,7 +480,9 @@ def build_sbc(bl_obj, src_sbc, dst_sbc, verts, tris, quads, sbcs, links, parent_
         "rev2": 84,
         "dd": 84,
         "re6": 80,
+        "dmc4se": 84,
     }
+
     final_size = sum((
         SBC_HEADER_SIZE[app_id],
         dst_sbc.header.num_objects * 80,
@@ -1038,7 +1038,7 @@ class SBC156CollisionCustomProperties(bpy.types.PropertyGroup):
 
 
 @blender_registry.register_custom_properties_object("sbc_21_collision", ("re0", "re1", "re6", "rev1",
-                                                    "rev2", "dd",), asset_type="COLLISION")
+                                                    "rev2", "dd", "dmc4se",), asset_type="COLLISION")
 @blender_registry.register_blender_prop
 class SBC21CollisionCustomProperties(bpy.types.PropertyGroup):
     pass
@@ -1046,7 +1046,7 @@ class SBC21CollisionCustomProperties(bpy.types.PropertyGroup):
 
 @blender_registry.register_custom_properties_object(
     "sbc_21_link",
-    ("re0", "re1", "re6", "rev1", "rev2", "dd",),
+    ("re0", "re1", "re6", "rev1", "rev2", "dd", "dmc4se",),
     is_secondary=True, display_name="SBC Link", asset_type="COLLISION")
 @blender_registry.register_blender_prop
 class SBC21LinkCustomProperties(BaseSBCProperties):
@@ -1063,7 +1063,7 @@ class SBC21LinkCustomProperties(BaseSBCProperties):
 
 @blender_registry.register_custom_properties_object(
     "sbc_21_mesh",
-    ("re0", "re1", "re6", "rev1", "rev2", "dd",),
+    ("re0", "re1", "re6", "rev1", "rev2", "dd", "dmc4se",),
     is_secondary=True, display_name="SBC Mesh", asset_type="COLLISION")
 @blender_registry.register_blender_prop
 class SBC21MeshCustomProperties(BaseSBCProperties):
