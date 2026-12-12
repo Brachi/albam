@@ -49,6 +49,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Import of Ultimate Marvel vs. Capcom 3 characters, materials, textures and
   archives. No export yet for this game
 - Add an option to move imported files into Blender collections
+- VG splitter tool that splits a selected mesh object on parts with 32 vg groups max
 
 ### Fixed
 

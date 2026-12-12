@@ -878,11 +878,7 @@ class ALBAM_OT_SplitMeshByBonePalette(bpy.types.Operator):
     """Split selected meshes into connected parts with at most 32 bone groups"""
 
     bl_idname = "albam.split_mesh_by_bone_palette"
-    bl_label = "Split for RE5 (32-bone limit)"
-    bl_description = (
-        "Grow connected face regions from the most widely used bone group, "
-        "keeping each part within the 32-bone palette limit"
-    )
+    bl_label = "Split mesh by 32 vertex groups"
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
