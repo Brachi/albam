@@ -148,7 +148,11 @@ class LMTKeyFrames:
                     dframe = self.bounds.lerpq(dframe)
             else:
                 if key_type in BOUNDS_BUFF_TYPES and self.bounds:
-                    dframe = self.to_vec3(self.bounds.lerp3(frame), self.track_type, key_type)
+                    # Bounds first need the key as its 0..1 fraction, then give
+                    # the value in the file's own units: no second division.
+                    dframe = self.bounds.lerp3(self.to_fraction(frame, key_type))
+                    if self.track_type == "location":
+                        dframe = dframe / 100
                 else:
                     dframe = self.to_vec3(frame, self.track_type, key_type)
             self.decoded_frames.append(dframe)
@@ -349,6 +353,24 @@ class LMTKeyFrames:
         if track_type == "location":
             dkf = dkf / 100
         return dkf
+
+    def to_fraction(self, kf, key_type):
+        """The 0..1 key a bounded track dequantizes by.
+
+        The stored key is an unsigned integer over the type's own range, and
+        MOTION_PARAM_EX's bounds are applied to *that* fraction, in the file's
+        units - not to the integer. Doing it the other way round (bounds on the
+        raw key, then dividing by the range) turned a scale of 1.0 into 0.004
+        on DMC4SE's player animations: the bones shrank to nothing and the
+        skinned mesh ballooned around them.
+        """
+        if key_type == 4:
+            divisor = 65535.0
+        elif key_type == 5 and self.version == 67:
+            divisor = 255.0
+        else:
+            divisor = 1.0
+        return Vector((kf.x / divisor, kf.y / divisor, kf.z / divisor))
 
     def quantaize(self, kf, type):
         qkf = QuantizedKey()

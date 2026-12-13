@@ -156,6 +156,12 @@ def load_lmt(vfile, context):
             item.raw_data = track.data
             bounds = None
             keyframes = LMTKeyFrames()
+            # The decoder picks the key type by version - version 67's 8 bit
+            # type is 255 wide, version 51's is not - so a decoder left at 0
+            # dequantizes every bounded track against the wrong range. With
+            # the bounds applied to the raw key instead of its fraction, a
+            # player animation's scale of 1.0 came out as 33.
+            keyframes.version = lmt_ver
             if lmt_ver > 51:  # parked with version 67 import; see load_lmt
                 bounds_body = track.bounds
                 if bounds_body:
