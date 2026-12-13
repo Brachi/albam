@@ -43,6 +43,7 @@ APPID_VERSION_MAPPER = {
     "rev1": 67,
     "rev2": 67,
     "dd": 67,
+    "dmc4se": 67,
 }
 
 KEYFRAME_TYPES_51 = {
@@ -392,28 +393,36 @@ class LMTKeyFrames:
 
 
 class LMTKeyframeBounds:
+    """nMotion::MOTION_PARAM_EX - the range a compressed track dequantizes by.
+
+    `value = vbottom + fraction * vrange`, with fraction the normalized key
+    (0..1 for the u16 key types, 0..1/255 for the u8 one). Was named after
+    Crazy's 010 template (`addin`/`offset`) before the engine's own names came
+    out of the DMC4SE PDB.
+    """
+
     def __init__(self, bound):
-        self.addin = bound.addin
-        self.offset = bound.offset
+        self.vrange = bound.vrange
+        self.vbottom = bound.vbottom
         self.map = ["x", "y", "z", "w"]
 
     def lerp3(self, fraction):
         """fraction: imported vector keyframe"""
         # Returns only x, y, z (as point3)
         return Vector((
-            self.offset[0] + fraction.x * self.addin[0],
-            self.offset[1] + fraction.y * self.addin[1],
-            self.offset[2] + fraction.z * self.addin[2],
+            self.vbottom[0] + fraction.x * self.vrange[0],
+            self.vbottom[1] + fraction.y * self.vrange[1],
+            self.vbottom[2] + fraction.z * self.vrange[2],
         ))
 
     def lerpq(self, fraction):
         """fraction: imported quaternion keyframe"""
         # Returns quaternion (x, y, z, w)
         return Quaternion((
-            self.offset[3] + fraction.w * self.addin[3],
-            self.offset[0] + fraction.x * self.addin[0],
-            self.offset[1] + fraction.y * self.addin[1],
-            self.offset[2] + fraction.z * self.addin[2],
+            self.vbottom[3] + fraction.w * self.vrange[3],
+            self.vbottom[0] + fraction.x * self.vrange[0],
+            self.vbottom[1] + fraction.y * self.vrange[1],
+            self.vbottom[2] + fraction.z * self.vrange[2],
         ))
 
 

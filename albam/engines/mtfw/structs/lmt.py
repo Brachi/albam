@@ -302,7 +302,7 @@ class Lmt(ReadWriteKaitaiStruct):
             else:
                 pass
                 self.ofs_keyframe_infos = self._io.read_u4le()
-            self.unk_03 = self._io.read_u4le()
+            self.padding = self._io.read_u4le()
             if self._root.use_64bit_ofs:
                 pass
                 self.unk_04 = self._io.read_f4le()
@@ -434,7 +434,7 @@ class Lmt(ReadWriteKaitaiStruct):
             else:
                 pass
                 self._io.write_u4le(self.ofs_keyframe_infos)
-            self._io.write_u4le(self.unk_03)
+            self._io.write_u4le(self.padding)
             if self._root.use_64bit_ofs:
                 pass
                 self._io.write_f4le(self.unk_04)
@@ -900,71 +900,89 @@ class Lmt(ReadWriteKaitaiStruct):
 
 
     class FloatBuffer(ReadWriteKaitaiStruct):
+        """Reached through MOTION_PARAM.pparamex (track67.ofs_bounds). Compressed
+        track types store their keys as integers and this struct holds the range
+        that turns them back into floats:
+        
+            value = vbottom + key / keyMax * vrange
+        
+        (keyMax is 65535 for u16 keys and 255 for u8 keys.) Verified on the
+        T_LINEARKEY_16 / T_LINEARKEY_8 translate streams of shipped files: they
+        decode into smooth, plausible bone translations.
+        """
         def __init__(self, _io=None, _parent=None, _root=None):
             super(Lmt.FloatBuffer, self).__init__(_io)
             self._parent = _parent
             self._root = _root
 
         def _read(self):
-            self.addin = []
+            self.vrange = []
             for i in range(4):
-                self.addin.append(self._io.read_f4le())
+                self.vrange.append(self._io.read_f4le())
 
-            self.offset = []
+            self.vbottom = []
             for i in range(4):
-                self.offset.append(self._io.read_f4le())
+                self.vbottom.append(self._io.read_f4le())
 
             self._dirty = False
 
 
         def _fetch_instances(self):
             pass
-            for i in range(len(self.addin)):
+            for i in range(len(self.vrange)):
                 pass
 
-            for i in range(len(self.offset)):
+            for i in range(len(self.vbottom)):
                 pass
 
 
 
         def _write__seq(self, io=None):
             super(Lmt.FloatBuffer, self)._write__seq(io)
-            for i in range(len(self.addin)):
+            for i in range(len(self.vrange)):
                 pass
-                self._io.write_f4le(self.addin[i])
+                self._io.write_f4le(self.vrange[i])
 
-            for i in range(len(self.offset)):
+            for i in range(len(self.vbottom)):
                 pass
-                self._io.write_f4le(self.offset[i])
+                self._io.write_f4le(self.vbottom[i])
 
 
 
         def _check(self):
-            if len(self.addin) != 4:
-                raise kaitaistruct.ConsistencyError(u"addin", 4, len(self.addin))
-            for i in range(len(self.addin)):
+            if len(self.vrange) != 4:
+                raise kaitaistruct.ConsistencyError(u"vrange", 4, len(self.vrange))
+            for i in range(len(self.vrange)):
                 pass
 
-            if len(self.offset) != 4:
-                raise kaitaistruct.ConsistencyError(u"offset", 4, len(self.offset))
-            for i in range(len(self.offset)):
+            if len(self.vbottom) != 4:
+                raise kaitaistruct.ConsistencyError(u"vbottom", 4, len(self.vbottom))
+            for i in range(len(self.vbottom)):
                 pass
 
             self._dirty = False
 
 
     class KeyframeBlock(ReadWriteKaitaiStruct):
+        """Serialized order, verified against the 2306 keys of the shipped files:
+          +0 u8  curve     KEY_CURVE (0 const, 1 linear, 2 hermite)
+          +1 u2  frame     keyframe number (never past MOTION_INFO.frame_num)
+          +3 u8  reserved  always 0xcd
+          +4 f32 value     the key value
+          +8 f32 param[2]  curve tangents / u16 params, depending on the key type
+        """
         def __init__(self, _io=None, _parent=None, _root=None):
             super(Lmt.KeyframeBlock, self).__init__(_io)
             self._parent = _parent
             self._root = _root
 
         def _read(self):
-            self.unk_00 = self._io.read_u2le()
-            self.unk_01 = self._io.read_u2le()
-            self.unk_02 = self._io.read_f4le()
-            self.unk_03 = self._io.read_f4le()
-            self.unk_04 = self._io.read_f4le()
+            self.curve = self._io.read_u1()
+            self.frame = self._io.read_u2le()
+            self.reserved = self._io.read_u1()
+            self.value = self._io.read_f4le()
+            self.param_f0 = self._io.read_f4le()
+            self.param_f1 = self._io.read_f4le()
             self._dirty = False
 
 
@@ -974,11 +992,12 @@ class Lmt(ReadWriteKaitaiStruct):
 
         def _write__seq(self, io=None):
             super(Lmt.KeyframeBlock, self)._write__seq(io)
-            self._io.write_u2le(self.unk_00)
-            self._io.write_u2le(self.unk_01)
-            self._io.write_f4le(self.unk_02)
-            self._io.write_f4le(self.unk_03)
-            self._io.write_f4le(self.unk_04)
+            self._io.write_u1(self.curve)
+            self._io.write_u2le(self.frame)
+            self._io.write_u1(self.reserved)
+            self._io.write_f4le(self.value)
+            self._io.write_f4le(self.param_f0)
+            self._io.write_f4le(self.param_f1)
 
 
         def _check(self):
@@ -995,8 +1014,8 @@ class Lmt(ReadWriteKaitaiStruct):
 
         def _read(self):
             self.type = self._io.read_bits_int_le(8)
-            self.work = self._io.read_bits_int_le(16)
             self.attr = self._io.read_bits_int_le(8)
+            self.work = self._io.read_bits_int_le(16)
             self.num_key = self._io.read_u4le()
             self.ofs_seq = self._io.read_u4le()
             self._dirty = False
@@ -1018,8 +1037,8 @@ class Lmt(ReadWriteKaitaiStruct):
             super(Lmt.KeyframeInfo, self)._write__seq(io)
             self._should_write_keyframe_blocks = self.keyframe_blocks__enabled
             self._io.write_bits_int_le(8, self.type)
-            self._io.write_bits_int_le(16, self.work)
             self._io.write_bits_int_le(8, self.attr)
+            self._io.write_bits_int_le(16, self.work)
             self._io.write_u4le(self.num_key)
             self._io.write_u4le(self.ofs_seq)
 
@@ -1516,9 +1535,9 @@ class Lmt(ReadWriteKaitaiStruct):
             self._root = _root
 
         def _read(self):
-            self.unk_00 = self._io.read_u2le()
-            self.unk_01 = self._io.read_u2le()
-            self.unk_02 = self._io.read_u4le()
+            self.index = self._io.read_u2le()
+            self.work = self._io.read_u2le()
+            self.frame = self._io.read_u4le()
             self._dirty = False
 
 
@@ -1528,9 +1547,9 @@ class Lmt(ReadWriteKaitaiStruct):
 
         def _write__seq(self, io=None):
             super(Lmt.SeqInfoAttr, self)._write__seq(io)
-            self._io.write_u2le(self.unk_00)
-            self._io.write_u2le(self.unk_01)
-            self._io.write_u4le(self.unk_02)
+            self._io.write_u2le(self.index)
+            self._io.write_u2le(self.work)
+            self._io.write_u4le(self.frame)
 
 
         def _check(self):

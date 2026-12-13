@@ -61,7 +61,8 @@ class LMT51AnimationCustomProperties(CustomPropsBase):
 # would make those files unreadable.
 @blender_registry.register_custom_properties_object("lmt_67_anim",
                                                     ("re0", "re1", "re6",
-                                                     "rev1", "rev2", "dd",),
+                                                     "rev1", "rev2", "dd",
+                                                     "dmc4se",),
                                                     asset_type="ANIMATION")
 @blender_registry.register_blender_prop
 class LMT67AnimationCustomProperties(CustomPropsBase):
@@ -176,9 +177,23 @@ class MotionSECustomProperties(CustomPropsBase):
 
 @blender_registry.register_blender_prop
 class SeqInfoAttribute(CustomPropsBase):
-    unk_00: bpy.props.IntProperty(name="Unk 00", default=0, options=set())  # noqa: F821
-    unk_01: bpy.props.IntProperty(name="Unk 01", default=0, options=set())  # noqa: F821
-    unk_02: bpy.props.IntProperty(name="Unk 02", default=0, options=set())  # noqa: F821
+    """rMotion::SEQ_TRACK: the event id, its flags, and the frame it fires on."""
+
+    index: bpy.props.IntProperty(
+        name="Index",  # noqa: F821
+        default=0,
+        options=set(),
+        description="Event id / flag word")
+    work: bpy.props.IntProperty(
+        name="Work",  # noqa: F821
+        default=0,
+        options=set(),
+        description="Event flag word (0x2000, 0xE000, 0xE020 ...)")
+    frame: bpy.props.IntProperty(
+        name="Frame",  # noqa: F821
+        default=0,
+        options=set(),
+        description="Frame the event fires on")
 
 
 @blender_registry.register_blender_prop
@@ -201,7 +216,7 @@ class SeqInfo(CustomPropsBase):
 
 @blender_registry.register_custom_properties_object(
     "sequence_infos",
-    ("re0", "re1", "rev1", "rev2", "re6",), is_secondary=True,
+    ("re0", "re1", "rev1", "rev2", "re6", "dmc4se"), is_secondary=True,
     display_name="Sequence Infos", asset_type="ANIMATION")
 @blender_registry.register_blender_prop
 class SequenceInfoProperties(CustomPropsBase):
@@ -218,25 +233,38 @@ class SequenceInfoProperties(CustomPropsBase):
 
 @blender_registry.register_blender_prop
 class KeyBlock(CustomPropsBase):
-    unk_00: bpy.props.IntProperty(
-        name="Unk 00",  # noqa: F821
-        default=0
+    """nMotion::KEYINFO_U32: one keyframe of a KEYFRAME_INFO block."""
+
+    curve: bpy.props.IntProperty(
+        name="Curve",  # noqa: F821
+        default=0,
+        description="KEY_CURVE - 0 const, 1 linear, 2 hermite"
     )
-    unk_01: bpy.props.IntProperty(
-        name="Unk 01",  # noqa: F821
-        default=0
+    frame: bpy.props.IntProperty(
+        name="Frame",  # noqa: F821
+        default=0,
+        description="Keyframe number"
     )
-    unk_02: bpy.props.FloatProperty(
-        name="Unk 02",  # noqa: F821
-        default=0
+    reserved: bpy.props.IntProperty(
+        name="Reserved",  # noqa: F821
+        default=0,
+        description="Unused byte - always 0xcd in the shipped files, kept so a "
+                    "round trip writes back exactly what it read"
     )
-    unk_03: bpy.props.FloatProperty(
-        name="Unk 03",  # noqa: F821
-        default=0
+    value: bpy.props.FloatProperty(
+        name="Value",  # noqa: F821
+        default=0,
+        description="Key value"
     )
-    unk_04: bpy.props.FloatProperty(
-        name="Unk 04",  # noqa: F821
-        default=0
+    param_f0: bpy.props.FloatProperty(
+        name="Param 0",  # noqa: F821
+        default=0,
+        description="First curve tangent / key parameter"
+    )
+    param_f1: bpy.props.FloatProperty(
+        name="Param 1",  # noqa: F821
+        default=0,
+        description="Second curve tangent / key parameter"
     )
 
 
@@ -255,7 +283,7 @@ class KeyInfo(CustomPropsBase):
 
 @blender_registry.register_custom_properties_object(
     "keyframe_infos",
-    ("re0", "re1", "rev1", "rev2", "re6",), is_secondary=True,
+    ("re0", "re1", "rev1", "rev2", "re6", "dmc4se"), is_secondary=True,
     display_name="Keyframe Infos", asset_type="ANIMATION")
 @blender_registry.register_blender_prop
 class KeyframeInfoProperties(CustomPropsBase):
@@ -312,17 +340,21 @@ class LMT51Track(CustomPropsBase):
 
 @blender_registry.register_blender_prop
 class FrameBounds(CustomPropsBase):
-    addin: bpy.props.FloatVectorProperty(
-        name="AddIn",  # noqa: F821
+    """nMotion::MOTION_PARAM_EX - the range a compressed track dequantizes by."""
+
+    vrange: bpy.props.FloatVectorProperty(
+        name="VRange",  # noqa: F821
         size=4,
         default=(0.0, 0.0, 0.0, 0.0),
         options=set(),
+        description="Per component span",
     )
-    offset: bpy.props.FloatVectorProperty(
-        name="Offset",  # noqa: F821
+    vbottom: bpy.props.FloatVectorProperty(
+        name="VBottom",  # noqa: F821
         size=4,
         default=(0.0, 0.0, 0.0, 0.0),
         options=set(),
+        description="Per component base",
     )
 
 
@@ -399,7 +431,7 @@ class AnimTrackCustomProperties(CustomPropsBase):
 
 @blender_registry.register_custom_properties_object(
     "tracks",
-    ("re0", "re1", "rev1", "rev2", "re6",), is_secondary=True,
+    ("re0", "re1", "rev1", "rev2", "re6", "dmc4se"), is_secondary=True,
     display_name="Animation Tracks", asset_type="ANIMATION")
 @blender_registry.register_blender_prop
 class AnimTrack67CustomProperties(CustomPropsBase):

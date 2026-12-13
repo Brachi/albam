@@ -329,6 +329,67 @@ def _align(value, alignment):
     return (value + alignment - 1) & ~(alignment - 1)
 
 
+# MOTION_INFO.duplicate (DUPLICATE_FLAG): which of a block's payload sections
+# live in another block instead of this one.
+DUPLICATE_MOTION = 1
+DUPLICATE_SEQUENCE = 2
+DUPLICATE_KEYFRAME = 4
+
+
+def _block_signature(bl_obj, app_id):
+    """What two blocks have to share to be the same motion's data.
+
+    A version 67 file may mark a block as a duplicate (MOTION_INFO.duplicate,
+    DUPLICATE_FLAG): its motion header is its own, but every data pointer in it
+    aims at another block's payload. The engine relies on that - its loader
+    skips the pointer relocation for a duplicated block, so a block that says
+    "shared" while carrying its own copy would have its tracks point at
+    nothing.
+    """
+    tracks = _block_tracks(bl_obj, app_id)
+    custom_props = _block_custom_properties(bl_obj, app_id)
+    frame_count = _block_length(custom_props.action, None, custom_props)
+    track_signature = []
+    for track in tracks:
+        bounds = getattr(track, "track_bounds", None)
+        bounds_signature = ()
+        if bounds:
+            bounds_signature = (tuple(bounds[0].vrange), tuple(bounds[0].vbottom))
+        track_signature.append((track.buffer_type, track.usage, track.joint_type,
+                                track.bone_index, tuple(track.raw_data), bounds_signature))
+    return (frame_count, tuple(track_signature))
+
+
+def _shared_block_donors(bl_objects, app_id):
+    """{block index: (donor index, DUPLICATE_FLAG bits)}.
+
+    Only blocks the file itself marks as duplicates are shared; matching by
+    payload keeps a block whose data was edited in Blender self contained
+    instead of silently pointing at an unrelated motion.
+    """
+    donors = {}
+    by_signature = {}
+    for index, bl_obj in enumerate(bl_objects):
+        custom_props = _block_custom_properties(bl_obj, app_id)
+        tracks = _block_tracks(bl_obj, app_id)
+        if not tracks:
+            continue
+        flags = int(getattr(custom_props, "duplicate", 0)) & (
+            DUPLICATE_MOTION | DUPLICATE_SEQUENCE | DUPLICATE_KEYFRAME)
+        if not flags:
+            by_signature.setdefault(_block_signature(bl_obj, app_id), index)
+            continue
+        signature = _block_signature(bl_obj, app_id)
+        if signature in by_signature:
+            donors[index] = (by_signature[signature], flags)
+        else:
+            # Nothing matches it any more (its data was edited): write the
+            # block out in full and drop the flag that would misdescribe it.
+            custom_props.duplicate = 0
+            by_signature.setdefault(signature, index)
+    return donors
+
+
 def _block_tracks(bl_obj, app_id):
     """The block's tracks; a slot holds a real block iff this is non-empty.
 
@@ -449,12 +510,12 @@ def _calculate_offsets_lmt51(bl_objects, app_id):
     }
 
 
-def _calculate_offsets_lmt67(bl_objects, app_id):
+def _calculate_offsets_lmt67(bl_objects, app_id, donors=None):
     """Where every part of a version 67 .lmt lands.
 
-    Unreachable while .lmt registration is re5 only (see load_lmt and
-    export_lmt). Kept because the parser still reads version 67 and the
-    tests still parse it - only importing and exporting it are parked.
+    `donors` maps a duplicated block (MOTION_INFO.duplicate, DUPLICATE_FLAG) to
+    the block whose payload it reuses; such a block contributes its header
+    only.
     """
     HEADER_SIZE = 8
     BLOCK_OFFSET_SIZE = 4
@@ -480,8 +541,9 @@ def _calculate_offsets_lmt67(bl_objects, app_id):
     sz_key_infos = []
     sz_key_info_attrs = []
     sz_bounds = []
+    donors = donors or {}
     # first pass calculate sizes
-    for bl_obj in bl_objects:
+    for index, bl_obj in enumerate(bl_objects):
         block_body_size = 0
         track_raw_sizes = []
         bounds_size = 0
@@ -489,7 +551,6 @@ def _calculate_offsets_lmt67(bl_objects, app_id):
         if len(tracks) > 0:
             second_props = _block_secondary_properties(bl_obj, app_id)
             total_headers_size += MOTION_HEADER_SIZE
-
             t_size = len(tracks) * TRACK_SIZE
             raw_data_size = 0
             track_bounds = []
@@ -541,6 +602,30 @@ def _calculate_offsets_lmt67(bl_objects, app_id):
 
             block_body_size = (t_size + bounds_size + raw_data_size + seq_infos_size + seq_info_attrs_size +
                                kf_infos_size + kf_info_attr_size)
+
+            # A duplicated block reuses only the payload its flag names:
+            # 1 = the motion's tracks (and their bounds and key data),
+            # 2 = the sequence infos, 4 = the keyframe infos. The rest of the
+            # block is its own - one shipped file shares its tracks with the
+            # block before it while carrying its own sequence infos.
+            shared = donors.get(index)
+            if shared is not None:
+                flags = shared[1]
+                if flags & DUPLICATE_MOTION:
+                    block_body_size -= t_size + bounds_size + raw_data_size
+                    sz_track_headers[-1] = 0
+                    sz_track_data[-1] = 0
+                    sz_bounds[-1] = []
+                    # appended after this branch, so clear the local instead
+                    track_raw_sizes = []
+                if flags & DUPLICATE_SEQUENCE:
+                    block_body_size -= seq_infos_size + seq_info_attrs_size
+                    sz_seq_infos[-1] = 0
+                    sz_seq_info_attrs[-1] = []
+                if flags & DUPLICATE_KEYFRAME:
+                    block_body_size -= kf_infos_size + kf_info_attr_size
+                    sz_key_infos[-1] = 0
+                    sz_key_info_attrs[-1] = []
         else:
             sz_seq_infos.append(0)
             sz_seq_info_attrs.append([])
@@ -552,8 +637,11 @@ def _calculate_offsets_lmt67(bl_objects, app_id):
         sz_tracks_raw_data.append(track_raw_sizes)
         sz_motion_body_sizes.append(block_body_size)
 
-    # Offset for motion headers
-    motion_headers_start = HEADER_SIZE + block_offsets_table_size
+    # Offset for motion headers. The shipped files align the first header to
+    # 16 bytes (the 85 entry block offset table ends at 348, the first header
+    # lands on 352) and every header is 64 bytes, so only the first moves.
+    headers_gap = (-(HEADER_SIZE + block_offsets_table_size)) % 16
+    motion_headers_start = HEADER_SIZE + block_offsets_table_size + headers_gap
     block_offsets = []
     cur_offset = motion_headers_start
     for bl_obj in bl_objects:
@@ -564,8 +652,11 @@ def _calculate_offsets_lmt67(bl_objects, app_id):
         else:
             block_offsets.append(0)
 
-    # Offset for motion body
-    motion_body_start = HEADER_SIZE + block_offsets_table_size + total_headers_size - 4
+    # Offset for motion body. The last header has no trailing padding word -
+    # that slot is where the first body section starts - so the body begins
+    # four bytes before the headers' nominal end.
+    headers_total = total_headers_size - 4 if total_headers_size else 0
+    motion_body_start = motion_headers_start + headers_total
     track_section_offsets = []
     track_data_offsets = []
     bounds_start_offsets = []
@@ -583,6 +674,12 @@ def _calculate_offsets_lmt67(bl_objects, app_id):
             track_section_offsets.append(_ofs)
             # track headers
             _ofs += sz_track_headers[i]
+            # The bounds section starts on a 16 byte boundary: measured on a
+            # shipped DMC4SE file, where 0xe74 becomes 0xe80 and 0x2044 becomes
+            # 0x2050. A block with no bounds skips the padding and its track
+            # data follows the headers directly (0x40c in the same file).
+            if sum(sz_bounds[i]):
+                _ofs = _align(_ofs, 16)
             cur_b_offsets = []
             for b_size in sz_bounds[i]:
                 if b_size != 0:
@@ -616,7 +713,9 @@ def _calculate_offsets_lmt67(bl_objects, app_id):
                 k_attr_ofs.append(_ofs)
                 _ofs += k_attr_size
             key_info_attr_offsets.append(k_attr_ofs)
-            cur_tracks_section_offset += sz_motion_body_sizes[i]
+            # Follow the real end of the block: unlike the size computed in the
+            # first pass, this includes the 16 byte bounds alignment below.
+            cur_tracks_section_offset = _ofs
         else:
             track_section_offsets.append(0)
             bounds_start_offsets.append([])
@@ -626,12 +725,22 @@ def _calculate_offsets_lmt67(bl_objects, app_id):
             key_info_offsets.append(0)
             key_info_attr_offsets.append([])
 
-    final_size = (
-        HEADER_SIZE +
-        block_offsets_table_size +
-        total_headers_size +
-        sum(sz_motion_body_sizes)
-    )
+    # The second pass walked every section, so this is the file's real size -
+    # including the per block alignment the first pass cannot see.
+    final_size = cur_tracks_section_offset
+
+    # A duplicated block reuses its donor's payload: same pointers, same bytes.
+    for index, (donor, flags) in donors.items():
+        if flags & DUPLICATE_MOTION:
+            track_section_offsets[index] = track_section_offsets[donor]
+            bounds_start_offsets[index] = list(bounds_start_offsets[donor])
+            track_data_offsets[index] = list(track_data_offsets[donor])
+        if flags & DUPLICATE_SEQUENCE:
+            seq_infos_offsets[index] = seq_infos_offsets[donor]
+            seq_info_attr_offsets[index] = list(seq_info_attr_offsets[donor])
+        if flags & DUPLICATE_KEYFRAME:
+            key_info_offsets[index] = key_info_offsets[donor]
+            key_info_attr_offsets[index] = list(key_info_attr_offsets[donor])
 
     return {
         "block_offsets": block_offsets,
@@ -650,8 +759,8 @@ def _calculate_offsets(bl_objects, app_id):
     if app_id == "re5":
         return _calculate_offsets_lmt51(bl_objects, app_id)
     else:
-        # only re5 can reach export_lmt, so this arm never runs today
-        return _calculate_offsets_lmt67(bl_objects, app_id)
+        return _calculate_offsets_lmt67(bl_objects, app_id,
+                                        _shared_block_donors(bl_objects, app_id))
 
 
 def _lmt_blocks(bl_obj, app_id):
@@ -707,12 +816,42 @@ def _lmt_blocks(bl_obj, app_id):
 
 
 # re5 only, deliberately. Writing a .lmt was built and measured against
-# version 51, and nothing here has ever been checked against a version 67 game:
-# 67 does not use the joint_type field at all, puts position channels where 51
-# never does, and lays its blocks out differently. Offering an export that has
-# never round-tripped is worse than offering none, since what it produces is a
-# file the game will load.
+def _fix_last_motion_header_padding(dst_lmt):
+    """Give the last version 67 motion header's padding word the body's bytes.
+
+    A version 67 motion header is 64 bytes, except the last one: its trailing
+    padding word is the four bytes where the first body section starts, so the
+    file carries the first track's own header there (buffer_type, usage,
+    joint_type, idx_anim_map) instead. The ksy writes that word unconditionally
+    and the blocks are written in order, so the last header lands on top of a
+    track written earlier - putting those four bytes back here is what keeps
+    the file consistent. Measured on a shipped DMC4SE file: its last motion
+    header ends at 0x25c, exactly where the first block's track array starts.
+    """
+    used = [block for block in dst_lmt.block_offsets if block.offset]
+    if not used:
+        return
+    first_block, last_block = used[0], used[-1]
+    tracks = getattr(first_block.block_header, "tracks", None)
+    if not tracks:
+        return
+    track = tracks[0]
+    last_block.block_header.padding = (
+        int(track.buffer_type)
+        | (int(track.usage) << 8)
+        | (int(track.joint_type) << 16)
+        | (int(track.idx_anim_map) << 24)
+    )
+    # Assigning a field marks the header dirty again, and kaitai refuses to
+    # write an object whose _check() predates its last change.
+    last_block.block_header._check()
+
+
+# re5 (version 51) and DMC4SE (version 67). The other version 67 apps stay
+# unregistered: only DMC4SE has shipped .lmt files to check a round trip
+# against, and 67 lays its blocks out differently from 51 in every section.
 @blender_registry.register_export_function(app_id="re5", extension="lmt")
+@blender_registry.register_export_function(app_id="dmc4se", extension="lmt")
 def export_lmt(bl_obj):
     asset = bl_obj.albam_asset
     app_id = asset.app_id
@@ -831,12 +970,21 @@ def export_lmt(bl_obj):
                 anim_header = dst_lmt.BlockHeader67(
                     _parent=block_offset, _root=dst_lmt)
                 custom_props.copy_custom_properties_to(anim_header)
-                anim_header.ofs_sequence_infos = ofc_sq_info[i]
-                anim_header.ofs_keyframe_infos = ofc_kf_info[i]
+                # An empty section is written as offset 0, the way the shipped
+                # files do: the count in the header already says there is none.
+                anim_header.ofs_sequence_infos = ofc_sq_info[i] if seq_infos else 0
+                anim_header.ofs_keyframe_infos = ofc_kf_info[i] if kf_infos else 0
                 anim_header.ofs_frame = ofc_track_headers[i]
                 anim_header.num_tracks = len(tracks)
                 anim_header.num_frames = num_frames
                 anim_header.filler = 0
+                # Counts come from the collections that get written below, not
+                # from the property group (a block whose infos were added or
+                # removed in Blender would otherwise declare the old counts).
+                anim_header.seq_num = len(seq_infos)
+                anim_header.kf_num = len(kf_infos)
+                # Not exposed as properties: both are always 0 in the files.
+                anim_header.padding = 0
                 # Sequence Info
                 dst_seq_infos = []
                 for j, s_info in enumerate(seq_infos):
@@ -894,7 +1042,11 @@ def export_lmt(bl_obj):
                     else:
                         dst_track.ofs_bounds = 0
                     dst_track.len_data = len(track.raw_data)
-                    dst_track.ofs_data = track_ofc[j]
+                    # A track with no keys carries no data offset either; the
+                    # shipped files leave it 0 rather than pointing at a slot
+                    # nothing reads (a track with a single reference_data key
+                    # is exactly this case).
+                    dst_track.ofs_data = track_ofc[j] if len(track.raw_data) else 0
                     dst_track.data = track.raw_data
                     dst_track._check()
                     dst_tracks.append(dst_track)
@@ -909,6 +1061,9 @@ def export_lmt(bl_obj):
         block_offsets.append(block_offset)
 
     dst_lmt.block_offsets = block_offsets
+
+    if APPID_VERSION_MAPPER[app_id] != 51:
+        _fix_last_motion_header_padding(dst_lmt)
 
     stream = KaitaiStream(BytesIO(bytearray(final_size)))
     dst_lmt._check()

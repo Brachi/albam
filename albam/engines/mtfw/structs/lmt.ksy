@@ -52,27 +52,39 @@ types:
       tracks:
         {pos: ofs_frame, type: track51, repeat: expr, repeat-expr: num_tracks}
 
-  block_header67: # MOTION_INFO
+  block_header67: # nMotion::MOTION_INFO (64 bytes)
     seq:
-      - {id: ofs_frame, type: {switch-on: _root.use_64bit_ofs, cases: {true: u8, false: u4, _: u4}}}
-      - {id: num_tracks, type: u4}
-      - {id: num_frames, type: u4}
+      - {id: ofs_frame, type: {switch-on: _root.use_64bit_ofs, cases: {true: u8, false: u4, _: u4}}}  # param
+      - {id: num_tracks, type: u4}     # param_num
+      - {id: num_frames, type: u4}     # frame_num
+      # Signed, and -1 is the "no loop" sentinel: 2510 of the shipped blocks
+      # carry 0xffffffff, 1927 carry 0, the rest a frame number.
       - {id: loop_frame, type: s4}
       # Aligns the two vectors below to 16 bytes.
       - {id: unk_01, size: 12, if: _root.use_64bit_ofs}
-      - {id: init_position, type: f4, repeat: expr, repeat-expr: 3}
+      - {id: init_position, type: f4, repeat: expr, repeat-expr: 3}   # base_trans
       - {id: filler, type: u4}
-      - {id: init_quaterion, type: f4, repeat: expr, repeat-expr: 4}
-      - {id: attr, type: b16}
-      - {id: kf_num, type: b5}
-      - {id: seq_num, type: b3}
-      - {id: duplicate, type: b3}
+      - {id: init_quaterion, type: f4, repeat: expr, repeat-expr: 4}  # base_quat
+      - id: attr
+        type: b16
+        doc: MOTION_ATTRIBUTE (A_SCALE_GLOBAL=1, A_SCALE_INHERIT_WDIR=2, A_DIFF_MOTION=4, A_NON_COMPRESS=0x80)
+      - id: kf_num
+        type: b5
+        doc: number of KEYFRAME_INFO blocks
+      - id: seq_num
+        type: b3
+        doc: number of SEQUENCE_INFO blocks (the engine fixes up at most 4)
+      - id: duplicate
+        type: b3
+        doc: DUPLICATE_FLAG (1 = motion, 2 = sequence, 4 = keyframe data shared with another motion)
       - {id: reserved, type: b5}
       # Aligns the two offsets below to 8 bytes.
       - {id: unk_02, size: 4, if: _root.use_64bit_ofs}
       - {id: ofs_sequence_infos, type: {switch-on: _root.use_64bit_ofs, cases: {true: u8, false: u4, _: u4}}}
       - {id: ofs_keyframe_infos, type: {switch-on: _root.use_64bit_ofs, cases: {true: u8, false: u4, _: u4}}}
-      - {id: unk_03, type: u4}
+      - id: padding
+        type: u4
+        doc: tail padding - MOTION_INFO is 0x40 bytes
       - {id: unk_04, type: f4, if: _root.use_64bit_ofs}
     instances:
       tracks:
@@ -120,17 +132,33 @@ types:
       - {id: group, type: u4}
       - {id: frame, type: u4}
   
-  seq_info_attr:
+  seq_info_attr: # rMotion::SEQ_TRACK without the (runtime only) mpComment pointer
     seq:
-      - {id: unk_00, type: u2}
-      - {id: unk_01, type: u2}
-      - {id: unk_02, type: u4}
+      - id: index
+        type: u2
+        doc: event id / flag word (usually 0)
+      - id: work
+        type: u2
+        doc: flag word (0x2000, 0xE000, 0xE020 ...)
+      - id: frame
+        type: u4
+        doc: frame the event fires on - never past MOTION_INFO.frame_num
 
 
-  float_buffer:
+  float_buffer: # nMotion::MOTION_PARAM_EX (32 bytes) - dequantization range
+    doc: |
+      Reached through MOTION_PARAM.pparamex (track67.ofs_bounds). Compressed
+      track types store their keys as integers and this struct holds the range
+      that turns them back into floats:
+
+          value = vbottom + key / keyMax * vrange
+
+      (keyMax is 65535 for u16 keys and 255 for u8 keys.) Verified on the
+      T_LINEARKEY_16 / T_LINEARKEY_8 translate streams of shipped files: they
+      decode into smooth, plausible bone translations.
     seq:
-      - {id: addin, type: f4, repeat: expr, repeat-expr: 4} # names were took from Crazy's template
-      - {id: offset, type: f4, repeat: expr, repeat-expr: 4}
+      - {id: vrange, type: f4, repeat: expr, repeat-expr: 4}   # per component span
+      - {id: vbottom, type: f4, repeat: expr, repeat-expr: 4}  # per component base
   
   sequence_info:
     seq:
@@ -141,19 +169,37 @@ types:
       attributes:
         {pos: ofs_seq, type: seq_info_attr, repeat: expr, repeat-expr: num_seq} # type is a placeholder for now
         
-  keyframe_block:
+  keyframe_block: # nMotion::KEYINFO_U32 (16 bytes)
+    doc: |
+      Serialized order, verified against the 2306 keys of the shipped files:
+        +0 u8  curve     KEY_CURVE (0 const, 1 linear, 2 hermite)
+        +1 u2  frame     keyframe number (never past MOTION_INFO.frame_num)
+        +3 u8  reserved  always 0xcd
+        +4 f32 value     the key value
+        +8 f32 param[2]  curve tangents / u16 params, depending on the key type
     seq:
-      - {id: unk_00, type: u2}
-      - {id: unk_01, type: u2}
-      - {id: unk_02, type: f4}
-      - {id: unk_03, type: f4}
-      - {id: unk_04, type: f4}
+      - id: curve
+        type: u1
+        doc: KEY_CURVE - 0 const, 1 linear, 2 hermite
+      - id: frame
+        type: u2
+        doc: keyframe number
+      - {id: reserved, type: u1}
+      - {id: value, type: f4}
+      - {id: param_f0, type: f4}
+      - {id: param_f1, type: f4}
         
-  keyframe_info:
+  keyframe_info: # nMotion::KEYFRAME_INFO (12 bytes)
     seq:
-      - {id: type, type: b8}
-      - {id: work, type: b16}
-      - {id: attr, type: b8}
+      - id: type
+        type: b8
+        doc: KEYFRAME_TYPE - 0 = S32, 1 = F32
+      - id: attr
+        type: b8
+        doc: KEYFRAME_ATTR - bit0 = KF_ATTR_EXCURVE
+      - id: work
+        type: b16
+        doc: runtime scratch value, 0 in files
       - {id: num_key, type: u4}
       - {id: ofs_seq, type: u4}
     instances:

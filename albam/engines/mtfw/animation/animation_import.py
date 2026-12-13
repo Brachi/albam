@@ -20,6 +20,39 @@ from .keyframes import LMTKeyFrames, LMTKeyframeBounds, TRANSLATION_USAGES, USAG
 HACKY_BONE_INDEX_IK_FOOT_RIGHT = 19
 HACKY_BONE_INDEX_IK_FOOT_LEFT = 23
 
+# The IK chains each game hardcodes, as (root, mid, effector, control name).
+#
+# Version 67 .lmt files carry no IK at all: joint_type is 0 on every track, and
+# the game applies its own solver at runtime from a uCnsIK/cCnsIK object that
+# each class sets up in its own setup(). For Devil May Cry 4 Special Edition
+# those are static tables in the executable, and all five player classes pass
+# the same six anim ids - [14,15,16,18,19,20] - three per leg to
+# cLegIkCtrl::init, which forwards them to cCnsIK::setBone0No/setBone1No/
+# setEffNo. uModel->bone_map then resolves each id to a joint. See
+# re5-dmc4/LMT67_IK.md §11 for the five setup() call sites and their tables.
+#
+# The numbers are anim ids, not bone indices, which is why they are the same
+# here as the ids the tracks use. Entries are
+# (root, unkeyed joint, last joint, goal, chain length, control bone name).
+#
+# Two chain shapes appear, one per skeleton family:
+#   * four ids, hip -> knee -> ankle -> foot, where the foot carries the goal's
+#     position and rotation. Shipped DMC4SE files show it: 138 of the 142 blocks
+#     in pl2000AcA.lmt put position channels on 19 and 23 and key 17 and 21 not
+#     at all (re5-dmc4/ALBAM_IK_V67_ALGO.md, which also measured it on REV2).
+#   * three ids from the executable's own tables, bone0/bone1/effector, which
+#     the five player classes pass to cLegIkCtrl::init - [14,15,16,18,19,20]
+#     (re5-dmc4/LMT67_IK.md §11). None of the sample files here uses it, but it
+#     is the game's own numbering for the player skeletons.
+IK_CHAIN_TABLE = {
+    "dmc4se": (
+        (16, 17, 18, 19, 3, "IK_Foot.R"),
+        (20, 21, 22, 23, 3, "IK_Foot.L"),
+        (14, 15, 16, 16, 3, "IK_Leg.R"),
+        (18, 19, 20, 20, 3, "IK_Leg.L"),
+    ),
+}
+
 # A limb is not stored as a finished pose. A track whose joint_type is one of
 # these marks the root of a chain: the joint at root+1 is keyed by no track at
 # all, and the joint this many places past the root carries a position channel
@@ -59,13 +92,12 @@ def get_block_index(anim_object, app_id):
     return block_index if block_index >= 0 else 0
 
 
-# re5 only, which is what main registered before any of this. Version 67 - re0,
-# re1, re6, rev1, rev2, dd - reads without complaint and was briefly seen to
-# work, but nothing has ever covered it, and 67 differs from 51 everywhere it
-# was measured: joint_type is 0 on all 168607 of re1's tracks, position
-# channels sit on 82 child bones where 51 uses two, and the blocks are laid out
-# differently. Parked rather than rejected.
+# re5 (version 51) and DMC4SE (version 67). The other version 67 apps are still
+# unregistered: 67 differs from 51 everywhere it was measured - joint_type is 0
+# on all 168607 of re1's tracks, position channels sit on 82 child bones where
+# 51 uses two - and only DMC4SE has shipped files to check the result against.
 @blender_registry.register_import_function(app_id="re5", extension='lmt', albam_asset_type="ANIMATION")
+@blender_registry.register_import_function(app_id="dmc4se", extension='lmt', albam_asset_type="ANIMATION")
 def load_lmt(vfile, context):
     app_id = vfile.app_id
     lmt_bytes = vfile.get_bytes()
@@ -111,7 +143,9 @@ def load_lmt(vfile, context):
         channels = get_action_channels(action, armature.name)
 
         tracks = _block_secondary_props(anim_object, app_id)["tracks"]
-        chains = _find_chains(block.block_header.tracks, lmt_ver)
+        chains, chain_names = _block_chains(
+            block.block_header.tracks, lmt_ver, app_id,
+            build_ik=bool(context.scene.albam.import_options_lmt.build_ik))
         track_keys = get_track_keys((t.idx_anim_map, t.usage) for t in block.block_header.tracks)
         for track_index, (track, key) in enumerate(zip(block.block_header.tracks, track_keys)):
             # Custom attributes for a track
@@ -143,7 +177,7 @@ def load_lmt(vfile, context):
             if is_chain_goal:
                 bone_index = _get_or_create_ik_bone(
                     armature, track.idx_anim_map, bone_index, mapping, chains[track.idx_anim_map],
-                    chain_constraints, app_id)
+                    chain_constraints, app_id, alias=chain_names.get(track.idx_anim_map))
 
             # LMT references service(?) bones absent in the imported armature
             if bone_index is None:
@@ -319,9 +353,16 @@ def _find_chains(tracks, version):
     position channel marks a chain's goal does not carry over either. Applying
     51's table there would be guessing.
 
-    Read from the root track's joint_type rather than matched against bone ids,
-    because the same value marks different limbs on different skeletons.
-    """
+      Read from the root track's joint_type rather than matched against bone ids,
+      because the same value marks different limbs on different skeletons.
+
+      Version 67's chains are the same skeleton's limbs, but the file no longer
+      says where they start or how long they are: DMC4SE's feet are still anim
+      ids 19 and 23 (140 of the 142 motions in pl2000AcA.lmt put a position
+      channel on exactly those two), while 51 also names the chain root through
+      joint_type, which 67 leaves at 0. Rebuilding the IK rig there needs the
+      game's own anim id -> chain table, which no shipped file holds.
+      """
     chains = {}
     if version != 51:
         return chains
@@ -330,6 +371,43 @@ def _find_chains(tracks, version):
         if offset is not None:
             chains[track.idx_anim_map + offset] = offset
     return chains
+
+
+def _table_chains(tracks, app_id):
+    """The chains the game hardcodes for `app_id`, for one block.
+
+    Returns ({goal anim id: chain length}, {goal anim id: control bone name}).
+
+    A chain is only built for a block that actually leaves the joint between the
+    root and the effector to a solver: its goal carries a rotation and a
+    position, and the joint between them is keyed by nothing. A block that keys
+    its knees poses the limb itself, and a constraint there would throw that
+    pose away. This is the file saying where it stopped, not a guess at which
+    limbs exist - those come from the table.
+    """
+    chains, names = {}, {}
+    if app_id not in IK_CHAIN_TABLE:
+        return chains, names
+    usages = {}
+    for track in tracks:
+        usages.setdefault(track.idx_anim_map, set()).add(track.usage)
+    for root, mid, last, goal, chain_length, name in IK_CHAIN_TABLE[app_id]:
+        if not {0, 1} <= usages.get(goal, set()):
+            continue
+        if usages.get(mid):
+            continue
+        chains[goal] = chain_length
+        names[goal] = name
+    return chains, names
+
+
+def _block_chains(tracks, version, app_id, build_ik):
+    """Both sources of chains: the game's table, or version 51's joint types."""
+    if build_ik:
+        chains, names = _table_chains(tracks, app_id)
+        if chains:
+            return chains, names
+    return _find_chains(tracks, version), {}
 
 
 def get_track_keys(tracks):
@@ -446,7 +524,7 @@ def _follow_root_motion(armature, bone_name, root_motion_bone):
 
 
 def _get_or_create_ik_bone(armature, track_bone_index, bone_index, mapping, chain_count,
-                           chain_constraints, app_id):
+                           chain_constraints, app_id, alias=None):
     """A control bone carrying a chain's goal, with the chain constrained to it.
 
     The goal is a point in space rather than a rotation of the bone it belongs
@@ -458,6 +536,8 @@ def _get_or_create_ik_bone(armature, track_bone_index, bone_index, mapping, chai
         bone_name = "IK_Foot.R"
     elif track_bone_index == HACKY_BONE_INDEX_IK_FOOT_LEFT:
         bone_name = "IK_Foot.L"
+    elif alias:
+        bone_name = alias
     else:
         bone_name = f"IK_Target.{track_bone_index}"
     # The control bone and its constraint outlive the import that made them,
