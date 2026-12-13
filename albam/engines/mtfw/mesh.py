@@ -422,6 +422,21 @@ def _to_file_vertex_format(app_id, vertex_format):
     return (fmt_hash << VERTEX_FORMAT_HASH_SHIFT) | (index & VERTEX_FORMAT_INDEX_MASK)
 
 
+def _derive_153_156_vertex_formats(mod):
+    """Give mod-153/156 meshes the `vertex_format` the rest of the importer reads.
+
+    Their files carry the layout on the *material* (`vtype`, 0..5) rather than on
+    the mesh, and the ksy's own `vertices` switch keys off that same value - so
+    the number is copied across, not converted. It is what VERTEX_FORMATS_MAPPER
+    holds for ids 0x0..0x5.
+    """
+    materials = getattr(getattr(mod, "materials_data", None), "materials", None) or []
+    for mesh in mod.meshes_data.meshes:
+        if mesh.idx_material >= len(materials):
+            continue
+        mesh.vertex_format = materials[mesh.idx_material].vtype
+
+
 def _canonicalize_vertex_formats(app_id, mod):
     """Key every mesh's vertex format on albam's id, once, per import.
 
@@ -435,7 +450,16 @@ def _canonicalize_vertex_formats(app_id, mod):
     unimplemented layout used to look, and it is indistinguishable from a model
     that really has no geometry.
     """
-    if mod.header.version not in VERSIONS_MOD_21 or not mod.header.num_meshes:
+    if not mod.header.num_meshes or not getattr(mod, "meshes_data", None):
+        return
+    if mod.header.version not in VERSIONS_MOD_21:
+        # mod-153 and mod-156 have no vertex format of their own: the layout is
+        # the *material's* `vtype` (0..5), which is what the ksy's vertices
+        # switch reads, and those five values are exactly the Mod156.Vf* keys in
+        # VERTEX_FORMATS_MAPPER. Without this every mesh of an re5 or dmc4 model
+        # raised AttributeError on `mesh.vertex_format` and the whole model
+        # imported with no geometry at all.
+        _derive_153_156_vertex_formats(mod)
         return
     unknown = set()
     for mesh in mod.meshes_data.meshes:

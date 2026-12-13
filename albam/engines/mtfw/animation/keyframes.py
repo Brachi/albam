@@ -456,3 +456,17 @@ def to_signed_32(value):
 def to_unsigned_32(value):
     """Undo to_signed_32, for a field the format declares as u4."""
     return value + 0x100000000 if value < 0 else value
+
+
+def quaternion_from_mt_float4(value):
+    """A rotation held in MOTION_PARAM.value, as a Blender quaternion.
+
+    `value` is an MtFloat4, and the format stores x, y, z then w - the same order
+    the keyframe structs use, which is why the keyed path reads its fields
+    straight through. A track with no key data keeps its rotation here instead,
+    and those four floats have to be taken in that order: reading them as
+    (w, y, z, x) twists every joint that never moves. On DMC4SE's pl000_01.lmt
+    the one joint with a bind rotation of its own (anim id 152) lands 19 degrees
+    from that bind read this way, 121 degrees away the other.
+    """
+    return Quaternion((value[3], value[0], value[1], value[2]))

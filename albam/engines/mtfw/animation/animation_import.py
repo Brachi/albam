@@ -14,8 +14,30 @@ from ....lib.kaitai_utils import parse
 from ....registry import blender_registry
 from ..bone import get_anim_retarget, set_anim_retarget, set_chain_target
 from ..structs.lmt import Lmt
-from .keyframes import LMTKeyFrames, LMTKeyframeBounds, TRANSLATION_USAGES, USAGE
+from .keyframes import (
+    LMTKeyFrames, LMTKeyframeBounds, TRANSLATION_USAGES, USAGE, quaternion_from_mt_float4)
 
+
+# File space is Y up, Blender's armature is Z up. The mod import already turns
+# bone matrices with this same swap (AXIS_SWAP in mesh.py), but a stored *joint
+# rotation* has to be carried across too: with it, DMC4SE's pl000_01.lmt block 0
+# stands at a 5 degree spine tilt instead of 34, and pl000_04.lmt's at 3.5
+# instead of 46 - i.e. the character is upright in the poses the file says are
+# upright. Nothing else changes: a rotation about the file's own up axis becomes
+# a rotation about Blender's.
+_AXIS_FILE_TO_BLENDER = Matrix(((1.0, 0.0, 0.0), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0))).to_quaternion()
+
+# Version 51 files have not been checked against a reference with that swap, and
+# their armature comes from a different mod struct, so they keep the old
+# behaviour rather than inherit a change nobody has measured on them.
+_CONJUGATE_ROTATIONS_BY_VERSION = {67: True, 51: False}
+
+
+def _file_rotation_to_blender(rotation, version):
+    """A stored joint rotation, expressed in Blender's axes."""
+    if not _CONJUGATE_ROTATIONS_BY_VERSION.get(version, False):
+        return rotation
+    return _AXIS_FILE_TO_BLENDER @ rotation @ _AXIS_FILE_TO_BLENDER.inverted()
 
 HACKY_BONE_INDEX_IK_FOOT_RIGHT = 19
 HACKY_BONE_INDEX_IK_FOOT_LEFT = 23
@@ -147,6 +169,7 @@ def load_lmt(vfile, context):
             block.block_header.tracks, lmt_ver, app_id,
             build_ik=bool(context.scene.albam.import_options_lmt.build_ik))
         track_keys = get_track_keys((t.idx_anim_map, t.usage) for t in block.block_header.tracks)
+        written_channels = set()
         for track_index, (track, key) in enumerate(zip(block.block_header.tracks, track_keys)):
             # Custom attributes for a track
             item = tracks.tracks.add()
@@ -202,7 +225,12 @@ def load_lmt(vfile, context):
                 if track_type == "location":
                     frame = Vector((rd[0] / 100, rd[1] / 100, rd[2] / 100))
                 elif track_type == "rotation_quaternion":
-                    frame = Quaternion((rd[3], rd[1], rd[2], rd[0]))
+                    # MOTION_PARAM.value is MtFloat4 {x, y, z, w} - read in that
+                    # order, not shuffled. On DMC4SE's pl000_01.lmt the constant
+                    # rotation of the one joint that has a bind rotation (anim
+                    # id 152, 175.5 degrees) sits 18 degrees from that bind read
+                    # this way, and 129 degrees away read any other.
+                    frame = quaternion_from_mt_float4(rd)
                 elif track_type == "scale":
                     frame = Vector((rd[0], rd[1], rd[2]))
                 keyframes.decoded_frames.append(frame)
@@ -235,14 +263,26 @@ def load_lmt(vfile, context):
             if track_type == "rotation_quaternion":
                 rest_rotation = armature.data.bones[bone_index].matrix_local.to_quaternion()
                 keyframes.decoded_frames = [
-                    None if f is None else rest_rotation.inverted() @ f
+                    None if f is None else rest_rotation.inverted() @ _file_rotation_to_blender(
+                        f, lmt_ver)
                     for f in keyframes.decoded_frames
                 ]
 
+            # One fcurve per joint and channel: a block can name the same joint
+            # and usage twice, and Blender refuses the second curve with the same
+            # data path. RE5's pl02action.lmt block 114 does exactly that for both
+            # root joints (two usage 3 rotations, two translations on 254), which
+            # used to abort that whole block's import. The first track wins; the
+            # duplicate's own bytes were recorded above, so the export still puts
+            # both back.
+            channel_key = (bone_index, track_type)
+            if channel_key in written_channels:
+                continue
             err = _create_blender_action(
                 action, keyframes, bone_index, track_type, block_index, track_index, channels)
             if err:
                 continue
+            written_channels.add(channel_key)
         block_chains.append((channels, set(chains)))
 
         # building custom attributes of lmt metadata
