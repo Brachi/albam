@@ -8,7 +8,7 @@ import math
 from io import BytesIO
 
 from kaitaistruct import KaitaiStream
-from mathutils import Quaternion, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 from ..structs.lmt import Lmt
 
@@ -470,3 +470,37 @@ def quaternion_from_mt_float4(value):
     from that bind read this way, 121 degrees away the other.
     """
     return Quaternion((value[3], value[0], value[1], value[2]))
+
+
+# File space is Y up, Blender's armature is Z up. The mod import turns bone
+# matrices with this same swap (AXIS_SWAP in mesh.py), and a stored *joint
+# rotation* has to be carried across too: with it, DMC4SE's pl000_01.lmt block 0
+# stands at a 5 degree spine tilt instead of 34, and pl000_04.lmt's at 3.5
+# instead of 46 - i.e. the character is upright in the poses the file says are
+# upright. A rotation about the file's own up axis becomes a rotation about
+# Blender's, and nothing else changes.
+AXIS_FILE_TO_BLENDER = Matrix(((1.0, 0.0, 0.0), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0))).to_quaternion()
+
+# Version 51 files have not been checked against a reference with that swap, and
+# their armature comes from a different mod struct, so they keep the old
+# behaviour rather than inherit a change nobody has measured on them.
+CONJUGATE_ROTATIONS_BY_VERSION = {67: True, 51: False}
+
+
+def file_rotation_to_blender(rotation, version):
+    """A stored joint rotation, expressed in Blender's axes."""
+    if not CONJUGATE_ROTATIONS_BY_VERSION.get(version, False):
+        return rotation
+    return AXIS_FILE_TO_BLENDER @ rotation @ AXIS_FILE_TO_BLENDER.inverted()
+
+
+def blender_rotation_to_file(rotation, version):
+    """The inverse of file_rotation_to_blender: an action's rotation, as stored.
+
+    Both directions live here so a change to one cannot silently leave the other
+    behind - which is exactly how the generated export ended up up to 158 degrees
+    away from the file it was built from, while repacking stayed byte exact.
+    """
+    if not CONJUGATE_ROTATIONS_BY_VERSION.get(version, False):
+        return rotation
+    return AXIS_FILE_TO_BLENDER.inverted() @ rotation @ AXIS_FILE_TO_BLENDER

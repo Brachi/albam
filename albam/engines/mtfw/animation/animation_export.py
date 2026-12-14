@@ -30,7 +30,12 @@ from .keyframes import (
     BONE_TRACK_TYPES,
     BOUNDS_BUFF_TYPES,
     LMTKeyFrames,
+    blender_rotation_to_file,
 )
+
+# The carrier bone the importer creates for animation id 255; its rest rotation
+# is applied on both sides of a stored rotation (see animation_import).
+ROOT_MOTION_BONE_NAME = "root_motion"
 
 
 def _local_space_to_parent_translation(frame, pose_bone, app_id):
@@ -128,12 +133,22 @@ def _serialize_lmt_track(armature, tracks, mapping, app_id):
             if action_key.rotation_quaternion is not None:
                 # Inverse of the import's compensation: the file stores the joint's
                 # absolute local rotation, while a pose bone's quaternion is
-                # relative to its rest frame.
+                # relative to its rest frame - and that rotation is also turned
+                # from the file's Y-up axes into Blender's Z-up ones. Undo both,
+                # or the generated track is up to 158 degrees from the file it
+                # came from while a plain repack stays byte exact.
                 if pose_bone is not None:
                     rest_rotation = pose_bone.bone.matrix_local.to_quaternion()
-                    rotation_quaternion[frame] = rest_rotation @ action_key.rotation_quaternion
+                    if pose_bone.name == ROOT_MOTION_BONE_NAME:
+                        # the import applied the rest on both sides of the
+                        # carrier bone's rotation; undo that too
+                        value = rest_rotation @ action_key.rotation_quaternion @ rest_rotation.inverted()
+                    else:
+                        value = rest_rotation @ action_key.rotation_quaternion
                 else:
-                    rotation_quaternion[frame] = action_key.rotation_quaternion
+                    value = action_key.rotation_quaternion
+                rotation_quaternion[frame] = blender_rotation_to_file(
+                    value, keyframes.version)
             if action_key.scale is not None:
                 scale[frame] = action_key.scale
         if rotation_quaternion:
@@ -852,6 +867,7 @@ def _fix_last_motion_header_padding(dst_lmt):
 # against, and 67 lays its blocks out differently from 51 in every section.
 @blender_registry.register_export_function(app_id="re5", extension="lmt")
 @blender_registry.register_export_function(app_id="dmc4se", extension="lmt")
+@blender_registry.register_export_function(app_id="rev1", extension="lmt")
 def export_lmt(bl_obj):
     asset = bl_obj.albam_asset
     app_id = asset.app_id

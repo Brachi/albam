@@ -15,29 +15,15 @@ from ....registry import blender_registry
 from ..bone import get_anim_retarget, set_anim_retarget, set_chain_target
 from ..structs.lmt import Lmt
 from .keyframes import (
-    LMTKeyFrames, LMTKeyframeBounds, TRANSLATION_USAGES, USAGE, quaternion_from_mt_float4)
+    AXIS_FILE_TO_BLENDER, CONJUGATE_ROTATIONS_BY_VERSION, LMTKeyFrames,
+    LMTKeyframeBounds, TRANSLATION_USAGES, USAGE, file_rotation_to_blender,
+    quaternion_from_mt_float4)
 
-
-# File space is Y up, Blender's armature is Z up. The mod import already turns
-# bone matrices with this same swap (AXIS_SWAP in mesh.py), but a stored *joint
-# rotation* has to be carried across too: with it, DMC4SE's pl000_01.lmt block 0
-# stands at a 5 degree spine tilt instead of 34, and pl000_04.lmt's at 3.5
-# instead of 46 - i.e. the character is upright in the poses the file says are
-# upright. Nothing else changes: a rotation about the file's own up axis becomes
-# a rotation about Blender's.
-_AXIS_FILE_TO_BLENDER = Matrix(((1.0, 0.0, 0.0), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0))).to_quaternion()
-
-# Version 51 files have not been checked against a reference with that swap, and
-# their armature comes from a different mod struct, so they keep the old
-# behaviour rather than inherit a change nobody has measured on them.
-_CONJUGATE_ROTATIONS_BY_VERSION = {67: True, 51: False}
-
-
-def _file_rotation_to_blender(rotation, version):
-    """A stored joint rotation, expressed in Blender's axes."""
-    if not _CONJUGATE_ROTATIONS_BY_VERSION.get(version, False):
-        return rotation
-    return _AXIS_FILE_TO_BLENDER @ rotation @ _AXIS_FILE_TO_BLENDER.inverted()
+# The axis swap lives in keyframes.py, next to its inverse, so the export can
+# undo exactly what this module does.
+_AXIS_FILE_TO_BLENDER = AXIS_FILE_TO_BLENDER
+_CONJUGATE_ROTATIONS_BY_VERSION = CONJUGATE_ROTATIONS_BY_VERSION
+_file_rotation_to_blender = file_rotation_to_blender
 
 HACKY_BONE_INDEX_IK_FOOT_RIGHT = 19
 HACKY_BONE_INDEX_IK_FOOT_LEFT = 23
@@ -120,6 +106,7 @@ def get_block_index(anim_object, app_id):
 # 51 uses two - and only DMC4SE has shipped files to check the result against.
 @blender_registry.register_import_function(app_id="re5", extension='lmt', albam_asset_type="ANIMATION")
 @blender_registry.register_import_function(app_id="dmc4se", extension='lmt', albam_asset_type="ANIMATION")
+@blender_registry.register_import_function(app_id="rev1", extension='lmt', albam_asset_type="ANIMATION")
 def load_lmt(vfile, context):
     app_id = vfile.app_id
     lmt_bytes = vfile.get_bytes()
@@ -262,11 +249,28 @@ def load_lmt(vfile, context):
             # unaffected either way.
             if track_type == "rotation_quaternion":
                 rest_rotation = armature.data.bones[bone_index].matrix_local.to_quaternion()
-                keyframes.decoded_frames = [
-                    None if f is None else rest_rotation.inverted() @ _file_rotation_to_blender(
-                        f, lmt_ver)
-                    for f in keyframes.decoded_frames
-                ]
+                if armature.data.bones[bone_index].name == ROOT_MOTION_BONE_NAME:
+                    # root_motion is not a joint: it is the importer's own
+                    # carrier, and the bone 0 CHILD_OF reads it as a delta
+                    # through its inverse matrix (root_motion's rest, inverted).
+                    # Its world therefore has to be the file's rotation applied
+                    # on top of its rest - R * rest - so that minus the rest is
+                    # exactly R. Without the second rest the delta came out as
+                    # R * rest^-1: a constant identity rotation on the root
+                    # motion turned into a 90 degree tilt and laid a whole
+                    # Revelations character on its back while its root motion
+                    # still travelled correctly.
+                    keyframes.decoded_frames = [
+                        None if f is None else rest_rotation.inverted() @ _file_rotation_to_blender(
+                            f, lmt_ver) @ rest_rotation
+                        for f in keyframes.decoded_frames
+                    ]
+                else:
+                    keyframes.decoded_frames = [
+                        None if f is None else rest_rotation.inverted() @ _file_rotation_to_blender(
+                            f, lmt_ver)
+                        for f in keyframes.decoded_frames
+                    ]
 
             # One fcurve per joint and channel: a block can name the same joint
             # and usage twice, and Blender refuses the second curve with the same

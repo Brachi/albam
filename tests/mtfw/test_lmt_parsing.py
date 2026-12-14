@@ -227,7 +227,7 @@ def test_lmt_tracks_point_inside_the_file(parsed_lmt):
             # rather than left as a raw offset and an untyped float run.
             if track.ofs_bounds:
                 assert track.ofs_bounds < len(src_bytes)
-                assert len(track.bounds.addin) == 4
-                assert len(track.bounds.offset) == 4
+                assert len(track.bounds.vrange) == 4
+                assert len(track.bounds.vbottom) == 4
 
     assert num_tracks_with_data, "no track carries any keyframe data"
