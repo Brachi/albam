@@ -1201,6 +1201,10 @@ class Lmt(ReadWriteKaitaiStruct):
 
 
     class PolarFrame(ReadWriteKaitaiStruct):
+        """Legacy 17/17/19-bit polar representation plus flags and duration.
+        DMC4SE and REV2 do not use this shape for T_POLAR3KEY; their type 6
+        is quat_framev14.
+        """
         def __init__(self, _io=None, _parent=None, _root=None):
             super(Lmt.PolarFrame, self).__init__(_io)
             self._parent = _parent
@@ -1243,6 +1247,9 @@ class Lmt(ReadWriteKaitaiStruct):
             del self._m_size_
 
     class Quat3Frame(ReadWriteKaitaiStruct):
+        """Legacy LMT v51 type-4 single-frame rotation: three floats (x, y, z);
+        the engine rebuilds w from them. Not a DMC4SE v67 MPARAM record.
+        """
         def __init__(self, _io=None, _parent=None, _root=None):
             super(Lmt.Quat3Frame, self).__init__(_io)
             self._parent = _parent
@@ -1281,6 +1288,11 @@ class Lmt(ReadWriteKaitaiStruct):
             del self._m_size_
 
     class QuatFramev14(ReadWriteKaitaiStruct):
+        """nMotion::MPARAM_POLAR3KEY - the engine's T_POLAR3KEY record (8 bytes).
+        Four signed 14-bit two's-complement components (w low, then z, y, x)
+        plus an 8-bit frame. The decoder normalizes the quaternion. Despite
+        the PDB name this is not a polar-angle representation in DMC4SE/REV2.
+        """
         def __init__(self, _io=None, _parent=None, _root=None):
             super(Lmt.QuatFramev14, self).__init__(_io)
             self._parent = _parent
@@ -1323,17 +1335,29 @@ class Lmt(ReadWriteKaitaiStruct):
             del self._m_size_
 
     class Quatized11Quat(ReadWriteKaitaiStruct):
+        """nMotion::MPARAM_QUATKEY_48 - the engine's T_QUATKEY_48 record
+        (6 bytes, three u16 words). The components are packed word-wise,
+        not as a contiguous bit stream: the high bits of a split component
+        are in the earlier word and its low bits are in the next one, as in
+        the PDB bitfields x0:11, y0:5, y1:6, z0:10, z1:1, w0:11, frame:4.
+        
+            word0 = x | ((y >> 6) << 11)
+            word1 = (y & 0x3f) | ((z >> 1) << 6)
+            word2 = (z & 1) | (w << 1) | (frame << 12)
+        
+        so x = x0, y = (y0 << 6) | y1, z = (z0 << 1) | z1 and w = w0.
+        The engine dequantizes each component with
+        (raw - 8) / 2032 * vrange + vbottom and normalizes the quaternion.
+        """
         def __init__(self, _io=None, _parent=None, _root=None):
             super(Lmt.Quatized11Quat, self).__init__(_io)
             self._parent = _parent
             self._root = _root
 
         def _read(self):
-            self.x = self._io.read_bits_int_le(11)
-            self.y = self._io.read_bits_int_le(11)
-            self.z = self._io.read_bits_int_le(11)
-            self.w = self._io.read_bits_int_le(11)
-            self.duration = self._io.read_bits_int_le(4)
+            self.word0 = self._io.read_u2le()
+            self.word1 = self._io.read_u2le()
+            self.word2 = self._io.read_u2le()
             self._dirty = False
 
 
@@ -1343,16 +1367,24 @@ class Lmt(ReadWriteKaitaiStruct):
 
         def _write__seq(self, io=None):
             super(Lmt.Quatized11Quat, self)._write__seq(io)
-            self._io.write_bits_int_le(11, self.x)
-            self._io.write_bits_int_le(11, self.y)
-            self._io.write_bits_int_le(11, self.z)
-            self._io.write_bits_int_le(11, self.w)
-            self._io.write_bits_int_le(4, self.duration)
+            self._io.write_u2le(self.word0)
+            self._io.write_u2le(self.word1)
+            self._io.write_u2le(self.word2)
 
 
         def _check(self):
             self._dirty = False
 
+        @property
+        def duration(self):
+            if hasattr(self, '_m_duration'):
+                return self._m_duration
+
+            self._m_duration = self.word2 >> 12
+            return getattr(self, '_m_duration', None)
+
+        def _invalidate_duration(self):
+            del self._m_duration
         @property
         def size_(self):
             if hasattr(self, '_m_size_'):
@@ -1363,8 +1395,52 @@ class Lmt(ReadWriteKaitaiStruct):
 
         def _invalidate_size_(self):
             del self._m_size_
+        @property
+        def w(self):
+            if hasattr(self, '_m_w'):
+                return self._m_w
+
+            self._m_w = self.word2 >> 1 & 2047
+            return getattr(self, '_m_w', None)
+
+        def _invalidate_w(self):
+            del self._m_w
+        @property
+        def x(self):
+            if hasattr(self, '_m_x'):
+                return self._m_x
+
+            self._m_x = self.word0 & 2047
+            return getattr(self, '_m_x', None)
+
+        def _invalidate_x(self):
+            del self._m_x
+        @property
+        def y(self):
+            if hasattr(self, '_m_y'):
+                return self._m_y
+
+            self._m_y = (self.word0 >> 11) << 6 | self.word1 & 63
+            return getattr(self, '_m_y', None)
+
+        def _invalidate_y(self):
+            del self._m_y
+        @property
+        def z(self):
+            if hasattr(self, '_m_z'):
+                return self._m_z
+
+            self._m_z = (self.word1 >> 6) << 1 | self.word2 & 1
+            return getattr(self, '_m_z', None)
+
+        def _invalidate_z(self):
+            del self._m_z
 
     class Quatized16Vec3(ReadWriteKaitaiStruct):
+        """nMotion::MPARAM_LINEARKEY_16 - the engine's T_LINEARKEY_16 record
+        (8 bytes): three u16 components plus a u16 frame. Decode with
+        vbottom + (raw - 8) / 65520 * vrange.
+        """
         def __init__(self, _io=None, _parent=None, _root=None):
             super(Lmt.Quatized16Vec3, self).__init__(_io)
             self._parent = _parent
@@ -1405,6 +1481,11 @@ class Lmt(ReadWriteKaitaiStruct):
             del self._m_size_
 
     class Quatized32Quat(ReadWriteKaitaiStruct):
+        """nMotion::MPARAM_POLAR3KEY_32 - the engine's T_POLAR3KEY_32 record
+        (4 bytes). Despite the "polar" PDB name, the decoder reads four
+        7-bit components (w low, then z, y, x) plus a 4-bit frame, and
+        normalizes the quaternion.
+        """
         def __init__(self, _io=None, _parent=None, _root=None):
             super(Lmt.Quatized32Quat, self).__init__(_io)
             self._parent = _parent
@@ -1447,6 +1528,10 @@ class Lmt(ReadWriteKaitaiStruct):
             del self._m_size_
 
     class Quatized8Vec3(ReadWriteKaitaiStruct):
+        """nMotion::MPARAM_LINEARKEY_8 - the engine's T_LINEARKEY_8 record
+        (4 bytes): three u8 components plus a u8 frame. Decode with
+        vbottom + (raw - 8) / 240 * vrange.
+        """
         def __init__(self, _io=None, _parent=None, _root=None):
             super(Lmt.Quatized8Vec3, self).__init__(_io)
             self._parent = _parent
@@ -1487,17 +1572,33 @@ class Lmt(ReadWriteKaitaiStruct):
             del self._m_size_
 
     class Quatized9Quat(ReadWriteKaitaiStruct):
+        """nMotion::MPARAM_QUATKEY_40 - the engine's T_QUATKEY_40 record
+        (5 bytes). MSVC packs its unsigned-char bitfields in 1-byte units
+        as x0:8, x1:1, y0:7, y1:2, z0:6, z1:3, w0:5, w1:4, frame:4.
+        The fields are split with the high bits first:
+        
+            byte0 = x >> 1
+            byte1 = (x & 1) | ((y >> 2) << 1)
+            byte2 = (y & 3) | ((z >> 3) << 2)
+            byte3 = (z & 7) | ((w >> 4) << 3)
+            byte4 = (w & 0xF) | (frame << 4)
+        
+        so x = (x0 << 1) | x1, y = (y0 << 2) | y1,
+        z = (z0 << 3) | z1 and w = (w0 << 4) | w1. All 40 bits are used,
+        including z bit 3 and w bits 4-5. The engine dequantizes with
+        (raw - 8) / 496 * vrange + vbottom and normalizes the quaternion.
+        """
         def __init__(self, _io=None, _parent=None, _root=None):
             super(Lmt.Quatized9Quat, self).__init__(_io)
             self._parent = _parent
             self._root = _root
 
         def _read(self):
-            self.x = self._io.read_bits_int_le(9)
-            self.y = self._io.read_bits_int_le(9)
-            self.z = self._io.read_bits_int_le(9)
-            self.w = self._io.read_bits_int_le(9)
-            self.duration = self._io.read_bits_int_le(4)
+            self.b0 = self._io.read_u1()
+            self.b1 = self._io.read_u1()
+            self.b2 = self._io.read_u1()
+            self.b3 = self._io.read_u1()
+            self.b4 = self._io.read_u1()
             self._dirty = False
 
 
@@ -1507,16 +1608,26 @@ class Lmt(ReadWriteKaitaiStruct):
 
         def _write__seq(self, io=None):
             super(Lmt.Quatized9Quat, self)._write__seq(io)
-            self._io.write_bits_int_le(9, self.x)
-            self._io.write_bits_int_le(9, self.y)
-            self._io.write_bits_int_le(9, self.z)
-            self._io.write_bits_int_le(9, self.w)
-            self._io.write_bits_int_le(4, self.duration)
+            self._io.write_u1(self.b0)
+            self._io.write_u1(self.b1)
+            self._io.write_u1(self.b2)
+            self._io.write_u1(self.b3)
+            self._io.write_u1(self.b4)
 
 
         def _check(self):
             self._dirty = False
 
+        @property
+        def duration(self):
+            if hasattr(self, '_m_duration'):
+                return self._m_duration
+
+            self._m_duration = self.b4 >> 4
+            return getattr(self, '_m_duration', None)
+
+        def _invalidate_duration(self):
+            del self._m_duration
         @property
         def size_(self):
             if hasattr(self, '_m_size_'):
@@ -1527,6 +1638,46 @@ class Lmt(ReadWriteKaitaiStruct):
 
         def _invalidate_size_(self):
             del self._m_size_
+        @property
+        def w(self):
+            if hasattr(self, '_m_w'):
+                return self._m_w
+
+            self._m_w = (self.b3 >> 3) << 4 | self.b4 & 15
+            return getattr(self, '_m_w', None)
+
+        def _invalidate_w(self):
+            del self._m_w
+        @property
+        def x(self):
+            if hasattr(self, '_m_x'):
+                return self._m_x
+
+            self._m_x = self.b0 << 1 | self.b1 & 1
+            return getattr(self, '_m_x', None)
+
+        def _invalidate_x(self):
+            del self._m_x
+        @property
+        def y(self):
+            if hasattr(self, '_m_y'):
+                return self._m_y
+
+            self._m_y = (self.b1 >> 1) << 2 | self.b2 & 3
+            return getattr(self, '_m_y', None)
+
+        def _invalidate_y(self):
+            del self._m_y
+        @property
+        def z(self):
+            if hasattr(self, '_m_z'):
+                return self._m_z
+
+            self._m_z = (self.b2 >> 2) << 3 | self.b3 & 7
+            return getattr(self, '_m_z', None)
+
+        def _invalidate_z(self):
+            del self._m_z
 
     class SeqInfoAttr(ReadWriteKaitaiStruct):
         def __init__(self, _io=None, _parent=None, _root=None):
@@ -2033,6 +2184,9 @@ class Lmt(ReadWriteKaitaiStruct):
 
 
     class Vec3Frame12(ReadWriteKaitaiStruct):
+        """nMotion::MPARAM_VECTOR3 - the engine's T_VECTOR3 record (12 bytes).
+        There is no frame field; getFrame() returns 1.0.
+        """
         def __init__(self, _io=None, _parent=None, _root=None):
             super(Lmt.Vec3Frame12, self).__init__(_io)
             self._parent = _parent
@@ -2071,6 +2225,9 @@ class Lmt(ReadWriteKaitaiStruct):
             del self._m_size_
 
     class Vec3Frame16(ReadWriteKaitaiStruct):
+        """nMotion::MPARAM_LINEARKEY - the engine's T_LINEARKEY record (16 bytes).
+        x/y/z are float values and frame is the u32 key duration.
+        """
         def __init__(self, _io=None, _parent=None, _root=None):
             super(Lmt.Vec3Frame16, self).__init__(_io)
             self._parent = _parent
@@ -2111,6 +2268,9 @@ class Lmt(ReadWriteKaitaiStruct):
             del self._m_size_
 
     class Vec4(ReadWriteKaitaiStruct):
+        """nMotion::MPARAM_QUATERNION4 - the engine's T_QUATERNION4 record
+        (16 bytes, x/y/z/w floats); getFrame() returns 1.0.
+        """
         def __init__(self, _io=None, _parent=None, _root=None):
             super(Lmt.Vec4, self).__init__(_io)
             self._parent = _parent
@@ -2141,6 +2301,11 @@ class Lmt(ReadWriteKaitaiStruct):
 
 
     class XwQuat(ReadWriteKaitaiStruct):
+        """nMotion::MPARAM_QUNIAXIAL_32 - the engine's T_QAXIS_X_32 record
+        (4 bytes): value:14 (the x component), w:14, frame:4. The y/z
+        components come from MOTION_PARAM_EX.vbottom, then the quaternion
+        is normalized.
+        """
         def __init__(self, _io=None, _parent=None, _root=None):
             super(Lmt.XwQuat, self).__init__(_io)
             self._parent = _parent
@@ -2179,6 +2344,9 @@ class Lmt(ReadWriteKaitaiStruct):
             del self._m_size_
 
     class YwQuat(ReadWriteKaitaiStruct):
+        """nMotion::MPARAM_QUNIAXIAL_32 - the engine's T_QAXIS_Y_32 record
+        (4 bytes): value:14 (the y component), w:14, frame:4.
+        """
         def __init__(self, _io=None, _parent=None, _root=None):
             super(Lmt.YwQuat, self).__init__(_io)
             self._parent = _parent
@@ -2217,6 +2385,9 @@ class Lmt(ReadWriteKaitaiStruct):
             del self._m_size_
 
     class ZwQuat(ReadWriteKaitaiStruct):
+        """nMotion::MPARAM_QUNIAXIAL_32 - the engine's T_QAXIS_Z_32 record
+        (4 bytes): value:14 (the z component), w:14, frame:4.
+        """
         def __init__(self, _io=None, _parent=None, _root=None):
             super(Lmt.ZwQuat, self).__init__(_io)
             self._parent = _parent

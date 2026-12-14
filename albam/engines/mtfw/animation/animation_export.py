@@ -45,19 +45,23 @@ def _local_space_to_parent_translation(frame, pose_bone, app_id):
     if bone.parent is None:
         if anim_bone_id in ("0", "255") or anim_bone_id.startswith("254"):
             rest = bone.matrix_local.to_translation()
-            lmt_rest = Vector((rest.x, rest.z, -rest.y))
-            return frame + lmt_rest
+            offset = Vector((frame.x + rest.x, frame.z + rest.z, frame.y + rest.y))
+            return Vector((offset.x, offset.z, -offset.y))
 
     # A chain's goal was imported without a parent-space conversion, so it must
     # leave the same way. Only marked goals qualify: ids 19 and 23 are ordinary
     # foot tracks in files that declare no chain.
     if get_chain_target(pose_bone, app_id):
-        rest = bone.matrix_local.to_translation()
-        return frame + Vector((rest.x, rest.z, -rest.y))
+        # inverse of the import: the goal's offset is in the bone's own axes,
+        # offset from its rest head, and the file wants model-space Y-up
+        world_blender = bone.matrix_local.to_quaternion() @ frame \
+            + bone.matrix_local.to_translation()
+        return Vector((world_blender.x, world_blender.z, -world_blender.y))
 
     global_pos = bone.matrix_local @ frame
     if bone.parent is not None:
-        return bone.parent.matrix_local.inverted() @ global_pos
+        parent_space = bone.parent.matrix_local.inverted() @ global_pos
+        return Vector((parent_space.x, parent_space.z, -parent_space.y))
     return global_pos
 
 

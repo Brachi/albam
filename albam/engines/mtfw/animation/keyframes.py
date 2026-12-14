@@ -15,7 +15,34 @@ from ..structs.lmt import Lmt
 
 # usages that carry a position rather than a rotation or a scale
 TRANSLATION_USAGES = {1, 4}
-BOUNDS_BUFF_TYPES = [4, 5, 7, 11, 12, 13, 14, 15]
+# Integer key formats that carry a MOTION_PARAM_EX (track67.ofs_bounds) and
+# are dequantized by the engine as
+#
+#     value = vbottom + (raw - 8) / (2 ** bits - 16) * vrange
+#
+# The nMotion::MPARAM_* structs are:
+#   4  MPARAM_LINEARKEY_16   (T_LINEARKEY_16)   3 x u16 + u16 frame
+#   5  MPARAM_LINEARKEY_8    (T_LINEARKEY_8)    3 x u8  + u8  frame
+#   7  MPARAM_POLAR3KEY_32   (T_POLAR3KEY_32)   4 x 7-bit + 4-bit frame
+#   11 MPARAM_QUNIAXIAL_32   (T_QAXIS_X_32)     14-bit value + 14-bit w + 4
+#   12 MPARAM_QUNIAXIAL_32   (T_QAXIS_Y_32)
+#   13 MPARAM_QUNIAXIAL_32   (T_QAXIS_Z_32)
+#   14 MPARAM_QUATKEY_48     (T_QUATKEY_48)     4 x 11-bit + 4-bit frame
+#   15 MPARAM_QUATKEY_40     (T_QUATKEY_40)     4 x 9-bit  + 4-bit frame
+BOUNDED_KEY_BITS = {
+    4: 16,
+    5: 8,
+    7: 7,
+    11: 14,
+    12: 14,
+    13: 14,
+    14: 11,
+    15: 9,
+}
+BOUNDS_BUFF_TYPES = list(BOUNDED_KEY_BITS)
+# Quaternion key formats whose nMotion::fromQuat* decoder normalizes the
+# result after dequantization (and after interpolation, during playback).
+NORMALIZED_QUAT_TYPES = {6, 7, 11, 12, 13, 14, 15}
 # Usage
 # U_QUATERNION = 0x0, Local Rotation
 # U_TRANSLATE = 0x1,  Local Position
@@ -51,23 +78,24 @@ KEYFRAME_TYPES_51 = {
     2: Lmt.Vec3Frame12,
     3: Lmt.Vec3Frame16,
     4: Lmt.Quat3Frame,  # Lmt.Quatized16Vec3 for ver55+
-    6: Lmt.QuatFramev14,  # Lmt.PolarFrame for ver50-
-    7: Lmt.Quatized32Quat,
+    6: Lmt.QuatFramev14,  # nMotion::MPARAM_POLAR3KEY (T_POLAR3KEY)
+    7: Lmt.Quatized32Quat,  # nMotion::MPARAM_POLAR3KEY_32 (T_POLAR3KEY_32)
     9: Lmt.Vec3Frame16,
-    11: Lmt.XwQuat,
-    12: Lmt.YwQuat,
-    13: Lmt.ZwQuat,
-    14: Lmt.Quatized11Quat,
-    15: Lmt.Quatized9Quat,
+    11: Lmt.XwQuat,  # nMotion::MPARAM_QUNIAXIAL_32 (T_QAXIS_X_32)
+    12: Lmt.YwQuat,  # nMotion::MPARAM_QUNIAXIAL_32 (T_QAXIS_Y_32)
+    13: Lmt.ZwQuat,  # nMotion::MPARAM_QUNIAXIAL_32 (T_QAXIS_Z_32)
+    14: Lmt.Quatized11Quat,  # nMotion::MPARAM_QUATKEY_48 (T_QUATKEY_48)
+    15: Lmt.Quatized9Quat,   # nMotion::MPARAM_QUATKEY_40 (T_QUATKEY_40)
 }
 
-# Version 67's two extra buffer types. Still reached by the parsing tests,
-# which read a .lmt without importing it, but not by import or export -
-# both are registered for re5 alone.
+# Version 67 renumbers types 4 and 5 as the quantized vector formats
+# nMotion::MPARAM_LINEARKEY_16 (T_LINEARKEY_16) and
+# nMotion::MPARAM_LINEARKEY_8 (T_LINEARKEY_8). Version 51's ids 4 and 5 are
+# different formats.
 KEYFRAME_TYPES_67 = KEYFRAME_TYPES_51.copy()
 KEYFRAME_TYPES_67.update({
-    4: Lmt.Quatized16Vec3,
-    5: Lmt.Quatized8Vec3,
+    4: Lmt.Quatized16Vec3,  # nMotion::MPARAM_LINEARKEY_16 (T_LINEARKEY_16)
+    5: Lmt.Quatized8Vec3,   # nMotion::MPARAM_LINEARKEY_8 (T_LINEARKEY_8)
 })
 
 KEYFRAME_TYPES = {
@@ -146,6 +174,14 @@ class LMTKeyFrames:
                     dframe = self.to_quat(frame)
                 if key_type in BOUNDS_BUFF_TYPES and self.bounds:
                     dframe = self.bounds.lerpq(dframe)
+                if key_type in NORMALIZED_QUAT_TYPES:
+                    # The engine's fromQuat* decoders normalize the result
+                    # after dequantizing (nMotion::fromQuat48/fromQuat40 etc.).
+                    # The stored components are not unit length; Blender's
+                    # linear f-curve interpolation needs normalized keys to
+                    # reproduce the engine's rotations.
+                    if dframe.magnitude:
+                        dframe = dframe.normalized()
             else:
                 if key_type in BOUNDS_BUFF_TYPES and self.bounds:
                     # Bounds first need the key as its 0..1 fraction, then give
@@ -158,6 +194,27 @@ class LMTKeyFrames:
             self.decoded_frames.append(dframe)
             if duration:
                 self.decoded_frames.extend([None] * (duration - 1))
+        if self.track_type == "rotation_quaternion":
+            self._align_quaternion_hemispheres()
+
+    def _align_quaternion_hemispheres(self):
+        """Make every key land on the same side as the one before it.
+
+        q and -q name the same rotation and the files use both, but Blender
+        interpolates the four f-curves as plain numbers: between a key and a
+        negated neighbour the quaternion passes through zero, and the bone
+        spins the long way round in between - seen as a hard tremor on a
+        Revelations 2 clip, where a third of the 11 bit rotation tracks carry
+        such a flip. Negating the key leaves every pose where the file put it.
+        """
+        previous = None
+        for index, frame in enumerate(self.decoded_frames):
+            if frame is None:
+                continue
+            if previous is not None and frame.dot(previous) < 0:
+                frame = -frame
+                self.decoded_frames[index] = frame
+            previous = frame
 
     def encode_framedata(self, kf_type, bone_index, track, usage, static=False):
         # Track51 and Track67 share every field encode_framedata touches (the
@@ -271,37 +328,58 @@ class LMTKeyFrames:
     def dequantaize(self, kf, key_type):
         dkf = Quaternion((0.0, 0.0, 0.0, 0.0))
         if key_type in (11, 12, 13):
-            if getattr(kf, "w", None):
+            # nMotion::MPARAM_QUNIAXIAL_32 (T_QAXIS_{X,Y,Z}_32): one 14-bit
+            # axis component plus 14-bit w. The remaining axes stay at 0 here
+            # and take their values from vbottom in LMTKeyframeBounds.lerpq().
+            bits = BOUNDED_KEY_BITS[key_type]
+            for name in ("w", "x", "y", "z"):
+                raw = getattr(kf, name, None)
+                if raw is None:
+                    continue
                 if self.bounds:
-                    dkf.w = kf.w * 0.000061039
+                    value = self._bounded_fraction(raw, bits)
                 else:
-                    dkf.w = self.clip_and_divide(kf.w, qw=True)
-            if getattr(kf, "x", None):
-                if self.bounds:
-                    dkf.x = kf.x * 0.000061039  # 1/16383
-                else:
-                    dkf.x = self.clip_and_divide(kf.x, qw=True)
-            if getattr(kf, "y", None):
-                if self.bounds:
-                    dkf.y = kf.y * 0.000061039
-                else:
-                    dkf.y = self.clip_and_divide(kf.y, qw=True)
-            if getattr(kf, "z", None):
-                if self.bounds:
-                    dkf.z = kf.z * 0.000061039
-                else:
-                    dkf.z = self.clip_and_divide(kf.z, qw=True)
+                    value = self.clip_and_divide(raw, qw=True)
+                setattr(dkf, name, value)
         elif key_type == 7:
-            dkf.w = (kf.w - 8) * 0.0089285718
-            dkf.x = (kf.x - 8) * 0.0089285718
-            dkf.y = (kf.y - 8) * 0.0089285718
-            dkf.z = (kf.z - 8) * 0.0089285718
+            # nMotion::MPARAM_POLAR3KEY_32 (T_POLAR3KEY_32).
+            bits = BOUNDED_KEY_BITS[7]
+            dkf.w = self._bounded_fraction(kf.w, bits)
+            dkf.x = self._bounded_fraction(kf.x, bits)
+            dkf.y = self._bounded_fraction(kf.y, bits)
+            dkf.z = self._bounded_fraction(kf.z, bits)
+        elif key_type in (14, 15):
+            # nMotion::MPARAM_QUATKEY_48 (type 14) and MPARAM_QUATKEY_40
+            # (type 15). Their word/byte-wise bit layout lives in the ksy
+            # (quatized11_quat / quatized9_quat); the parser's instances put
+            # the component integers back together. The engine's
+            # fromQuat48/fromQuat40 helpers then use
+            # (raw - 8) / (2 ** bits - 16) as the fraction of vrange, with
+            # vbottom as the base, and normalize the result. The normalization
+            # happens in decode_framedata once the bounds have been applied.
+            bits = BOUNDED_KEY_BITS[key_type]
+            for name in ("w", "x", "y", "z"):
+                raw = getattr(kf, name, None)
+                if raw is None:
+                    continue
+                if self.bounds:
+                    value = self._bounded_fraction(raw, bits)
+                else:
+                    value = self.clip_and_divide(raw, bits=bits)
+                setattr(dkf, name, value)
         elif key_type == 6:
+            # nMotion::MPARAM_POLAR3KEY (T_POLAR3KEY): 4 signed 14-bit
+            # components. The engine normalizes after this conversion.
             dkf.w = self.clip_and_divide(kf.w)
             dkf.x = self.clip_and_divide(kf.x)
             dkf.y = self.clip_and_divide(kf.y)
             dkf.z = self.clip_and_divide(kf.z)
         return dkf
+
+    @staticmethod
+    def _bounded_fraction(raw, bits):
+        """The engine's quantized fraction: (raw - 8) / (2 ** bits - 16)."""
+        return (raw - 8) / float((1 << bits) - 16)
 
     def canonicalize(self, kf, key_type):
         """The unit, w >= 0 form of a rotation, for buffer types that drop w.
@@ -357,20 +435,28 @@ class LMTKeyFrames:
     def to_fraction(self, kf, key_type):
         """The 0..1 key a bounded track dequantizes by.
 
-        The stored key is an unsigned integer over the type's own range, and
+        nMotion::MPARAM_LINEARKEY_16/_8 and the other bounded key structs store
+        the component as an unsigned field where 8 is zero and the range is
+        2 ** bits - 16:
+
+            fraction = (raw - 8) / (2 ** bits - 16)
+
         MOTION_PARAM_EX's bounds are applied to *that* fraction, in the file's
         units - not to the integer. Doing it the other way round (bounds on the
         raw key, then dividing by the range) turned a scale of 1.0 into 0.004
         on DMC4SE's player animations: the bones shrank to nothing and the
         skinned mesh ballooned around them.
         """
-        if key_type == 4:
-            divisor = 65535.0
-        elif key_type == 5 and self.version == 67:
-            divisor = 255.0
-        else:
+        bits = BOUNDED_KEY_BITS.get(key_type)
+        if bits is None:
             divisor = 1.0
-        return Vector((kf.x / divisor, kf.y / divisor, kf.z / divisor))
+            offset = 0.0
+        else:
+            divisor = float((1 << bits) - 16)
+            offset = 8.0
+        return Vector(((kf.x - offset) / divisor,
+                       (kf.y - offset) / divisor,
+                       (kf.z - offset) / divisor))
 
     def quantaize(self, kf, type):
         qkf = QuantizedKey()
@@ -383,13 +469,18 @@ class LMTKeyFrames:
             return kf
         return qkf
 
-    def clip_and_divide(self, num, qw=False):
+    def clip_and_divide(self, num, qw=False, bits=14):
         """
         Restore a sign from an usigned int value and convert to float
+
+        `bits` is the width the field was read with: 14 for the types that
+        store a 14 bit component, 11 and 9 for types 14 and 15. The sign lives
+        in the top half of the range and w counts double, so w keeps its sign
+        without ever leaving [-1, 1].
         """
-        RANGE_ALL = 2 ** 14  # 16384
-        RANGE_SPLIT = 2 ** 13 - 1  # 8191
-        DIVIDER = 4096 if not qw else 8192
+        RANGE_ALL = 2 ** bits
+        RANGE_SPLIT = (2 ** (bits - 1)) - 1
+        DIVIDER = (2 ** (bits - 2)) if not qw else (2 ** (bits - 1))
         if num > RANGE_SPLIT:
             num -= RANGE_ALL
         return num / DIVIDER

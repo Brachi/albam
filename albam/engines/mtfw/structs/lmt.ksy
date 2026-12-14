@@ -225,7 +225,10 @@ types:
         {pos: ofs_events, type: attr, repeat: expr, repeat-expr: num_events}
   
   
-  vec3_frame12:
+  vec3_frame12: # nMotion::MPARAM_VECTOR3 (T_VECTOR3)
+    doc: |
+      nMotion::MPARAM_VECTOR3 - the engine's T_VECTOR3 record (12 bytes).
+      There is no frame field; getFrame() returns 1.0.
     seq:
       - {id: x, type: f4}
       - {id: y, type: f4}
@@ -234,7 +237,10 @@ types:
       size_:
         value: 12
   
-  vec3_frame16:
+  vec3_frame16: # nMotion::MPARAM_LINEARKEY (T_LINEARKEY)
+    doc: |
+      nMotion::MPARAM_LINEARKEY - the engine's T_LINEARKEY record (16 bytes).
+      x/y/z are float values and frame is the u32 key duration.
     seq:
       - {id: x, type: f4}
       - {id: y, type: f4}
@@ -244,7 +250,11 @@ types:
       size_:
         value: 16
   
-  quatized8_vec3:
+  quatized8_vec3: # nMotion::MPARAM_LINEARKEY_8 (T_LINEARKEY_8)
+    doc: |
+      nMotion::MPARAM_LINEARKEY_8 - the engine's T_LINEARKEY_8 record
+      (4 bytes): three u8 components plus a u8 frame. Decode with
+      vbottom + (raw - 8) / 240 * vrange.
     seq:
     - {id: x, type: u1}
     - {id: y, type: u1}
@@ -254,7 +264,11 @@ types:
       size_:
         value: 4
 
-  quatized16_vec3:
+  quatized16_vec3: # nMotion::MPARAM_LINEARKEY_16 (T_LINEARKEY_16)
+    doc: |
+      nMotion::MPARAM_LINEARKEY_16 - the engine's T_LINEARKEY_16 record
+      (8 bytes): three u16 components plus a u16 frame. Decode with
+      vbottom + (raw - 8) / 65520 * vrange.
     seq:
       - {id: x, type: u2}
       - {id: y, type: u2}
@@ -264,7 +278,10 @@ types:
       size_:
         value: 8
         
-  quat3_frame: # w component calculater
+  quat3_frame: # legacy v51 single-frame rotation, w rebuilt from x/y/z
+    doc: |
+      Legacy LMT v51 type-4 single-frame rotation: three floats (x, y, z);
+      the engine rebuilds w from them. Not a DMC4SE v67 MPARAM record.
     seq:
      - {id: x, type: f4}
      - {id: y, type: f4}
@@ -273,7 +290,12 @@ types:
       size_:
         value: 12
       
-  quat_framev14:
+  quat_framev14: # nMotion::MPARAM_POLAR3KEY (T_POLAR3KEY)
+    doc: |
+      nMotion::MPARAM_POLAR3KEY - the engine's T_POLAR3KEY record (8 bytes).
+      Four signed 14-bit two's-complement components (w low, then z, y, x)
+      plus an 8-bit frame. The decoder normalizes the quaternion. Despite
+      the PDB name this is not a polar-angle representation in DMC4SE/REV2.
     seq:
       - {id: w, type: b14}
       - {id: z, type: b14}
@@ -284,7 +306,12 @@ types:
       size_:
         value: 8
      
-  quatized32_quat:
+  quatized32_quat: # nMotion::MPARAM_POLAR3KEY_32 (T_POLAR3KEY_32)
+    doc: |
+      nMotion::MPARAM_POLAR3KEY_32 - the engine's T_POLAR3KEY_32 record
+      (4 bytes). Despite the "polar" PDB name, the decoder reads four
+      7-bit components (w low, then z, y, x) plus a 4-bit frame, and
+      normalizes the quaternion.
     seq:
       - {id: w, type: b7}
       - {id: z, type: b7}
@@ -295,7 +322,12 @@ types:
       size_:
         value: 4
 
-  xw_quat:
+  xw_quat: # nMotion::MPARAM_QUNIAXIAL_32 (T_QAXIS_X_32)
+    doc: |
+      nMotion::MPARAM_QUNIAXIAL_32 - the engine's T_QAXIS_X_32 record
+      (4 bytes): value:14 (the x component), w:14, frame:4. The y/z
+      components come from MOTION_PARAM_EX.vbottom, then the quaternion
+      is normalized.
     seq:
       - {id: x, type: b14}
       - {id: w, type: b14}
@@ -304,7 +336,10 @@ types:
       size_:
         value: 4
     
-  yw_quat:
+  yw_quat: # nMotion::MPARAM_QUNIAXIAL_32 (T_QAXIS_Y_32)
+    doc: |
+      nMotion::MPARAM_QUNIAXIAL_32 - the engine's T_QAXIS_Y_32 record
+      (4 bytes): value:14 (the y component), w:14, frame:4.
     seq:
       - {id: y, type: b14}
       - {id: w, type: b14}
@@ -313,7 +348,10 @@ types:
       size_:
         value: 4
   
-  zw_quat:
+  zw_quat: # nMotion::MPARAM_QUNIAXIAL_32 (T_QAXIS_Z_32)
+    doc: |
+      nMotion::MPARAM_QUNIAXIAL_32 - the engine's T_QAXIS_Z_32 record
+      (4 bytes): value:14 (the z component), w:14, frame:4.
     seq:
       - {id: z, type: b14}
       - {id: w, type: b14}
@@ -322,30 +360,72 @@ types:
       size_:
         value: 4
     
-  quatized11_quat:
+  quatized11_quat: # nMotion::MPARAM_QUATKEY_48 (T_QUATKEY_48)
+    doc: |
+      nMotion::MPARAM_QUATKEY_48 - the engine's T_QUATKEY_48 record
+      (6 bytes, three u16 words). The components are packed word-wise,
+      not as a contiguous bit stream: the high bits of a split component
+      are in the earlier word and its low bits are in the next one, as in
+      the PDB bitfields x0:11, y0:5, y1:6, z0:10, z1:1, w0:11, frame:4.
+
+          word0 = x | ((y >> 6) << 11)
+          word1 = (y & 0x3f) | ((z >> 1) << 6)
+          word2 = (z & 1) | (w << 1) | (frame << 12)
+
+      so x = x0, y = (y0 << 6) | y1, z = (z0 << 1) | z1 and w = w0.
+      The engine dequantizes each component with
+      (raw - 8) / 2032 * vrange + vbottom and normalizes the quaternion.
     seq:
-      - {id: x, type: b11}
-      - {id: y, type: b11}
-      - {id: z, type: b11}
-      - {id: w, type: b11}
-      - {id: duration, type: b4}
+      - {id: word0, type: u2}
+      - {id: word1, type: u2}
+      - {id: word2, type: u2}
     instances:
+      x: {value: 'word0 & 0x7ff'}
+      y: {value: '((word0 >> 11) << 6) | (word1 & 0x3f)'}
+      z: {value: '((word1 >> 6) << 1) | (word2 & 1)'}
+      w: {value: '(word2 >> 1) & 0x7ff'}
+      duration: {value: 'word2 >> 12'}
       size_:
         value: 6
   
-  quatized9_quat:
+  quatized9_quat: # nMotion::MPARAM_QUATKEY_40 (T_QUATKEY_40)
+    doc: |
+      nMotion::MPARAM_QUATKEY_40 - the engine's T_QUATKEY_40 record
+      (5 bytes). MSVC packs its unsigned-char bitfields in 1-byte units
+      as x0:8, x1:1, y0:7, y1:2, z0:6, z1:3, w0:5, w1:4, frame:4.
+      The fields are split with the high bits first:
+
+          byte0 = x >> 1
+          byte1 = (x & 1) | ((y >> 2) << 1)
+          byte2 = (y & 3) | ((z >> 3) << 2)
+          byte3 = (z & 7) | ((w >> 4) << 3)
+          byte4 = (w & 0xF) | (frame << 4)
+
+      so x = (x0 << 1) | x1, y = (y0 << 2) | y1,
+      z = (z0 << 3) | z1 and w = (w0 << 4) | w1. All 40 bits are used,
+      including z bit 3 and w bits 4-5. The engine dequantizes with
+      (raw - 8) / 496 * vrange + vbottom and normalizes the quaternion.
     seq:
-      - {id: x, type: b9}
-      - {id: y, type: b9}
-      - {id: z, type: b9}
-      - {id: w, type: b9}
-      - {id: duration, type: b4}
+      - {id: b0, type: u1}
+      - {id: b1, type: u1}
+      - {id: b2, type: u1}
+      - {id: b3, type: u1}
+      - {id: b4, type: u1}
     instances:
+      x: {value: '(b0 << 1) | (b1 & 1)'}
+      y: {value: '((b1 >> 1) << 2) | (b2 & 3)'}
+      z: {value: '((b2 >> 2) << 3) | (b3 & 7)'}
+      w: {value: '((b3 >> 3) << 4) | (b4 & 0xf)'}
+      duration: {value: 'b4 >> 4'}
       size_:
         value: 5
  
       
-  polar_frame:
+  polar_frame: # legacy polar key; DMC4SE/REV2 type 6 is quat_framev14
+    doc: |
+      Legacy 17/17/19-bit polar representation plus flags and duration.
+      DMC4SE and REV2 do not use this shape for T_POLAR3KEY; their type 6
+      is quat_framev14.
     seq:
       - {id: x, type: b17}
       - {id: y, type: b17}
@@ -362,7 +442,10 @@ types:
       - {id: y, type: f4}
       - {id: z, type: f4}
       
-  vec4:
+  vec4: # nMotion::MPARAM_QUATERNION4 (T_QUATERNION4)
+    doc: |
+      nMotion::MPARAM_QUATERNION4 - the engine's T_QUATERNION4 record
+      (16 bytes, x/y/z/w floats); getFrame() returns 1.0.
     seq:
       - {id: x, type: f4}
       - {id: y, type: f4}

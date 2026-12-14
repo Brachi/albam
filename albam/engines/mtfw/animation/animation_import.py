@@ -59,6 +59,10 @@ IK_CHAIN_TABLE = {
         (14, 15, 16, 16, 3, "IK_Leg.R"),
         (18, 19, 20, 20, 3, "IK_Leg.L"),
     ),
+    "rev2": (
+        (16, 17, 18, 19, 4, "IK_Foot.R"),
+        (20, 21, 22, 23, 4, "IK_Foot.L"),
+    ),
 }
 
 # A limb is not stored as a finished pose. A track whose joint_type is one of
@@ -71,6 +75,16 @@ IK_CHAIN_TABLE = {
 # chains, none of them keying the joint at root+1.
 CHAIN_TARGET_OFFSET = {37: 2, 38: 2, 42: 3, 43: 3, 44: 3, 48: 2, 49: 2}
 ROOT_MOTION_BONE_ID = 255
+
+# Apps whose position tracks on child joints are absolute model-space points -
+# the limbs' IK goals - and not offsets in the parent's space. Measured on rev2:
+# pl2200AcA.lmt's tracks on anim ids 19 and 23 hold the ankle's world position
+# (plain2200's right ankle rests at x 0.08 and its track says 0.08, 0.45, 0.00
+# with the foot a step forward). Applied as a parent-space offset they tear the
+# limb apart - the shin stretches into a spike - so without a solver they are
+# left alone: the leg keeps its keyed FK pose, and the track's own bytes stay in
+# the block's track list, which is what the export writes back.
+ABSOLUTE_POSITION_APPS = {"rev2"}
 ROOT_MOTION_BONE_NAME = 'root_motion'
 ROOT_BONE_NAME = '0'
 LMT_ASSET_TYPE = "ANIMATION"
@@ -107,6 +121,7 @@ def get_block_index(anim_object, app_id):
 @blender_registry.register_import_function(app_id="re5", extension='lmt', albam_asset_type="ANIMATION")
 @blender_registry.register_import_function(app_id="dmc4se", extension='lmt', albam_asset_type="ANIMATION")
 @blender_registry.register_import_function(app_id="rev1", extension='lmt', albam_asset_type="ANIMATION")
+@blender_registry.register_import_function(app_id="rev2", extension='lmt', albam_asset_type="ANIMATION")
 def load_lmt(vfile, context):
     app_id = vfile.app_id
     lmt_bytes = vfile.get_bytes()
@@ -204,6 +219,12 @@ def load_lmt(vfile, context):
                                                    app_id)
             track_type = USAGE[track.usage]
             keyframes.track_type = USAGE[track.usage]
+            if (app_id in ABSOLUTE_POSITION_APPS and track_type == "location"
+                    and track.usage == 1
+                    and not is_chain_goal
+                    and armature.data.bones[bone_index].parent is not None):
+                # an IK goal in model space, see ABSOLUTE_POSITION_APPS
+                continue
             if track.len_data > 0:
                 keyframes.decode_framedata(lmt_ver, track.buffer_type, track.data)
             else:
@@ -235,8 +256,18 @@ def load_lmt(vfile, context):
                     keyframes.decoded_frames, armature, bone_index)
 
             if is_chain_goal and track.usage in TRANSLATION_USAGES:
+                # A goal is a point in model space, and the control bone sits at
+                # the joint: the value has to become an offset from its rest
+                # head, in the bone's own axes. Just subtracting the rest (as a
+                # Y-up vector, ignoring the bone's orientation) left the goals
+                # up to 0.5 m off in y and z - the file says (0.08, 0.45, 0.00)
+                # for pl2200's right foot, the goal came out (0.08, -0.08, 0.37).
+                goal_bone = armature.data.bones[bone_index]
+                goal_rest_rotation = goal_bone.matrix_local.to_quaternion()
+                goal_rest_head = goal_bone.matrix_local.to_translation()
                 keyframes.decoded_frames = [
-                    None if f is None else f - _rest_head_in_bone_space(armature, bone_index)
+                    None if f is None else goal_rest_rotation.inverted() @ (
+                        Vector((f.x, -f.z, f.y)) - goal_rest_head)
                     for f in keyframes.decoded_frames
                 ]
 
@@ -658,14 +689,21 @@ def _parent_space_to_local_translation(decoded_frames, armature, bone_index):
             local_space_frames.append(None)
             continue
         bone = armature.data.bones[bone_index]
+        # the frame is a point in file space, which is Y up; the armature and
+        # every matrix below are Blender's Z up. Without the swap a climb's
+        # 1 m rise came out as 1 m of travel and the pelvis bobbed back and
+        # forth instead of up and down - the character "wobbled".
+        frame_blender = Vector((frame.x, -frame.z, frame.y))
         if bone.parent:
             parent_space = bone.parent.matrix_local.inverted() @ bone.matrix_local
 
         else:
-            # XXX Temp hack
-            v = bone.matrix_local.to_translation()
-            v = (v[0], v[2], -v[1])
-            parent_space = Matrix.Identity(4).inverted() @ Matrix.Translation(v)
-        local_space_frame = (parent_space.inverted() @ Matrix.Translation(frame)).to_translation()
+            # the bone's own rest, rotation included: root_motion's rest is a 90
+            # degree turn (it points along +Z), and that turn is exactly what
+            # maps the file's Y up onto Blender's Z up for it - dropping it
+            # rotated the whole root motion by 90 degrees.
+            parent_space = bone.matrix_local
+        local_space_frame = (
+            parent_space.inverted() @ Matrix.Translation(frame_blender)).to_translation()
         local_space_frames.append(local_space_frame)
     return local_space_frames
