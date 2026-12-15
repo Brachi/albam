@@ -6,6 +6,7 @@ is written, which is what the two _calculate_offsets passes are for.
 """
 from collections import Counter
 from io import BytesIO
+from types import SimpleNamespace
 
 import bpy
 from kaitaistruct import KaitaiStream
@@ -14,28 +15,42 @@ from mathutils import Quaternion, Vector
 from ....exceptions import AlbamCheckFailure
 from ....registry import blender_registry
 from ....vfs import VirtualFileData
-from ..bone import get_anim_retarget, get_chain_target
+from ..bone import get_anim_retarget, get_chain_target, get_chain_target_space
 from ..structs.lmt import Lmt
 from .animation_import import (
+    ENGINE_STATE_IDS,
+    FINAL_POSE_APPS,
     LMT_ASSET_TYPE,
     ROOT_MOTION_BONE_ID,
+    _assign_action,
     _block_props,
+    _capture_rig_state,
+    _chain_target_space,
     _create_bone_mapping,
+    _final_pose_chain_entries,
+    _mute_chain_ik,
+    _reset_pose_for_sampling,
+    _restore_rig_state,
+    _table_chains,
     get_block_index,
     get_track_keys,
 )
 from .keyframes import (
     APPID_VERSION_MAPPER,
+    AXIS_FILE_TO_BLENDER,
     ActionKey,
     BONE_TRACK_TYPES,
     BOUNDS_BUFF_TYPES,
     LMTKeyFrames,
+    USAGE,
     blender_rotation_to_file,
 )
 
 # The carrier bone the importer creates for animation id 255; its rest rotation
 # is applied on both sides of a stored rotation (see animation_import).
 ROOT_MOTION_BONE_NAME = "root_motion"
+_FILE_TO_BLENDER = AXIS_FILE_TO_BLENDER.to_matrix()
+_BLENDER_TO_FILE = _FILE_TO_BLENDER.inverted()
 
 
 def _local_space_to_parent_translation(frame, pose_bone, app_id):
@@ -52,6 +67,11 @@ def _local_space_to_parent_translation(frame, pose_bone, app_id):
     # leave the same way. Only marked goals qualify: ids 19 and 23 are ordinary
     # foot tracks in files that declare no chain.
     if get_chain_target(pose_bone, app_id):
+        if get_chain_target_space(pose_bone, app_id) == "neck":
+            # Import kept the file's neck-local hand target as the control
+            # bone's own pose (the neck parent supplies the rest): undo only
+            # the Y-up -> Z-up axis swap.
+            return Vector((frame.x, frame.z, -frame.y))
         # inverse of the import: the goal's offset is in the bone's own axes,
         # offset from its rest head, and the file wants model-space Y-up
         world_blender = bone.matrix_local.to_quaternion() @ frame \
@@ -129,6 +149,9 @@ def _serialize_lmt_track(armature, tracks, mapping, app_id):
         scale = {}
         pose_bone = armature.pose.bones.get(bone_name)
         bone_index = mapping.get(bone_name)
+        neck_goal = (pose_bone is not None and
+                     get_chain_target(pose_bone, app_id) and
+                     get_chain_target_space(pose_bone, app_id) == "neck")
         for frame, action_key in bone_tracks.items():
             if action_key.location is not None:
                 kf = action_key.location
@@ -141,7 +164,11 @@ def _serialize_lmt_track(armature, tracks, mapping, app_id):
                 # from the file's Y-up axes into Blender's Z-up ones. Undo both,
                 # or the generated track is up to 158 degrees from the file it
                 # came from while a plain repack stays byte exact.
-                if pose_bone is not None:
+                if neck_goal:
+                    # Import wrote the neck-local target directly as this
+                    # bone's pose; no rest frame was subtracted.
+                    value = action_key.rotation_quaternion
+                elif pose_bone is not None:
                     rest_rotation = pose_bone.bone.matrix_local.to_quaternion()
                     if pose_bone.name == ROOT_MOTION_BONE_NAME:
                         # the import applied the rest on both sides of the
@@ -259,6 +286,262 @@ def _update_track_data(bl_obj, encoded_tracks, action, app_id, stored_by_action)
     tracks_props.source_action = action
 
 
+def _export_chain_specs(armature, app_id, items, mapping):
+    """The block's original limb chains, read from its stored source tracks."""
+    adapters = [
+        SimpleNamespace(idx_anim_map=item.bone_index, usage=item.usage)
+        for item in items]
+    chains, _names = _table_chains(adapters, app_id)
+    entries = _final_pose_chain_entries(armature, app_id, chains, mapping)
+    specs = {}
+    for root, mid, end, goal, _length, _name in entries:
+        space = _chain_target_space(app_id, goal)
+        specs[goal] = {
+            "kind": "arm" if space == "neck" else "leg",
+            "root": mapping.get(str(root)),
+            "mid": mapping.get(str(mid)),
+            "end": mapping.get(str(end)),
+            "end_id": end,
+            "goal": mapping.get(str(goal)),
+            "goal_id": goal,
+            "neck": mapping.get("3") if space == "neck" else None,
+        }
+    return specs
+
+
+def _classify_export_tracks(armature, items, specs, app_id, mapping):
+    """Classify each stored source track as raw, target, bend or ordinary."""
+    engine_ids = ENGINE_STATE_IDS.get(app_id, ())
+    leg_by_end = {
+        spec["end_id"]: spec for spec in specs.values()
+        if spec["kind"] == "leg"
+    }
+    roles = []
+    for item in items:
+        if item.bone_index in engine_ids:
+            roles.append((item, "raw", None, None))
+            continue
+        spec = specs.get(item.bone_index)
+        if spec is not None and item.usage in (0, 1):
+            roles.append((item, "target", spec, None))
+            continue
+        leg_spec = leg_by_end.get(item.bone_index)
+        if leg_spec is not None and item.usage == 0:
+            roles.append((item, "bend", leg_spec, None))
+            continue
+        if item.usage not in (0, 1, 2):
+            roles.append((item, "raw", None, None))
+            continue
+        bone_name = mapping.get(str(item.bone_index))
+        if bone_name is None or bone_name not in armature.pose.bones:
+            roles.append((item, "raw", None, None))
+            continue
+        roles.append((item, "ordinary", None, bone_name))
+    return roles
+
+
+def _aligned_quaternions(values):
+    result = []
+    previous = None
+    for value in values:
+        rotation = Quaternion(value)
+        rotation.normalize()
+        if previous is not None and rotation.dot(previous) < 0:
+            rotation.negate()
+        result.append(rotation)
+        previous = rotation.copy()
+    return result
+
+
+def _sample_final_pose(armature, action, frame_count, local_names,
+                       world_names):
+    """Evaluate the final-pose Action at every source frame.
+
+    The rig is restored afterwards; export must not leave the user on a
+    sampled frame or with a different action assigned.
+    """
+    scene = bpy.context.scene
+    state = _capture_rig_state(armature, scene)
+    local = {name: [] for name in local_names}
+    world = {name: [] for name in world_names}
+    try:
+        _mute_chain_ik(armature)
+        _reset_pose_for_sampling(armature)
+        _assign_action(armature, action)
+        for frame in range(1, frame_count + 1):
+            scene.frame_set(frame)
+            for name in local_names:
+                pose_bone = armature.pose.bones.get(name)
+                if pose_bone is None:
+                    raise ValueError(
+                        f"Armature {armature.name!r} has no pose bone {name!r}")
+                local[name].append((
+                    pose_bone.location.copy(),
+                    pose_bone.rotation_quaternion.copy(),
+                    pose_bone.scale.copy()))
+            for name in world_names:
+                pose_bone = armature.pose.bones.get(name)
+                if pose_bone is None:
+                    raise ValueError(
+                        f"Armature {armature.name!r} has no pose bone {name!r}")
+                world[name].append(pose_bone.matrix.copy())
+    finally:
+        _restore_rig_state(armature, scene, state)
+    return local, world
+
+
+def _export_chain_values(armature, app_id, version, specs, world_samples):
+    """Turn the final goal/foot poses back into source controller values."""
+    root_motion_rest_inv = None
+    if ROOT_MOTION_BONE_NAME in armature.data.bones:
+        root_motion_rest_inv = armature.data.bones[
+            ROOT_MOTION_BONE_NAME].matrix_local.inverted_safe()
+    result = {}
+    for goal_id, spec in specs.items():
+        positions = []
+        rotations = []
+        bends = []
+        for index in range(len(world_samples[spec["goal"]])):
+            goal_world = world_samples[spec["goal"]][index]
+            if spec["kind"] == "leg":
+                root_motion_world = world_samples.get(ROOT_MOTION_BONE_NAME)
+                if root_motion_world is not None:
+                    delta = root_motion_world[index] @ root_motion_rest_inv
+                    model_target = delta.inverted_safe() @ goal_world
+                else:
+                    model_target = goal_world
+                positions.append(_BLENDER_TO_FILE @ model_target.translation)
+                rotations.append(blender_rotation_to_file(
+                    model_target.to_quaternion(), version))
+                foot_world = world_samples[spec["end"]][index]
+                bends.append(
+                    goal_world.to_quaternion().inverted()
+                    @ foot_world.to_quaternion())
+            else:
+                neck_world = world_samples[spec["neck"]][index]
+                relative = neck_world.inverted_safe() @ goal_world
+                positions.append(_BLENDER_TO_FILE @ relative.translation)
+                rotations.append(blender_rotation_to_file(
+                    relative.to_quaternion(), version))
+        result[goal_id] = {
+            "position": positions,
+            "rotation": _aligned_quaternions(rotations),
+            "bend": _aligned_quaternions(bends) if bends else None,
+        }
+    return result
+
+
+def _set_dense_item_track(item, version, values):
+    """Replace one source track with dense keys for edited pose data."""
+    track_type = USAGE[item.usage]
+    if track_type == "rotation_quaternion":
+        values = _aligned_quaternions(values)
+        kf_type = 6
+    else:
+        values = [Vector(value) for value in values]
+        kf_type = 9
+    frame_values = {frame: value for frame, value in enumerate(values, 1)}
+    keyframes = LMTKeyFrames()
+    keyframes.version = version
+    keyframes.track_type = track_type
+    keyframes.encode_framedata(
+        kf_type, item.bone_index, frame_values, item.usage)
+    if not keyframes.encoded_frames:
+        raise ValueError(
+            f"Could not encode source track {item.bone_index}/{item.usage}")
+    encoded = keyframes.encoded_frames[-1]
+    item.buffer_type = encoded.buffer_type
+    item.raw_data = encoded.data
+    item.track_bounds.clear()
+
+
+def _ordinary_rotation_value(armature, bone_name, rotation, version):
+    rest = armature.data.bones[bone_name].matrix_local.to_quaternion()
+    value = rest @ rotation
+    if bone_name == ROOT_MOTION_BONE_NAME:
+        value = rest @ rotation @ rest.inverted()
+    return blender_rotation_to_file(value, version)
+
+
+def _ordinary_location_value(pose_bone, location, app_id):
+    """Inverse of the parent-space conversion used for an imported location."""
+    animation_id = get_anim_retarget(pose_bone, app_id).split("_")[0]
+    if pose_bone.parent is None:
+        if animation_id in ("0", "255"):
+            # Root and root-motion tracks were imported through the bone's own
+            # rest matrix, not through a parent-relative offset. The legacy
+            # helper's parentless branch swaps the components the wrong way for
+            # these two, which showed up as a whole-character offset on roundtrip.
+            rest = pose_bone.bone.matrix_local
+            return _BLENDER_TO_FILE @ (rest @ Vector(location))
+        # A bone the .mod did not provide (typically a helper) was imported
+        # without a parent-space conversion; the action value is the file
+        # value already. The legacy helper would apply the rest matrix here
+        # and move it, which was visible as a constant 7 cm offset on id 60.
+        return Vector(location)
+    return _local_space_to_parent_translation(
+        Vector(location), pose_bone, app_id)
+
+
+def _regenerate_final_pose_block(bl_obj, armature, app_id, action, mapping):
+    """Export one source block whose editable state is its final-pose Action."""
+    custom_props = _block_custom_properties(bl_obj, app_id)
+    items = list(_block_tracks(bl_obj, app_id))
+    frame_count = _block_length(action, None, custom_props)
+    if not items or frame_count < 1:
+        return frame_count
+    specs = _export_chain_specs(armature, app_id, items, mapping)
+    roles = _classify_export_tracks(armature, items, specs, app_id, mapping)
+    if not any(role != "raw" for _item, role, _spec, _bone in roles):
+        return frame_count
+
+    local_names = set()
+    for _item, role, _spec, bone_name in roles:
+        if role == "ordinary":
+            local_names.add(bone_name)
+    world_names = set()
+    for spec in specs.values():
+        world_names.add(spec["goal"])
+        world_names.add(spec["end"])
+        if spec["kind"] == "arm" and spec["neck"]:
+            world_names.add(spec["neck"])
+        if (spec["kind"] == "leg" and
+                ROOT_MOTION_BONE_NAME in armature.pose.bones):
+            world_names.add(ROOT_MOTION_BONE_NAME)
+    local_samples, world_samples = _sample_final_pose(
+        armature, action, frame_count, sorted(local_names), sorted(world_names))
+    version = APPID_VERSION_MAPPER[app_id]
+    chain_values = _export_chain_values(
+        armature, app_id, version, specs, world_samples) if specs else {}
+
+    for item, role, spec, bone_name in roles:
+        if role == "raw":
+            continue
+        if role == "target":
+            values_by_kind = chain_values[spec["goal_id"]]
+            values = (values_by_kind["position"] if item.usage == 1
+                      else values_by_kind["rotation"])
+        elif role == "bend":
+            values = chain_values[spec["goal_id"]]["bend"]
+        else:
+            samples = local_samples[bone_name]
+            pose_bone = armature.pose.bones[bone_name]
+            if item.usage == 0:
+                values = [
+                    _ordinary_rotation_value(
+                        armature, bone_name, rotation, version)
+                    for _location, rotation, _scale in samples]
+            elif item.usage == 1:
+                values = [
+                    _ordinary_location_value(pose_bone, location, app_id)
+                    for location, _rotation, _scale in samples]
+            else:
+                values = [
+                    Vector(scale) for _location, _rotation, scale in samples]
+        _set_dense_item_track(item, version, values)
+    return frame_count
+
+
 def _get_action_fcurves(action, armature):
     """Every fcurve `action` holds, whichever container it keeps them in.
 
@@ -281,13 +564,18 @@ def _get_action_fcurves(action, armature):
 
 
 def _generate_track_from_action(armature, bl_objects, app_id):
-    mapping = _create_bone_mapping(armature, app_id)
-    mapping = {value: key for key, value in mapping.items()}
+    anim_to_bone = _create_bone_mapping(armature, app_id)
+    mapping = {value: key for key, value in anim_to_bone.items()}
     lengths = {}  # bl_obj name -> num_frames, for the blocks regenerated here
     stored_by_action = _stored_track_data_by_action(app_id)
     for bl_obj in bl_objects:
         tracks = {}  # bone_name -> frame -> ActionKey
         custom_props = _block_custom_properties(bl_obj, app_id)
+        if (app_id in FINAL_POSE_APPS and custom_props.generate_new and
+                custom_props.action):
+            lengths[bl_obj.name] = _regenerate_final_pose_block(
+                bl_obj, armature, app_id, custom_props.action, anim_to_bone)
+            continue
         if custom_props.generate_new and custom_props.action:
             action = custom_props.action
             fcurves = _get_action_fcurves(action, armature)
@@ -872,6 +1160,7 @@ def _fix_last_motion_header_padding(dst_lmt):
 @blender_registry.register_export_function(app_id="re5", extension="lmt")
 @blender_registry.register_export_function(app_id="dmc4se", extension="lmt")
 @blender_registry.register_export_function(app_id="rev1", extension="lmt")
+@blender_registry.register_export_function(app_id="re6", extension="lmt")
 def export_lmt(bl_obj):
     asset = bl_obj.albam_asset
     app_id = asset.app_id

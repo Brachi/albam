@@ -18,10 +18,13 @@ wrong space misses by most of a limb.
 """
 import json
 import os
+from types import SimpleNamespace
 
 import bpy
 import pytest
 
+from albam.engines.mtfw.animation.animation_import import (
+    _chain_target_space, _is_chain_goal_track, _table_chains, get_track_keys)
 from tests.mtfw.conftest import _pose_restored, action_fcurves
 from tests.mtfw.scripts.catalog_paths import resolve_hashes
 
@@ -52,6 +55,73 @@ def test_dataset_hashes_are_in_catalog():
         for key in ("mod_path_hash", "lmt_path_hash"):
             assert entry[key] in catalog_hashes, (
                 f"{entry[key]!r} ({entry['app_id']}) is not in {catalog_path!r}")
+
+
+def _track(idx, usage):
+    return SimpleNamespace(idx_anim_map=idx, usage=usage)
+
+
+def test_re6_arm_chains_accept_a_keyed_lowerarm():
+    """The elbow is part of the RE6/REV2 arm chains, not a sign of FK."""
+    tracks = [
+        _track(6, 0), _track(7, 0), _track(8, 0), _track(8, 1),
+        _track(11, 0), _track(12, 0), _track(13, 0), _track(13, 1),
+    ]
+    chains, names = _table_chains(tracks, "re6")
+    assert chains == {8: 3, 13: 3}
+    assert names == {8: "IK_Hand.R", 13: "IK_Hand.L"}
+    assert _chain_target_space("re6", 8) == "neck"
+    assert _chain_target_space("re6", 13) == "neck"
+
+
+def test_rev2_shares_the_re6_arm_chains():
+    tracks = [
+        _track(6, 0), _track(7, 0), _track(8, 0), _track(8, 1),
+        _track(11, 0), _track(12, 0), _track(13, 0), _track(13, 1),
+    ]
+    chains, names = _table_chains(tracks, "rev2")
+    assert chains == {8: 3, 13: 3}
+    assert names == {8: "IK_Hand.R", 13: "IK_Hand.L"}
+
+
+def test_re6_arm_chain_needs_a_keyed_upperarm_root():
+    """A wrist with both channels but no arm root is not an authored IK chain."""
+    tracks = [
+        _track(7, 0), _track(8, 0), _track(8, 1),
+        _track(12, 0), _track(13, 0), _track(13, 1),
+    ]
+    chains, _names = _table_chains(tracks, "re6")
+    assert chains == {}
+
+
+def test_dmc4se_does_not_get_arm_chains():
+    tracks = [
+        _track(6, 0), _track(7, 0), _track(8, 0), _track(8, 1),
+        _track(11, 0), _track(12, 0), _track(13, 0), _track(13, 1),
+    ]
+    chains, _names = _table_chains(tracks, "dmc4se")
+    assert chains == {}
+
+
+def test_a_keyed_knee_still_keeps_the_leg_fk():
+    """Keyed knees mean the block authored the legs itself; no IK constraint."""
+    tracks = [
+        _track(16, 0), _track(17, 0), _track(19, 0), _track(19, 1),
+        _track(20, 0), _track(21, 0), _track(23, 0), _track(23, 1),
+    ]
+    chains, _names = _table_chains(tracks, "re6")
+    assert chains == {}
+    assert _chain_target_space("re6", 19) == "model"
+    assert _chain_target_space("re6", 23) == "model"
+
+
+def test_goal_channels_stay_on_the_chain_when_usage_order_reverses():
+    """RE6 hands key translation before rotation, so the second key is "<id>_1"."""
+    keys = get_track_keys([(8, 1), (8, 0)])
+    assert keys == ["8", "8_1"]
+    # The pre-import armature has the hand mapped as "8", not the synthetic
+    # control key "8_1"; the second channel still belongs to the goal.
+    assert _is_chain_goal_track(8, {8: 3}, {"8": "hand"})
 
 
 @pytest.fixture(scope="session")

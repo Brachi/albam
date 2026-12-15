@@ -60,6 +60,16 @@ class ModBoneCustomProperties(bpy.types.PropertyGroup):
         default=False,
         options=set(),
     )
+    # Version 67 does not store every limb goal in the same space: feet are
+    # absolute model-space points, while the hands in RE6/REV2 are relative to
+    # the neck (anim id 3). The control bone has to follow that space, and
+    # export has to undo the same conversion it imported.
+    chain_target_space: bpy.props.StringProperty(
+        name="Chain Target Space",
+        description="Space a chain goal is stored in: 'model' or 'neck'",
+        default="",
+        options=set(),
+    )
 
 
 def get_bone_custom_properties(pose_bone, app_id):
@@ -86,6 +96,14 @@ def get_chain_target(pose_bone, app_id):
 
 def set_chain_target(pose_bone, app_id):
     get_bone_custom_properties(pose_bone, app_id).chain_target = True
+
+
+def get_chain_target_space(pose_bone, app_id):
+    return get_bone_custom_properties(pose_bone, app_id).chain_target_space or "model"
+
+
+def set_chain_target_space(pose_bone, app_id, value):
+    get_bone_custom_properties(pose_bone, app_id).chain_target_space = value
 
 
 def get_mirror(pose_bone, app_id):

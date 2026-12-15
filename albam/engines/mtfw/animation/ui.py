@@ -7,6 +7,7 @@ before the operator can run at all.
 import bpy
 
 from ....registry import blender_registry
+from .animation_import import FINAL_POSE_APPS
 
 
 def filter_armatures(self, obj):
@@ -22,11 +23,9 @@ class ImportOptionsLMT(bpy.types.PropertyGroup):
         name="Build IK",
         default=False,
         description=(
-            "Add the game's own IK chains to the rig as constraints, so the pose "
-            "Blender shows is the one the game solves. Only the games whose chain "
-            "table is known (Devil May Cry 4 Special Edition) are supported; the "
-            "file itself stores no IK, and export keeps writing the animation's "
-            "own curves"),
+            "Legacy option for games imported with live IK constraints (Devil "
+            "May Cry 4 Special Edition). RE6 and Revelations 2 solve their limb "
+            "controllers into final-pose Actions automatically."),
     )
 
 
@@ -34,7 +33,8 @@ class ImportOptionsLMT(bpy.types.PropertyGroup):
 def draw_lmt_options(panel_instance, context):
     panel_instance.bl_label = "LMT Options"
     panel_instance.layout.prop(context.scene.albam.import_options_lmt, 'armature')
-    panel_instance.layout.prop(context.scene.albam.import_options_lmt, 'build_ik')
+    if context.scene.albam.apps.app_selected not in FINAL_POSE_APPS:
+        panel_instance.layout.prop(context.scene.albam.import_options_lmt, 'build_ik')
 
 
 @blender_registry.register_import_options_custom_poll_func(extension='lmt')
