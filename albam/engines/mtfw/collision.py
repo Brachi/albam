@@ -44,7 +44,7 @@ APPID_SBC_CLASS_MAPPER = {
     "re0": Sbc21,
     "re1": Sbc21,
     "re5": Sbc156,
-    "dmc4": Sbc21,
+    "dmc4": Sbc156,
     "dmc4se": Sbc21,
     "re6": Sbc211,
     "rev1": Sbc21,
