@@ -31,39 +31,27 @@ _file_rotation_to_blender = file_rotation_to_blender
 HACKY_BONE_INDEX_IK_FOOT_RIGHT = 19
 HACKY_BONE_INDEX_IK_FOOT_LEFT = 23
 
-# The IK chains each game hardcodes, as (root, mid, effector, control name).
+# The IK chains RE6/REV2 complete from their own controller tracks.
 #
-# Version 67 .lmt files carry no IK at all: joint_type is 0 on every track, and
-# the game applies its own solver at runtime from a uCnsIK/cCnsIK object that
-# each class sets up in its own setup(). For Devil May Cry 4 Special Edition
-# those are static tables in the executable, and all five player classes pass
-# the same six anim ids - [14,15,16,18,19,20] - three per leg to
-# cLegIkCtrl::init, which forwards them to cCnsIK::setBone0No/setBone1No/
-# setEffNo. uModel->bone_map then resolves each id to a joint. See
-# re5-dmc4/LMT67_IK.md §11 for the five setup() call sites and their tables.
+# Version 67 .lmt files carry no IK declarations: joint_type is 0 on every
+# track. For RE6/REV2 the file still says where it stopped on a limb by keying
+# the chain's goal - position and rotation, on ids 19/23 for feet and 8/13 for
+# hands - while leaving the middle joint unkeyed. Everything else is ordinary
+# skeletal animation; this table is only the shape that turns those controller
+# tracks into the final limb pose on import.
 #
-# The numbers are anim ids, not bone indices, which is why they are the same
-# here as the ids the tracks use. Entries are
-# (root, middle joint, last joint, goal, chain length, control bone name).
+# DMC4SE's player legs have a runtime cLegIkCtrl in the executable (the static
+# tables pass [14,15,16] and [18,19,20]), but the LMT does not declare that
+# layer. Its tracks are imported as ordinary skeletal channels, with no table
+# chains.
 #
-# Legs use four ids, hip -> knee -> ankle -> foot, where the foot carries the
-# goal's position and rotation. Shipped DMC4SE files show it: 138 of the 142
-# blocks in pl2000AcA.lmt put position channels on 19 and 23 and key 17 and 21
-# not at all (re5-dmc4/ALBAM_IK_V67_ALGO.md, which also measured it on REV2).
-# DMC4SE also has a three-id leg shape from the executable's tables
-# (re5-dmc4/LMT67_IK.md §11): [14,15,16,18,19,20].
-#
-# The arms of RE6/REV2 use 6 -> 7 -> 8 and 11 -> 12 -> 13. Their elbow (7/12)
-# is usually keyed, so unlike a leg chain the middle joint's track is not a
-# sign that the limb is ordinary FK. Their goal, ids 8/13, is stored relative
-# to the neck (anim id 3), not in model space - see CHAIN_TARGET_SPACE below.
+# Entries are (root, middle joint, last joint, goal, chain length, control
+# bone name). Legs use four ids, hip -> knee -> ankle -> foot. Arms are
+# 6 -> 7 -> 8 and 11 -> 12 -> 13; the lowerarm (7/12) is keyed in the arm's
+# blocks and carries the bend, so an arm chain is accepted whether or not its
+# middle joint has a track. Their goal, ids 8/13, is stored relative to the
+# neck (anim id 3), not in model space - see CHAIN_TARGET_SPACE below.
 IK_CHAIN_TABLE = {
-    "dmc4se": (
-        (16, 17, 18, 19, 3, "IK_Foot.R"),
-        (20, 21, 22, 23, 3, "IK_Foot.L"),
-        (14, 15, 16, 16, 3, "IK_Leg.R"),
-        (18, 19, 20, 20, 3, "IK_Leg.L"),
-    ),
     "rev2": (
         (16, 17, 18, 19, 4, "IK_Foot.R"),
         (20, 21, 22, 23, 4, "IK_Foot.L"),
@@ -151,11 +139,13 @@ def get_block_index(anim_object, app_id):
     return block_index if block_index >= 0 else 0
 
 
-@blender_registry.register_import_function(app_id="re5", extension='lmt', albam_asset_type="ANIMATION")
-@blender_registry.register_import_function(app_id="dmc4se", extension='lmt', albam_asset_type="ANIMATION")
+@blender_registry.register_import_function(app_id="re0", extension='lmt', albam_asset_type="ANIMATION")
+@blender_registry.register_import_function(app_id="re1", extension='lmt', albam_asset_type="ANIMATION")
 @blender_registry.register_import_function(app_id="rev1", extension='lmt', albam_asset_type="ANIMATION")
 @blender_registry.register_import_function(app_id="rev2", extension='lmt', albam_asset_type="ANIMATION")
+@blender_registry.register_import_function(app_id="re5", extension='lmt', albam_asset_type="ANIMATION")
 @blender_registry.register_import_function(app_id="re6", extension='lmt', albam_asset_type="ANIMATION")
+@blender_registry.register_import_function(app_id="dmc4se", extension='lmt', albam_asset_type="ANIMATION")
 def load_lmt(vfile, context):
     app_id = vfile.app_id
     lmt_bytes = vfile.get_bytes()
@@ -218,9 +208,7 @@ def load_lmt(vfile, context):
                 entry[2] for entry in active_entries
                 if _chain_target_space(app_id, entry[3]) != "neck"}
         else:
-            chains, chain_names = _block_chains(
-                block.block_header.tracks, lmt_ver, app_id,
-                build_ik=bool(context.scene.albam.import_options_lmt.build_ik))
+            chains, chain_names = _find_chains(block.block_header.tracks, lmt_ver), {}
             active_entries = []
             valid_goals = set()
             needed_bends = set()
@@ -1023,12 +1011,9 @@ def _find_chains(tracks, version):
       Read from the root track's joint_type rather than matched against bone ids,
       because the same value marks different limbs on different skeletons.
 
-      Version 67's chains are the same skeleton's limbs, but the file no longer
-      says where they start or how long they are: DMC4SE's feet are still anim
-      ids 19 and 23 (140 of the 142 motions in pl2000AcA.lmt put a position
-      channel on exactly those two), while 51 also names the chain root through
-      joint_type, which 67 leaves at 0. Rebuilding the IK rig there needs the
-      game's own anim id -> chain table, which no shipped file holds.
+      Version 67 leaves joint_type at 0 everywhere. Its runtime leg IK (for
+      example DMC4SE's cLegIkCtrl) is configured outside the LMT, so this
+      function cannot infer chains there.
       """
     chains = {}
     if version != 51:
@@ -1073,15 +1058,6 @@ def _table_chains(tracks, app_id):
         chains[goal] = chain_length
         names[goal] = name
     return chains, names
-
-
-def _block_chains(tracks, version, app_id, build_ik):
-    """Both sources of chains: the game's table, or version 51's joint types."""
-    if build_ik:
-        chains, names = _table_chains(tracks, app_id)
-        if chains:
-            return chains, names
-    return _find_chains(tracks, version), {}
 
 
 def _is_chain_goal_track(track_bone_index, chains, mapping):

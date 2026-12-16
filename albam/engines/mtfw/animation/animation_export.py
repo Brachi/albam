@@ -58,10 +58,15 @@ def _local_space_to_parent_translation(frame, pose_bone, app_id):
     anim_bone_id = get_anim_retarget(pose_bone, app_id).split("_")[0]
 
     if bone.parent is None:
-        if anim_bone_id in ("0", "255") or anim_bone_id.startswith("254"):
-            rest = bone.matrix_local.to_translation()
-            offset = Vector((frame.x + rest.x, frame.z + rest.z, frame.y + rest.y))
-            return Vector((offset.x, offset.z, -offset.y))
+        if anim_bone_id in ("0", "255"):
+            # The importer turns these parentless tracks through the bone's own
+            # rest matrix (not a parent-relative offset); undo that matrix.
+            return _BLENDER_TO_FILE @ (bone.matrix_local @ Vector(frame))
+        if anim_bone_id.startswith("254"):
+            # Anibone 254 is RE5's virtual camera/shape channel, not a model
+            # joint. The importer leaves its parentless location values in
+            # file space, so write them back untouched.
+            return Vector(frame)
 
     # A chain's goal was imported without a parent-space conversion, so it must
     # leave the same way. Only marked goals qualify: ids 19 and 23 are ordinary
@@ -1154,13 +1159,13 @@ def _fix_last_motion_header_padding(dst_lmt):
     last_block.block_header._check()
 
 
-# re5 (version 51) and DMC4SE (version 67). The other version 67 apps stay
-# unregistered: only DMC4SE has shipped .lmt files to check a round trip
-# against, and 67 lays its blocks out differently from 51 in every section.
-@blender_registry.register_export_function(app_id="re5", extension="lmt")
-@blender_registry.register_export_function(app_id="dmc4se", extension="lmt")
+@blender_registry.register_export_function(app_id="re0", extension="lmt")
+@blender_registry.register_export_function(app_id="re1", extension="lmt")
 @blender_registry.register_export_function(app_id="rev1", extension="lmt")
+@blender_registry.register_export_function(app_id="rev2", extension="lmt")
+@blender_registry.register_export_function(app_id="re5", extension="lmt")
 @blender_registry.register_export_function(app_id="re6", extension="lmt")
+@blender_registry.register_export_function(app_id="dmc4se", extension="lmt")
 def export_lmt(bl_obj):
     asset = bl_obj.albam_asset
     app_id = asset.app_id

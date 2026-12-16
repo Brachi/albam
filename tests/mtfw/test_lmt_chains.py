@@ -94,13 +94,22 @@ def test_re6_arm_chain_needs_a_keyed_upperarm_root():
     assert chains == {}
 
 
-def test_dmc4se_does_not_get_arm_chains():
-    tracks = [
-        _track(6, 0), _track(7, 0), _track(8, 0), _track(8, 1),
-        _track(11, 0), _track(12, 0), _track(13, 0), _track(13, 1),
-    ]
-    chains, _names = _table_chains(tracks, "dmc4se")
-    assert chains == {}
+def test_dmc4se_has_no_lmt_chain_table():
+    """DMC4SE's runtime leg IK is not declared by LMT; import stays FK."""
+    patterns = {
+        "arm": [
+            _track(6, 0), _track(7, 0), _track(8, 0), _track(8, 1),
+            _track(11, 0), _track(12, 0), _track(13, 0), _track(13, 1),
+        ],
+        "old_foot_r": [_track(16, 0), _track(18, 0), _track(19, 0), _track(19, 1)],
+        "old_foot_l": [_track(20, 0), _track(22, 0), _track(23, 0), _track(23, 1)],
+        "executable_leg_r": [_track(14, 0), _track(16, 0), _track(16, 1)],
+        "executable_leg_l": [_track(18, 0), _track(20, 0), _track(20, 1)],
+    }
+    for name, tracks in patterns.items():
+        chains, names = _table_chains(tracks, "dmc4se")
+        assert chains == {}, name
+        assert names == {}, name
 
 
 def test_a_keyed_knee_still_keeps_the_leg_fk():
