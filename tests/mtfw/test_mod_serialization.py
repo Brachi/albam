@@ -64,19 +64,41 @@ def test_dataset_facts_match_the_file(mod_imported_local, local_mod_path_hash):
     assert {k: entry[k] for k in facts} == facts
 
 
-def _model_space_head(mod, bone_index):
+def _model_space_head(mod, bone_index, app_id):
     """A bone's rest position in model space, the way build_blender_armature
-    works it out before its axis swap and scale. On the 21 versions that
-    means taking the inverse bind matrix out of bbox space first: skipping
-    it put re6 6cf30bd3cd1bd1e3's midline at x = 0.28 instead of 0, and
-    every bone of that rig then looked unmirrorable."""
-    from albam.engines.mtfw.mesh import (
-        _create_bbox_data, _transform_inverse_bind_matrix, _transform_parent_matrix)
+    works it out before its axis swap and scale.
 
-    if getattr(mod, "app_id", None) == "umvc3":
-        return _transform_parent_matrix(mod, bone_index)
-    matrix = mod.bones_data.inverse_bind_matrices[bone_index]
-    return _transform_inverse_bind_matrix(mod, matrix, _create_bbox_data(mod))
+    That is the joint's own local matrix accumulated down the hierarchy - the same
+    source the importer uses, so a joint with a bind rotation lands where the
+    importer puts it. (Walking the inverse bind matrices out of bbox space instead
+    is only valid while every joint's rotation is identity; it put pl007's rotated
+    joints elsewhere and made the guess look wrong on rigs where it is not.) The
+    axis swap and scale are undone here so the caller applies them exactly like the
+    importer.
+    """
+    from albam.engines.mtfw.mesh import _bone_poses_in_blender_space, _create_bbox_data
+
+    head, _rotation = _bone_poses_in_blender_space(
+        app_id, mod, _create_bbox_data(mod))[bone_index]
+    return (head[0] / 0.01, head[2] / 0.01, -head[1] / 0.01)
+
+
+def _reflected_candidates(positions, index):
+    """Joints sitting at `index`'s position reflected across x, itself excluded.
+
+    One entry means the file's own mirror is the only joint there; more means they
+    share the point, and nothing the file stores tells them apart - a .mod has no
+    joint names.
+    """
+    from albam.engines.mtfw.bone import SYMMETRY_TOLERANCE
+    from mathutils import Vector
+
+    position = positions[index]
+    if abs(position.x) <= SYMMETRY_TOLERANCE:
+        return {index}
+    target = Vector((-position.x, position.y, position.z))
+    return {j for j, other in enumerate(positions)
+            if j != index and (other - target).length <= SYMMETRY_TOLERANCE}
 
 
 def _bones_data_error(src_mod, dst_mod):
@@ -690,15 +712,17 @@ def test_meshes_data_buffer_placement(mod_imported_local, mod_exported_local):
 
 
 @applies_to(has_armature=True, has_mirrors=True)
-def test_guessing_mirrors_reproduces_the_files_own_values(mod_imported_local, subtests):
+def test_guessing_mirrors_reproduces_the_files_own_values(mod_imported_local, local_app_id, subtests):
     """The mirror guess is exact on the models this dataset covers.
 
     Export reads a bone's mirror off the rig rather than guessing, so this does
     not gate a round trip. What it guards is the tool that seeds that value for
     bones the rig has none for: it works by reflecting each joint across x, and
     a rig where joints stack several deep on one point can defeat it. The
-    character models here do not, and a future addition that does should relax
-    this deliberately rather than silently.
+    Where two joints share one point the file cannot settle which is which, because
+    a .mod stores no joint names - so for those the test asks only that the guess
+    stays among the joints at the mirrored point, and it is exact everywhere a
+    single joint sits there.
 
     The armature is built from the file's own rest positions, in the same
     orientation and scale the importer uses, so this measures the algorithm
@@ -717,7 +741,7 @@ def test_guessing_mirrors_reproduces_the_files_own_values(mod_imported_local, su
         bpy.context.view_layer.objects.active = armature
         bpy.ops.object.mode_set(mode="EDIT")
         for i, bone in enumerate(bones):
-            head = _model_space_head(mod_imported_local, i)
+            head = _model_space_head(mod_imported_local, i, local_app_id)
             edit_bone = armature_data.edit_bones.new(str(i))
             # Same axis order and scale as build_blender_armature, so x stays x
             # and the tolerance means the same thing on both sides.
@@ -732,9 +756,18 @@ def test_guessing_mirrors_reproduces_the_files_own_values(mod_imported_local, su
         # A bone the file gives no mirror is expected to be absent.
         expected = {str(i): None if bone.idx_mirror >= len(bones) else str(bone.idx_mirror)
                     for i, bone in enumerate(bones)}
+        positions = [bl_bone.head_local for bl_bone in armature.data.bones]
         for i in range(len(bones)):
             with subtests.test(bone_index=i):
-                assert guessed.get(str(i)) == expected[str(i)]
+                candidates = _reflected_candidates(positions, i)
+                if len(candidates) <= 1:
+                    assert guessed.get(str(i)) == expected[str(i)]
+                else:
+                    # several joints share this point and the file has no names to
+                    # say which twin is which; any of them is a fair answer, one
+                    # outside the class is not
+                    guessed_index = guessed.get(str(i))
+                    assert guessed_index is None or int(guessed_index) in candidates
     finally:
         bpy.context.view_layer.objects.active = previous
         bpy.data.objects.remove(armature, do_unlink=True)

@@ -14,5 +14,13 @@
     {
         "app_id": "dmc4",
         "tex_path_hash": "1b2ecdf2c05f6714"
+    },
+    {
+        "app_id": "dmc4se",
+        "tex_path_hash": "7f0bd30f7d1311a7"
+    },
+    {
+        "app_id": "dmc4se",
+        "tex_path_hash": "535dd3e68347798b"
     }
 ]

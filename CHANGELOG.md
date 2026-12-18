@@ -10,6 +10,64 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Support for Resident Evil 4 UHD: import and export of characters and enemies, room
   import, and repacking edited files back into the game's archives. See
   `docs/modding-a-character.md` for the full edit-and-repack workflow.
+- Import support for Devil May Cry 4 Special Edition, as its own app: it is a
+  later engine generation than the 2008 game albam already reads under "dmc4"
+  (mod 210 with the materials in a separate .mrl, textures 158/159, version 7
+  archives). A vertex format id is now read as what it is - the hash of the input
+  layout's shader object in the upper 20 bits, that layout's index in the game's
+  own list in the lower 12 - so the parser keys on the layout, an index that
+  drifts between games cannot land on the wrong one, and export writes the target
+  game's own index. Previously such a file imported as an armature with every
+  mesh quietly dropped.
+- Devil May Cry 4 Special Edition's own shader data, taken from the game's
+  AppShaderPackage.mfx: its $Globals is a 43-member, 384-byte layout now described as
+  cb_globals_dmc4se and exposed as material properties (the earlier games' layouts are
+  288-480 bytes and read only part of it), CBFresnelSchlick gains a struct and a
+  property group, 15 feature flags and the tShadowMap texture slot the game uses were
+  named from the same file, tThinMap became a real texture slot wired into the MT
+  Framework shader group (it was one of the two textures albam recognised by hash
+  but had nowhere to put), and a flag variant a property does not offer no longer
+  aborts a material import.
+- Export for Devil May Cry 4 Special Edition: .mod geometry and .mrl materials survive a
+  trip through Blender. It writes the game's own vertex format indices, its 384-byte
+  $Globals, the CBFresnelSchlick buffer and the reflect CB pair its materials read, and
+  texture headers carry 158 / 0x80. Measured against the shipped files: material command
+  sets match exactly on the models checked, all 31 textures come back byte-identical, and
+  the exported .mrl is the same size as the original.
+- The texture format codes of the 157-generation games are read from the engine's own
+  `nDraw::FORMAT_TYPE` enum, taken from DMC4SE's shipped PDB. Two of DMC4SE's codes are
+  not the DXT family albam assumed: 25 is BCX_GRAYSCALE (one BC4 channel, its specular
+  and thin maps) and 31 is BCX_NM2 (two BC4 channels, its normal maps), so both are
+  now written as ATI1/ATI2 DDS and Blender decodes them correctly. Block sizes for
+  BC4/BC5 are handled in one place, which also fixes the mipmap offsets written for
+  them.
+- Normal map round trip for Devil May Cry 4 Special Edition. DMC4SE stores normals as BC5
+  with x in red and y in green, and writes the components as (n + 1) * 255/4 - a neutral
+  of 63.75 rather than the usual 128 - so the imported map was read as a colour texture
+  and the shading normal came out wrong. The shader group now takes two input switches,
+  "Normal X in Red" and "Normal Half Range", which pick x between the alpha and red
+  channels and double x and y, so the material keeps the same plain image -> group wiring
+  as every other game and the decode stays inside the group - in a nested node group of its
+  own, so the shader graph gains two nodes, not a swizzle chain. Export encodes back to BC5: an
+  untouched import still round-trips byte for byte, while a replaced or edited map (a
+  standard tangent-space normal, a grayscale image, any DDS) is decoded per mip level and
+  re-encoded, with BC4 for the game's single-channel specular/thin maps.
+- Fixed DMC4SE's vertex normals: the game stores them as IEF_S8N (signed 8-bit
+  normalized) where the older games use unsigned bytes, and the engine's own shader
+  package says so for every input layout (Normal IEF_S8N x3, Tangent IEF_S8N x4,
+  Occlusion IEF_S8N). Reading them unsigned gave a value of the wrong sign and half the
+  magnitude, so imported models were shaded inside-out. Decoded as signed the normals
+  line up with the mesh's own geometry at 0.93-0.97 instead of -0.33, and export encodes
+  them back the same way. The bridge/NonSkinB layouts use the other form the package
+  lists, IEF_SCMP3N: one packed 10:10:10:2 word holding a unit vector, but that vector is
+  perpendicular to the surface, not the normal (no axis order fits, and the best possible
+  rotation only reaches 0.16-0.5), so those meshes have no normal in the file and are
+  shaded from their own geometry instead.
+- Fixed the DMC4SE file tree: the app had no fs_root_loader registrations, so mounting the
+  game folder fell back to a plain directory listing - the import panel showed the .arc
+  files as ordinary files, with none of their contents, and no model could be picked
+  from the tree. Both the folder and the single-archive loaders are registered now, and
+  a folder without a dot in its name is no longer mistaken for an archive when mounted.
 - Import of Resident Evil: Operation Raccoon City characters, skeletons and
   animations. No export yet for this game.
 - Autofixer for export: automatic mesh tweaks such as mesh triangulation and set object transformations. This is more beginner friendly.
@@ -49,6 +107,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 - Import of Ultimate Marvel vs. Capcom 3 characters, materials, textures and
   archives. No export yet for this game
 - Add an option to move imported files into Blender collections
+- Import and export of grid collisions (`space_div_type_triangle == GRID`, the
+  .sbc files of Resident Evil Revelations' `*_f1` floors)
+- Animation import and export for Devil May Cry 4 Special Edition
 
 ### Fixed
 

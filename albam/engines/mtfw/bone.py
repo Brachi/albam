@@ -13,7 +13,8 @@ from ...registry import blender_registry
 
 
 # idx_anim_map is a u1 in mod 153, 156 and 21x alike, so one group covers all
-MTFW_APP_IDS = ("re0", "re1", "re5", "re6", "rev1", "rev2", "dd", "dmc4", "umvc3")
+MTFW_APP_IDS = ("re0", "re1", "re5", "re6", "rev1", "rev2", "dd", "dmc4", "dmc4se",
+                "umvc3")
 
 # Where the re-target id lived before it became an albam custom property. It
 # shipped in 0.5.0, so files saved with it are still out there and a read falls
@@ -59,6 +60,16 @@ class ModBoneCustomProperties(bpy.types.PropertyGroup):
         default=False,
         options=set(),
     )
+    # Version 67 does not store every limb goal in the same space: feet are
+    # absolute model-space points, while the hands in RE6/REV2 are relative to
+    # the neck (anim id 3). The control bone has to follow that space, and
+    # export has to undo the same conversion it imported.
+    chain_target_space: bpy.props.StringProperty(
+        name="Chain Target Space",
+        description="Space a chain goal is stored in: 'model' or 'neck'",
+        default="",
+        options=set(),
+    )
 
 
 def get_bone_custom_properties(pose_bone, app_id):
@@ -85,6 +96,14 @@ def get_chain_target(pose_bone, app_id):
 
 def set_chain_target(pose_bone, app_id):
     get_bone_custom_properties(pose_bone, app_id).chain_target = True
+
+
+def get_chain_target_space(pose_bone, app_id):
+    return get_bone_custom_properties(pose_bone, app_id).chain_target_space or "model"
+
+
+def set_chain_target_space(pose_bone, app_id, value):
+    get_bone_custom_properties(pose_bone, app_id).chain_target_space = value
 
 
 def get_mirror(pose_bone, app_id):

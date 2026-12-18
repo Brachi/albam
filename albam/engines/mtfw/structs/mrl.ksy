@@ -125,6 +125,7 @@ types:
             "shader_object_hash::globals": cb_globals
             "shader_object_hash::cbdistortion" : cb_distortion
             "shader_object_hash::cbmaterial" : cb_material
+            "shader_object_hash::cbfresnelschlick": cb_fresnel_schlick
             "shader_object_hash::cbcolormask" : cb_color_mask
             "shader_object_hash::cbvertexdisplacement": cb_vertex_displacement
             "shader_object_hash::cbvertexdisplacement2": cb_vertex_displacement2
@@ -316,6 +317,7 @@ types:
               '"rev1"': cb_globals_1
               '"rev2"': cb_globals_2
               '"dd"': cb_globals_4
+              '"dmc4se"': cb_globals_dmc4se
               _ : cb_globals_1
 
   cb_color_mask:
@@ -881,6 +883,81 @@ types:
       - {id: f_distortion_factor, type: f4}
       - {id: f_distortion_blend, type: f4}
       - {id: filler, type: f4, repeat: expr, repeat-expr: 2}
+  cb_globals_dmc4se:  # DMC4SE's $Globals; layout from AppShaderPackage.mfx
+    instances:
+      size_:
+        value: 384
+    seq:
+      - {id: f_spherical_sectioning_center, type: f4, repeat: expr, repeat-expr: 4}  # 0..3
+      - {id: f_spherical_sectioning_radius, type: f4, repeat: expr, repeat-expr: 4}  # 4..7
+      - {id: f_normal_bias, type: f4}  # 8
+      - {id: f_normal_wrap, type: f4}  # 9
+      - {id: f_alpha_clip_threshold, type: f4}  # 10
+      - {id: padding_1, type: f4}
+      - {id: f_albedo_color, type: f4, repeat: expr, repeat-expr: 3}  # 12..14
+      - {id: padding_2, type: f4}
+      - {id: f_albedo_blend_color, type: f4, repeat: expr, repeat-expr: 4}  # 16..19
+      - {id: f_normal_map_flip, type: f4}  # 20
+      - {id: f_detail_normal_power, type: f4}  # 21
+      - {id: f_detail_normal_uv_scale, type: f4}  # 22
+      - {id: f_detail_normal2_power, type: f4}  # 23
+      - {id: f_detail_normal2_uv_scale, type: f4}  # 24
+      - {id: f_primary_shift, type: f4}  # 25
+      - {id: f_secondary_shift, type: f4}  # 26
+      - {id: f_parallax_factor, type: f4}  # 27
+      - {id: f_parallax_self_occlusion, type: f4}  # 28
+      - {id: f_parallax_min_sample, type: f4}  # 29
+      - {id: f_parallax_max_sample, type: f4}  # 30
+      - {id: padding_3, type: f4}
+      - {id: f_light_map_color, type: f4, repeat: expr, repeat-expr: 3}  # 32..34
+      - {id: padding_4, type: f4}
+      - {id: f_thin_map_color, type: f4, repeat: expr, repeat-expr: 3}  # 36..38
+      - {id: f_thin_scattering, type: f4}  # 39
+      - {id: f_screen_uv_scale, type: f4, repeat: expr, repeat-expr: 2}  # 40..41
+      - {id: f_screen_uv_offset, type: f4, repeat: expr, repeat-expr: 2}  # 42..43
+      - {id: f_indirect_offset, type: f4, repeat: expr, repeat-expr: 2}  # 44..45
+      - {id: f_indirect_scale, type: f4, repeat: expr, repeat-expr: 2}  # 46..47
+      - {id: f_fresnel_schlick, type: f4}  # 48
+      - {id: f_fresnel_schlick_rgb, type: f4, repeat: expr, repeat-expr: 3}  # 49..51
+      - {id: f_specular_color, type: f4, repeat: expr, repeat-expr: 3}  # 52..54
+      - {id: f_shininess, type: f4}  # 55
+      - {id: f_emission_color, type: f4, repeat: expr, repeat-expr: 3}  # 56..58
+      - {id: padding_5, type: f4}
+      - {id: f_shadow_color, type: f4, repeat: expr, repeat-expr: 4}  # 60..63
+      - {id: f_constant_color, type: f4, repeat: expr, repeat-expr: 4}  # 64..67
+      - {id: f_roughness, type: f4}  # 68
+      - {id: f_roughness_rgb, type: f4, repeat: expr, repeat-expr: 3}  # 69..71
+      - {id: f_anisotoropic_direction, type: f4, repeat: expr, repeat-expr: 3}  # 72..74
+      - {id: f_smoothness, type: f4}  # 75
+      - {id: f_anistropic_uv, type: f4, repeat: expr, repeat-expr: 2}  # 76..77
+      - {id: f_primary_expo, type: f4}  # 78
+      - {id: f_secondary_expo, type: f4}  # 79
+      - {id: f_primary_color, type: f4, repeat: expr, repeat-expr: 3}  # 80..82
+      - {id: padding_6, type: f4}
+      - {id: f_secondary_color, type: f4, repeat: expr, repeat-expr: 3}  # 84..86
+      - {id: padding_7, type: f4}
+      - {id: f_light_map_scale, type: f4, repeat: expr, repeat-expr: 4}  # 88..91
+      - {id: f_shadow_map_scale, type: f4}  # 92
+      - {id: padding_8, type: f4, repeat: expr, repeat-expr: 3}
+
+  cb_fresnel_schlick:  # CBFresnelSchlick: one float, padded to 16 bytes
+      instances:
+        app_specific:
+          pos: _parent._parent.ofs_cmd + _parent.value_cmd.as<cmd_ofs_buffer>.ofs_float_buff
+          type:
+            switch-on: "_root.app_id"
+            cases:
+              '"dmc4se"': cb_fresnel_schlick_1
+              _ : cb_fresnel_schlick_1
+
+  cb_fresnel_schlick_1:
+    instances:
+      size_:
+        value: 16
+    seq:
+      - {id: f_fresnel_bias, type: f4}  # 0
+      - {id: padding_1, type: f4, repeat: expr, repeat-expr: 3}
+
 enums:
   material_type:
     0x854d484: type_n_draw__material_null
@@ -4198,4 +4275,214 @@ enums:
     0x6f3c3: tmaterialcharalpha
     0x73ab4: ttvnoiseprimitive
     0x97137: tmaterialfursell
-
+    0xa5c81: iafilter3
+    0x96a7c: ia_filter3
+    0xf94a5: vs_input
+    0xf517f: vs_input_1
+    0x600c5: vs_input_2
+    0xab545: vs_output_v
+    0xc41be: vs_output_1
+    0x51004: vs_output_2
+    0xf91a: vs_output_8
+    0x12138: ps_input_1
+    0x87082: ps_input_2
+    0xe5516: ps_input_tmap
+    0xd999c: ps_input_8
+    0x31eb3: bsblendlegacycola
+    0xaa902: cbfresnelschlick
+    0x9492d: ssshadowmap
+    0x931fa: cbcustomocclusion
+    0x63555: cbvolumenoise
+    0x74e03: filtercommon
+    0x659f6: filtertonemap
+    0xf8baf: filtersampling
+    0x6f002: levelcorrect
+    0x1945f: cbhsvfilter
+    0x5d25: cbnoisefog
+    0x5ee9f: cbfogcustom
+    0x9333b: tshadowmap
+    0x2c3da: tfilterborder
+    0x836ae: tfilterpoint0
+    0xf0638: tfilterpoint1
+    0x65782: tfilterpoint2
+    0x16714: tfilterpoint3
+    0x5f2b7: tfilterpoint4
+    0x2c221: tfilterpoint5
+    0xb939b: tfilterpoint6
+    0xca30d: tfilterpoint7
+    0x6d4df: tfilterlinear0
+    0x1e449: tfilterlinear1
+    0x8b5f3: tfilterlinear2
+    0xf8565: tfilterlinear3
+    0xb10c6: tfilterlinear4
+    0x28a77: fvertexalpha
+    0xa414f: fvertexalphaignore
+    0x363b7: fvertexalphafreeze
+    0xa6786: fsystemcopycolor
+    0x558ab: ps_systemcopycolor
+    0x94327: flinearcolorone
+    0x8e011: freflectcubemap_envpower
+    0xfd4ff: freflectglobalcubemap_envpower
+    0xa5cc0: ffresnelschlick_custom
+    0xf77ca: fdiffusesh_custom
+    0x28520: fdiffuselightmapocclusion_custom
+    0xe02ea: fdiffuselightmapocclusion_customns
+    0x44cab: fdiffusevertexcolorwhiteocclusion
+    0x1f009: fdiffuselightmapemission
+    0x1c174: fdiffusethinsh_custom
+    0xe9469: fdiffusevertexcolorocclusion_custom
+    0xe21db: fdiffuseconstant_custom
+    0x81428: fdiffusevertexcolorwhiteocclusionsh
+    0xc8808: fdiffusevertexcolorocclusion_customsh
+    0x312dd: fdiffuseshfreeze
+    0xf3329: falbedomapblendfreeze
+    0xad8fb: fuvnormalmapfreeze
+    0x7dc91: fcolormodifierclipplane
+    0xead5c: vs_imageplanefilter_custom
+    0xe5984: decodedepth
+    0xa53af: ffiltervolumenoise
+    0x5233f: ffiltervolumenoiseblend
+    0xf0d03: ffilterlightscattering_custom
+    0xcc6d9: encodehdr
+    0xdcecc: decodehdr
+    0xac8e9: gethdr
+    0xe5192: decodergbi
+    0x9a471: encodergbi
+    0x84ac5: vs_passthru_1
+    0x11b7f: vs_passthru_2
+    0xcbc37: vs_passthru_tmap
+    0xb126b: ps_gaussianblur5x5
+    0xd8e22: ps_gaussianblur5x5withafterimage
+    0x5afc3: ps_gaussianblur5x5linearwithafterimage
+    0xd1adc: ps_samplehdrlum
+    0x34ed1: ps_downscale2x2
+    0xdc8b: ps_downscale2x2threshold
+    0x6a861: ps_sampleavglum
+    0x2f869: ps_sampleavgloglum
+    0xca83e: ps_resampleavglum
+    0xd1e37: ps_resampleavglumexp
+    0xf9512: ps_calculateadaptedlum
+    0x3fefe: ps_tonemapfinal
+    0xa3a6a: ps_glarefinal
+    0x4fdee: expose
+    0xee528: ps_manualexposure
+    0x8ee32: ps_bright
+    0x3f5a: ps_bloom
+    0xd0776: ps_bloomwithafterimage
+    0x2c143: ps_star
+    0x4eb1a: ps_staradd
+    0xf3337: ps_merge_1
+    0x6628d: ps_merge_2
+    0x1521b: ps_merge_3
+    0x5c7b8: ps_merge_4
+    0x2f72e: ps_merge_5
+    0xba694: ps_merge_6
+    0xc9602: ps_merge_7
+    0x38b93: ps_merge_8
+    0x1db67: vs_ghost
+    0xed2e0: ps_ghost
+    0x68dbe: vs_ghost8
+    0xcf434: ps_ghost8
+    0x76f9a: ps_gaussblurlow
+    0xa5deb: ps_gaussblurhigh
+    0xf679a: ps_downsamplehdrtorgbi
+    0xef072: ps_tonemaptest
+    0x9ddba: ps_levelcorrect
+    0xfdcb4: ps_resampleavglumexpf
+    0x6adfc: ps_resampleavglumexpt
+    0x3023b: ps_brighttttt
+    0xa7373: ps_brighttttf
+    0x772e8: ps_brightttft
+    0xe03a0: ps_brightttff
+    0x17525: ps_brighttftt
+    0x8046d: ps_brighttftf
+    0x505f6: ps_brighttfft
+    0xc74be: ps_brighttfff
+    0x89b79: ps_brightfftf
+    0xcebaa: ps_brightffff
+    0x2c9b5: ps_exposure00000
+    0x5f923: ps_exposure00001
+    0x9f8f4: ps_exposure00010
+    0xec862: ps_exposure00011
+    0xa382: ps_exposure00100
+    0x79314: ps_exposure00101
+    0xb92c3: ps_exposure00110
+    0xca255: ps_exposure00111
+    0xeaed0: ps_exposure01000
+    0x99e46: ps_exposure01001
+    0x59f91: ps_exposure01010
+    0x2af07: ps_exposure01011
+    0xcc4e7: ps_exposure01100
+    0xbf471: ps_exposure01101
+    0x7f5a6: ps_exposure01110
+    0xc530: ps_exposure01111
+    0x2e005: ps_exposure10000
+    0x5d093: ps_exposure10001
+    0x9d144: ps_exposure10010
+    0xee1d2: ps_exposure10011
+    0x8a32: ps_exposure10100
+    0x7baa4: ps_exposure10101
+    0xbbb73: ps_exposure10110
+    0xc8be5: ps_exposure10111
+    0xe8760: ps_exposure11000
+    0x9b7f6: ps_exposure11001
+    0x5b621: ps_exposure11010
+    0x286b7: ps_exposure11011
+    0xced57: ps_exposure11100
+    0xbddc1: ps_exposure11101
+    0x7dc16: ps_exposure11110
+    0xec80: ps_exposure11111
+    0x8f8ba: ps_tmfinal00000
+    0xfc82c: ps_tmfinal00001
+    0x3c9fb: ps_tmfinal00010
+    0x4f96d: ps_tmfinal00011
+    0xa928d: ps_tmfinal00100
+    0xda21b: ps_tmfinal00101
+    0x1a3cc: ps_tmfinal00110
+    0x6935a: ps_tmfinal00111
+    0x49fdf: ps_tmfinal01000
+    0x3af49: ps_tmfinal01001
+    0xfae9e: ps_tmfinal01010
+    0x89e08: ps_tmfinal01011
+    0x6f5e8: ps_tmfinal01100
+    0x1c57e: ps_tmfinal01101
+    0xdc4a9: ps_tmfinal01110
+    0xaf43f: ps_tmfinal01111
+    0x8d10a: ps_tmfinal10000
+    0xfe19c: ps_tmfinal10001
+    0x3e04b: ps_tmfinal10010
+    0x4d0dd: ps_tmfinal10011
+    0xabb3d: ps_tmfinal10100
+    0xd8bab: ps_tmfinal10101
+    0x18a7c: ps_tmfinal10110
+    0x6baea: ps_tmfinal10111
+    0x4b66f: ps_tmfinal11000
+    0x386f9: ps_tmfinal11001
+    0xf872e: ps_tmfinal11010
+    0x8b7b8: ps_tmfinal11011
+    0x6dc58: ps_tmfinal11100
+    0x1ecce: ps_tmfinal11101
+    0xded19: ps_tmfinal11110
+    0xadd8f: ps_tmfinal11111
+    0x6badd: ps_glarefinal000
+    0x18a4b: ps_glarefinal001
+    0xd8b9c: ps_glarefinal010
+    0xabb0a: ps_glarefinal011
+    0x4d0ea: ps_glarefinal100
+    0x3e07c: ps_glarefinal101
+    0xfe1ab: ps_glarefinal110
+    0x8d13d: ps_glarefinal111
+    0x2b3c9: rgbtohsv
+    0xa43f4: hsvtorgb
+    0xbfe31: ffilterhsv
+    0x44677: ffilternoisefog
+    0xdbab4: flightingnone
+    0xb77dd: fblendfog_custom
+    0xf62eb: fheightfog_custom
+    0xe0efe: fcolormodifier_custom
+    0x305b6: fdistortionfreezeblur
+    0x1a7f6: timageplanefilter_custom
+    0xe2235: tfiltertonemap
+    0x9a3db: tfiltertonemapsub
+    0x11f03: tfiltertonemaptest
+    0x42d08: tlevelcorrect

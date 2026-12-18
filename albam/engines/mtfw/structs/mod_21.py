@@ -669,125 +669,125 @@ class Mod21(ReadWriteKaitaiStruct):
                 pass
                 for i in range(len(self._m_vertices)):
                     pass
-                    _on = self.vertex_format
-                    if _on == 1126539326:
+                    _on = self.vertex_format >> 12
+                    if _on == 133078:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 1236594729:
+                    elif _on == 133167:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 1585389612:
+                    elif _on == 193884:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 1672921135:
+                    elif _on == 227918:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 1683566627:
+                    elif _on == 275034:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 1719341081:
+                    elif _on == 301903:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 1954353201:
+                    elif _on == 387058:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 1975771173:
+                    elif _on == 408428:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 2010673186:
+                    elif _on == 411027:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 213286933:
+                    elif _on == 419761:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 228491293:
+                    elif _on == 477137:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 2456801326:
+                    elif _on == 482366:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 2476326963:
+                    elif _on == 490887:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 2685620254:
+                    elif _on == 52072:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 2706243644:
+                    elif _on == 55784:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 2736832534:
+                    elif _on == 599805:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 2815938614:
+                    elif _on == 604572:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 2835001368:
+                    elif _on == 655669:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 2946904109:
+                    elif _on == 660704:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 2962763795:
+                    elif _on == 668172:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 3012694047:
+                    elif _on == 687485:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 3060273204:
+                    elif _on == 692139:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 307572786:
+                    elif _on == 719459:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 3094208554:
+                    elif _on == 723331:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 3141681188:
+                    elif _on == 735521:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 3273596956:
+                    elif _on == 747137:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 3329204282:
+                    elif _on == 75091:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 3419369511:
+                    elif _on == 755422:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 3421945882:
+                    elif _on == 767012:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 349437984:
+                    elif _on == 799218:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 3517214776:
+                    elif _on == 812794:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 3626594344:
+                    elif _on == 834807:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 3629002790:
+                    elif _on == 835436:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 3631710235:
+                    elif _on == 85312:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 3663044641:
+                    elif _on == 858695:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 3682443284:
+                    elif _on == 885399:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 545087543:
+                    elif _on == 885987:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 545452091:
+                    elif _on == 886648:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 794148925:
+                    elif _on == 894298:
                         pass
                         self._m_vertices[i]._fetch_instances()
-                    elif _on == 933552181:
+                    elif _on == 899034:
                         pass
                         self._m_vertices[i]._fetch_instances()
 
@@ -848,242 +848,242 @@ class Mod21(ReadWriteKaitaiStruct):
                     raise kaitaistruct.ConsistencyError(u"vertices", self.num_vertices, len(self._m_vertices))
                 for i in range(len(self._m_vertices)):
                     pass
-                    _on = self.vertex_format
-                    if _on == 1126539326:
+                    _on = self.vertex_format >> 12
+                    if _on == 133078:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 1236594729:
+                    elif _on == 133167:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 1585389612:
+                    elif _on == 193884:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 1672921135:
+                    elif _on == 227918:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 1683566627:
+                    elif _on == 275034:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 1719341081:
+                    elif _on == 301903:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 1954353201:
+                    elif _on == 387058:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 1975771173:
+                    elif _on == 408428:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 2010673186:
+                    elif _on == 411027:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 213286933:
+                    elif _on == 419761:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 228491293:
+                    elif _on == 477137:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 2456801326:
+                    elif _on == 482366:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 2476326963:
+                    elif _on == 490887:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 2685620254:
+                    elif _on == 52072:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 2706243644:
+                    elif _on == 55784:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 2736832534:
+                    elif _on == 599805:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 2815938614:
+                    elif _on == 604572:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 2835001368:
+                    elif _on == 655669:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 2946904109:
+                    elif _on == 660704:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 2962763795:
+                    elif _on == 668172:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 3012694047:
+                    elif _on == 687485:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 3060273204:
+                    elif _on == 692139:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 307572786:
+                    elif _on == 719459:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 3094208554:
+                    elif _on == 723331:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 3141681188:
+                    elif _on == 735521:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 3273596956:
+                    elif _on == 747137:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 3329204282:
+                    elif _on == 75091:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 3419369511:
+                    elif _on == 755422:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 3421945882:
+                    elif _on == 767012:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 349437984:
+                    elif _on == 799218:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 3517214776:
+                    elif _on == 812794:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 3626594344:
+                    elif _on == 834807:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 3629002790:
+                    elif _on == 835436:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 3631710235:
+                    elif _on == 85312:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 3663044641:
+                    elif _on == 858695:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 3682443284:
+                    elif _on == 885399:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 545087543:
+                    elif _on == 885987:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 545452091:
+                    elif _on == 886648:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 794148925:
+                    elif _on == 894298:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
                         if self._m_vertices[i]._parent != self:
                             raise kaitaistruct.ConsistencyError(u"vertices", self, self._m_vertices[i]._parent)
-                    elif _on == 933552181:
+                    elif _on == 899034:
                         pass
                         if self._m_vertices[i]._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"vertices", self._root, self._m_vertices[i]._root)
@@ -1151,283 +1151,283 @@ class Mod21(ReadWriteKaitaiStruct):
             self._io.seek((self._root.header.offset_vertex_buffer + self.vertex_byte_offset) + (self.vertex_base + self.vertex_index) * self.vertex_stride)
             self._m_vertices = []
             for i in range(self.num_vertices):
-                _on = self.vertex_format
-                if _on == 1126539326:
-                    pass
-                    _t__m_vertices = Mod21.Vertex4325(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 1236594729:
-                    pass
-                    _t__m_vertices = Mod21.Vertex49b4(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 1585389612:
-                    pass
-                    _t__m_vertices = Mod21.Vertex5e7f(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 1672921135:
-                    pass
-                    _t__m_vertices = Mod21.Vertex63b6(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 1683566627:
-                    pass
-                    _t__m_vertices = Mod21.Vertex6459(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 1719341081:
-                    pass
-                    _t__m_vertices = Mod21.Vertex667b(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 1954353201:
-                    pass
-                    _t__m_vertices = Mod21.Vertex747d(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 1975771173:
-                    pass
-                    _t__m_vertices = Mod21.Vertex75c3(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 2010673186:
-                    pass
-                    _t__m_vertices = Mod21.Vertex77d8(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 213286933:
-                    pass
-                    _t__m_vertices = Mod21.VertexCb68(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 228491293:
-                    pass
-                    _t__m_vertices = Mod21.VertexD9e8(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 2456801326:
-                    pass
-                    _t__m_vertices = Mod21.Vertex926f(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 2476326963:
-                    pass
-                    _t__m_vertices = Mod21.Vertex9399(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 2685620254:
-                    pass
-                    _t__m_vertices = Mod21.VertexA013(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 2706243644:
-                    pass
-                    _t__m_vertices = Mod21.VertexA14e(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 2736832534:
-                    pass
-                    _t__m_vertices = Mod21.VertexA320(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 2815938614:
-                    pass
-                    _t__m_vertices = Mod21.VertexA7d7(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 2835001368:
-                    pass
-                    _t__m_vertices = Mod21.VertexA8fa(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 2946904109:
-                    pass
-                    _t__m_vertices = Mod21.VertexAfa6(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 2962763795:
-                    pass
-                    _t__m_vertices = Mod21.VertexB098(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 3012694047:
-                    pass
-                    _t__m_vertices = Mod21.VertexB392(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 3060273204:
-                    pass
-                    _t__m_vertices = Mod21.VertexB668(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 307572786:
-                    pass
-                    _t__m_vertices = Mod21.Vertex1255(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 3094208554:
-                    pass
-                    _t__m_vertices = Mod21.VertexB86d(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 3141681188:
-                    pass
-                    _t__m_vertices = Mod21.VertexBb42(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 3273596956:
-                    pass
-                    _t__m_vertices = Mod21.VertexC31f(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 3329204282:
-                    pass
-                    _t__m_vertices = Mod21.VertexC66f(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 3419369511:
-                    pass
-                    _t__m_vertices = Mod21.VertexCbcf(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 3421945882:
-                    pass
-                    _t__m_vertices = Mod21.VertexCbf6(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 349437984:
-                    pass
-                    _t__m_vertices = Mod21.Vertex14d4(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 3517214776:
-                    pass
-                    _t__m_vertices = Mod21.VertexD1a4(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 3626594344:
-                    pass
-                    _t__m_vertices = Mod21.Vertex8297(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 3629002790:
-                    pass
-                    _t__m_vertices = Mod21.VertexD84e(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 3631710235:
-                    pass
-                    _t__m_vertices = Mod21.VertexD877(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 3663044641:
-                    pass
-                    _t__m_vertices = Mod21.VertexDa55(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 3682443284:
-                    pass
-                    _t__m_vertices = Mod21.VertexDb7d(self._io, self, self._root)
-                    try:
-                        _t__m_vertices._read()
-                    finally:
-                        self._m_vertices.append(_t__m_vertices)
-                elif _on == 545087543:
+                _on = self.vertex_format >> 12
+                if _on == 133078:
                     pass
                     _t__m_vertices = Mod21.Vertex207d(self._io, self, self._root)
                     try:
                         _t__m_vertices._read()
                     finally:
                         self._m_vertices.append(_t__m_vertices)
-                elif _on == 545452091:
+                elif _on == 133167:
                     pass
                     _t__m_vertices = Mod21.Vertex2082(self._io, self, self._root)
                     try:
                         _t__m_vertices._read()
                     finally:
                         self._m_vertices.append(_t__m_vertices)
-                elif _on == 794148925:
+                elif _on == 193884:
                     pass
                     _t__m_vertices = Mod21.Vertex2f55(self._io, self, self._root)
                     try:
                         _t__m_vertices._read()
                     finally:
                         self._m_vertices.append(_t__m_vertices)
-                elif _on == 933552181:
+                elif _on == 227918:
                     pass
                     _t__m_vertices = Mod21.Vertex37a4(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 275034:
+                    pass
+                    _t__m_vertices = Mod21.Vertex4325(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 301903:
+                    pass
+                    _t__m_vertices = Mod21.Vertex49b4(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 387058:
+                    pass
+                    _t__m_vertices = Mod21.Vertex5e7f(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 408428:
+                    pass
+                    _t__m_vertices = Mod21.Vertex63b6(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 411027:
+                    pass
+                    _t__m_vertices = Mod21.Vertex6459(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 419761:
+                    pass
+                    _t__m_vertices = Mod21.Vertex667b(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 477137:
+                    pass
+                    _t__m_vertices = Mod21.Vertex747d(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 482366:
+                    pass
+                    _t__m_vertices = Mod21.Vertex75c3(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 490887:
+                    pass
+                    _t__m_vertices = Mod21.Vertex77d8(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 52072:
+                    pass
+                    _t__m_vertices = Mod21.VertexCb68(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 55784:
+                    pass
+                    _t__m_vertices = Mod21.VertexD9e8(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 599805:
+                    pass
+                    _t__m_vertices = Mod21.Vertex926f(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 604572:
+                    pass
+                    _t__m_vertices = Mod21.Vertex9399(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 655669:
+                    pass
+                    _t__m_vertices = Mod21.VertexA013(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 660704:
+                    pass
+                    _t__m_vertices = Mod21.VertexA14e(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 668172:
+                    pass
+                    _t__m_vertices = Mod21.VertexA320(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 687485:
+                    pass
+                    _t__m_vertices = Mod21.VertexA7d7(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 692139:
+                    pass
+                    _t__m_vertices = Mod21.VertexA8fa(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 719459:
+                    pass
+                    _t__m_vertices = Mod21.VertexAfa6(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 723331:
+                    pass
+                    _t__m_vertices = Mod21.VertexB098(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 735521:
+                    pass
+                    _t__m_vertices = Mod21.VertexB392(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 747137:
+                    pass
+                    _t__m_vertices = Mod21.VertexB668(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 75091:
+                    pass
+                    _t__m_vertices = Mod21.Vertex1255(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 755422:
+                    pass
+                    _t__m_vertices = Mod21.VertexB86d(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 767012:
+                    pass
+                    _t__m_vertices = Mod21.VertexBb42(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 799218:
+                    pass
+                    _t__m_vertices = Mod21.VertexC31f(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 812794:
+                    pass
+                    _t__m_vertices = Mod21.VertexC66f(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 834807:
+                    pass
+                    _t__m_vertices = Mod21.VertexCbcf(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 835436:
+                    pass
+                    _t__m_vertices = Mod21.VertexCbf6(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 85312:
+                    pass
+                    _t__m_vertices = Mod21.Vertex14d4(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 858695:
+                    pass
+                    _t__m_vertices = Mod21.VertexD1a4(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 885399:
+                    pass
+                    _t__m_vertices = Mod21.Vertex8297(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 885987:
+                    pass
+                    _t__m_vertices = Mod21.VertexD84e(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 886648:
+                    pass
+                    _t__m_vertices = Mod21.VertexD877(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 894298:
+                    pass
+                    _t__m_vertices = Mod21.VertexDa55(self._io, self, self._root)
+                    try:
+                        _t__m_vertices._read()
+                    finally:
+                        self._m_vertices.append(_t__m_vertices)
+                elif _on == 899034:
+                    pass
+                    _t__m_vertices = Mod21.VertexDb7d(self._io, self, self._root)
                     try:
                         _t__m_vertices._read()
                     finally:
@@ -1447,125 +1447,125 @@ class Mod21(ReadWriteKaitaiStruct):
             self._io.seek((self._root.header.offset_vertex_buffer + self.vertex_byte_offset) + (self.vertex_base + self.vertex_index) * self.vertex_stride)
             for i in range(len(self._m_vertices)):
                 pass
-                _on = self.vertex_format
-                if _on == 1126539326:
+                _on = self.vertex_format >> 12
+                if _on == 133078:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 1236594729:
+                elif _on == 133167:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 1585389612:
+                elif _on == 193884:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 1672921135:
+                elif _on == 227918:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 1683566627:
+                elif _on == 275034:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 1719341081:
+                elif _on == 301903:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 1954353201:
+                elif _on == 387058:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 1975771173:
+                elif _on == 408428:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 2010673186:
+                elif _on == 411027:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 213286933:
+                elif _on == 419761:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 228491293:
+                elif _on == 477137:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 2456801326:
+                elif _on == 482366:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 2476326963:
+                elif _on == 490887:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 2685620254:
+                elif _on == 52072:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 2706243644:
+                elif _on == 55784:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 2736832534:
+                elif _on == 599805:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 2815938614:
+                elif _on == 604572:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 2835001368:
+                elif _on == 655669:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 2946904109:
+                elif _on == 660704:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 2962763795:
+                elif _on == 668172:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 3012694047:
+                elif _on == 687485:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 3060273204:
+                elif _on == 692139:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 307572786:
+                elif _on == 719459:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 3094208554:
+                elif _on == 723331:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 3141681188:
+                elif _on == 735521:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 3273596956:
+                elif _on == 747137:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 3329204282:
+                elif _on == 75091:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 3419369511:
+                elif _on == 755422:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 3421945882:
+                elif _on == 767012:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 349437984:
+                elif _on == 799218:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 3517214776:
+                elif _on == 812794:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 3626594344:
+                elif _on == 834807:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 3629002790:
+                elif _on == 835436:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 3631710235:
+                elif _on == 85312:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 3663044641:
+                elif _on == 858695:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 3682443284:
+                elif _on == 885399:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 545087543:
+                elif _on == 885987:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 545452091:
+                elif _on == 886648:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 794148925:
+                elif _on == 894298:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
-                elif _on == 933552181:
+                elif _on == 899034:
                     pass
                     self._m_vertices[i]._write__seq(self._io)
 

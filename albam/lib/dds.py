@@ -140,9 +140,12 @@ class DDSHeader(Structure):
 
     @staticmethod
     def get_block_size(fmt):
-        if fmt in (b"DXT1", b"BC1", b"BC4"):
+        # BC4/ATI1 and BC5/ATI2 are the one- and two-channel block formats,
+        # 8 and 16 bytes per 4x4 block. DMC4SE stores its normal maps as BC5
+        # and its specular/thin maps as BC4 (see TEX_FORMAT_MAPPER_BY_APP).
+        if fmt in (b"DXT1", b"BC1", b"BC4", b"ATI1"):
             return 8
-        elif fmt in (b"DXT3", b"DXT5"):
+        elif fmt in (b"DXT3", b"DXT5", b"BC2", b"BC3", b"BC5", b"ATI2"):
             return 16
         else:
             raise RuntimeError("Unrecognized format in dds: {}".format(fmt))
@@ -154,11 +157,13 @@ class DDSHeader(Structure):
 
     @property
     def block_size(self):
-
         fmt = self.pixelfmt_dwFourCC
-        if fmt == b"DXT1" or fmt == b"DXT4":
-            return 8
-        return 16
+        try:
+            return self.get_block_size(fmt)
+        except RuntimeError:
+            # unknown format: keep the old assumption, the size math is
+            # guarded by has_size_checked_format anyway
+            return 16
 
     @staticmethod
     def calculate_mipmap_size(width, height, level, fmt):
@@ -177,10 +182,10 @@ class DDSHeader(Structure):
             size += (w * h) * 4
         else:
             size += ((w + 3) // 4) * ((h + 3) // 4)
-            if fmt == b"DXT1" or fmt == b"DXT4":
-                size *= 8
-            else:
-                size *= 16
+            try:
+                size *= DDSHeader.get_block_size(fmt)
+            except RuntimeError:
+                size *= 8 if fmt in (b"DXT1", b"DXT4") else 16
 
         return size
 
@@ -229,7 +234,10 @@ class DDSHeader(Structure):
             return DDSHeader.calculate_mipmap_size(width, height, level, fmt)
         blocks_w = max(1, ((width + 3) // 4) >> level)
         blocks_h = max(1, ((height + 3) // 4) >> level)
-        block_size = 8 if fmt in (b"DXT1", b"DXT4") else 16
+        try:
+            block_size = DDSHeader.get_block_size(fmt)
+        except RuntimeError:
+            block_size = 8 if fmt in (b"DXT1", b"DXT4") else 16
         return blocks_w * blocks_h * block_size
 
     @staticmethod
@@ -278,7 +286,7 @@ class DDSHeader(Structure):
 
     def _relayout(self, from_halved):
         w, h = self.dwWidth, self.dwHeight
-        block_size = 8 if self.pixelfmt_dwFourCC in (b"DXT1", b"DXT4") else 16
+        block_size = self.block_size
         data = self.data
         out = []
         pos = 0
@@ -303,7 +311,11 @@ class DDSHeader(Structure):
         DXT1/3/5, or uncompressed 32 bits per pixel."""
         fmt = self.pixelfmt_dwFourCC
         if fmt:
-            return fmt in (b"DXT1", b"DXT3", b"DXT5")
+            try:
+                self.get_block_size(fmt)
+                return True
+            except RuntimeError:
+                return False
         return bool(self.pixelfmt_dwFlags & self.DDPF_RGB) and self.pixelfmt_dwRGBBitCount == 32
 
     def check_mipmap_consistency(self, source_name):

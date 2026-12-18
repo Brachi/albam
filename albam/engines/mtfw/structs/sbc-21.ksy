@@ -67,10 +67,15 @@ types:
   info: #rCollision::PartsInfo (80 bytes) - one per collision object / part
     seq:
       - {id: bounding_box, type: bbox4}   # bv  (MtAABB)
-      - {id: unk_01, type: u4}            # pBvh            (0 in grid files)
-      - {id: nulls_01, type: u4, repeat: expr, repeat-expr: 2}
-        # [0] = pGrid            (non-zero in grid files)
-        # [1] = pGridRegistInfo  (non-zero in grid files)
+      - id: p_bvh
+        type: u4
+        doc: pBvh - the part's own BVH tree; 0 in the grid layout, where the grid replaces it
+      - id: p_grid
+        type: u4
+        doc: pGrid - non-zero in the grid layout (stale in shipped files, the engine finds the grid by section order)
+      - id: p_grid_regist_info
+        type: u4
+        doc: pGridRegistInfo - non-zero in the grid layout
       - {id: start_pairs, type: u4}       # LeafIndex
       - {id: num_pairs, type: u4}         # LeafNum     (u16 + 2 bytes padding)
       - {id: start_faces, type: u4}       # TriangleIndex
@@ -78,7 +83,11 @@ types:
       - {id: start_vertices, type: u4}    # VertexIndex
       - {id: num_vertices, type: u4}      # VertexNum   (u16 + 2 bytes padding)
       - {id: index_id, type: u4}          # Id
-      - {id: nulls_02, type: u4, repeat: expr, repeat-expr: 2}   # padding
+      - id: padding
+        type: u4
+        repeat: expr
+        repeat-expr: 2
+        doc: padding - the six fields above end at 0x4c, the struct is 0x50 bytes
     instances:
       size_:
         value: 80

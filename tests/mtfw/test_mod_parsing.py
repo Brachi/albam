@@ -102,6 +102,18 @@ KNOWN_VERTEX_FORMATS = {
     0xd9e801d,
     0x747d1031,
     0x75c3e025,
+    # DMC4SE: the same input-layout hashes as the other 21x games, one index
+    # later, because its mfx list carries one extra layout ahead of them (the
+    # id is hash << 12 | the layout's index in that game's own list, and core
+    # albam already keys on the hash for exactly this reason).
+    0x0cb68016,
+    0x14d40021,
+    0xa320c017,
+    0xa8fab019,
+    0xb0983014,
+    0xbb424025,
+    0xc31f201d,
+    0xdb7da015,
 }
 
 KNOWN_VTYPE = {

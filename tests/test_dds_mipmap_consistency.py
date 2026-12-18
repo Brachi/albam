@@ -62,7 +62,28 @@ def test_extra_data_is_not_rejected():
 
 
 def test_unsupported_format_is_not_size_checked():
-    DDSHeader.from_dds_bytes(_make_dds(64, 64, 7, fourcc=b"ATI2", data_size=16), "bc5.dds")
+    DDSHeader.from_dds_bytes(_make_dds(64, 64, 7, fourcc=b"XXXX", data_size=16), "unknown.dds")
+
+
+def test_bc4_and_bc5_are_size_checked():
+    # 8 and 16 bytes per 4x4 block: DMC4SE's specular maps are BC4 and its
+    # normal maps BC5, so these formats must be measured rather than waved
+    # through - a short BC5 chain would otherwise write offsets past the data.
+    DDSHeader.from_dds_bytes(_make_dds(64, 64, 7, fourcc=b"ATI1"), "bc4.dds")
+    DDSHeader.from_dds_bytes(_make_dds(64, 64, 7, fourcc=b"ATI2"), "bc5.dds")
+
+    with pytest.raises(AlbamCheckFailure):
+        DDSHeader.from_dds_bytes(
+            _make_dds(64, 64, 7, fourcc=b"ATI2", data_size=16), "short_bc5.dds")
+
+
+def test_bc4_mipmap_sizes_use_the_eight_byte_block():
+    header = DDSHeader(
+        dwHeight=64, dwWidth=64, dwMipMapCount=2, pixelfmt_dwFourCC=b"ATI1")
+    header.set_constants()
+    header.set_variables(compressed=True)
+
+    assert header.mipmap_sizes == [16 * 16 * 8, 8 * 8 * 8]
 
 
 def test_cubemap_counts_six_faces():

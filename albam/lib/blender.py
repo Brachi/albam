@@ -366,6 +366,37 @@ def material_uses_nodes(bl_material):
     return bl_material.use_nodes
 
 
+def group_socket_names_of(output_socket):
+    """Names of the shader-group inputs a node output ends up feeding, in order.
+
+    A texture node usually links straight into the MT Framework group, but a
+    two-channel normal map goes through a small chain first (separate colour,
+    scale, combine) and then reaches more than one group socket, so callers pick
+    the name they recognise rather than trusting the first link.
+    """
+    names = []
+    immediate = []
+    frontier = [output_socket]
+    visited = set()
+    while frontier:
+        socket = frontier.pop(0)
+        for link in socket.links:
+            node = getattr(link, "to_node", None)
+            if node is None or node.bl_idname == "ShaderNodeGroup":
+                # the group socket, or a link stand-in without a node behind it
+                if link.to_socket.name not in names:
+                    names.append(link.to_socket.name)
+                continue
+            if socket is output_socket:
+                # a plain link, not part of a chain: report it as before
+                immediate.append(link.to_socket.name)
+            if id(node) in visited:
+                continue
+            visited.add(id(node))
+            frontier.extend(node.outputs)
+    return names or immediate
+
+
 def get_bl_teximage_nodes(bl_materials):
     images = {}
     default = {
@@ -379,11 +410,8 @@ def get_bl_teximage_nodes(bl_materials):
         for node in mat.node_tree.nodes:
             if node.type == "TEX_IMAGE":
                 color_out = node.outputs['Color']
-                try:
-                    color_out.links[0].to_socket.name
-                except Exception:
-                    # print(f"The texture {node.image.name} has no connections")
-                    continue
+                if not group_socket_names_of(color_out):
+                    continue  # not wired into a shader group
                 try:
                     im_mapped = images.setdefault(node.image.name, deepcopy(default))
                 except AttributeError:
@@ -570,6 +598,13 @@ class ShaderGroupCompat:
             return self.shader_group.inputs
         return {item.name: item for item in self.shader_group.interface.items_tree
                 if item.item_type == "SOCKET" and item.in_out == "INPUT"}
+
+    @property
+    def outputs(self):
+        if self.compat != "NEW":
+            return self.shader_group.outputs
+        return {item.name: item for item in self.shader_group.interface.items_tree
+                if item.item_type == "SOCKET" and item.in_out == "OUTPUT"}
 
 
 class BaseMaterialCustomProperties(bpy.types.PropertyGroup):

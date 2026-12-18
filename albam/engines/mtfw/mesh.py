@@ -2,7 +2,7 @@ from binascii import crc32
 from collections import namedtuple, OrderedDict
 from contextlib import contextmanager
 import ctypes
-from functools import reduce
+from functools import lru_cache, reduce
 from itertools import chain
 from io import BytesIO
 from struct import pack, unpack
@@ -44,6 +44,7 @@ from ...registry import blender_registry
 from ...vfs import VirtualFileData, VirtualFile
 from ...exceptions import AlbamCheckFailure, AlbamExportWarning
 from .bone import get_anim_retarget, get_mirror, set_anim_retarget, set_mirror
+from .defines import get_shader_objects
 from .material import (
     build_blender_materials,
     serialize_materials_data,
@@ -71,13 +72,16 @@ APPID_CLASS_MAPPER = {
     "rev2": Mod21,
     "dd": Mod21,
     "dmc4": Mod153,
+    # Special Edition is a 210 model - same struct as re6/rev2, materials in a
+    # separate .mrl instead of embedded.
+    "dmc4se": Mod21,
     "umvc3": Mod21,
 }
 
 MOD_VERSION_APPID_MAPPER = {
     153: {"dmc4"},
     156: {"re5"},
-    210: {"re0", "re1", "rev1", "rev2"},
+    210: {"re0", "re1", "rev1", "rev2", "dmc4se"},
     211: {"re6", "umvc3"},
     212: {"dd"},
 }
@@ -251,6 +255,49 @@ VERTEX_FORMATS_BRIDGE = (
     0xb0983013,
 )
 
+# The one game whose normals are stored signed.
+#
+# The vertex *structures* are the same everywhere: the shader packages of re0, re1,
+# re6, rev1, rev2 and DMC4SE describe their input layouts identically (110 of 110
+# layouts byte-identical), every one of them declaring the normal as IEF_S8N, and
+# the ksy structs already read exactly those bytes. What differs is the *content*:
+# only DMC4SE's bytes actually are signed 8-bit normalized. Scored against the
+# meshes' own geometry, from the real data in tests/data and the game install:
+#
+#     DMC4SE   unsigned -0.33    signed +0.99
+#     re1      unsigned +0.92    signed -0.43
+#     rev2     unsigned +1.00    signed -0.58
+#     dd       unsigned +0.07    signed -0.15   (neither - its own layout work)
+#
+# So the declaration is what the shader is told, not proof of what a game's
+# exporter wrote, and the convention has to be measured per game. Reading DMC4SE's
+# bytes as unsigned gives a value of the wrong sign and half the magnitude; export
+# encodes them back the same way. Every other game keeps the unsigned decode, and
+# any new one has to be checked against its own geometry before being added here.
+VERTEX_NORMALS_SIGNED_APPS = {"dmc4se"}
+
+# Angle above which an edge is hard when a mesh has no usable stored normals.
+GEOMETRY_SHADING_ANGLE = 60.0
+
+# Of those, the layouts whose normal is one packed word (IEF_SCMP3N) instead of
+# three signed bytes (IEF_S8N). Hashes of DMC4SE's own input layouts, read from
+# AppShaderPackage.mfx: the bridge and NonSkinB families.
+VERTEX_NORMALS_PACKED_HASHES = {
+    0xb0983,  # IASkinBridge1wt
+    0xdb7da,  # IASkinBridge2wt
+    0xcb68,   # IASkinBridge4wt
+    0xa320c,  # IASkinBridge8wt
+    0x5d5ad,  # IASkinBridge4wt4M
+    0xa7d7d,  # IANonSkinB
+    0x207d6,  # IANonSkinBC
+    0xd1a47,  # IANonSkinBL
+    0x8a618,  # IANonSkinBL_LA
+    0xc66fa,  # IANonSkinBA
+    0x2082f,  # IANonSkinBLA
+    0xa14e0,  # IANonSkinBCA
+    0xefc14,  # IASkinVelocytyEdge
+}
+
 VERTEX_FORMATS_NORMAL4 = (
     0xa14e003c,
     0x2082f03b,
@@ -313,6 +360,127 @@ VERSIONS_USE_TRISTRIPS = {153, 156, 212}
 # num_indices * 2 rather than (num_indices * 2) - 2.
 VERSIONS_MOD_21 = {210, 211, 212}
 
+# A vertex format id packs two things into 32 bits:
+#
+#     (hash of the input layout's shader object name << 12) | its index in the
+#     game's own mfx list
+#
+# The hash names the declaration - IASkinTB4wt, IANonSkinB, IASkinBridge8wt - and
+# that is what decides the vertex fields albam decodes. The index is only a
+# position in a list, and it drifts: DMC4SE's list carries one input layout that
+# the games albam's ids were taken from did not, which moves every one of the 40
+# layouts albam knows exactly one index later - hence its files say 0xA8FAB019
+# where albam's tables say 0xA8FAB018. Keying on the hash means list order cannot
+# land on the wrong layout, whether a game shifts it by one or by fifty - and
+# mod-21.ksy switches on the hash for the same reason.
+VERTEX_FORMAT_INDEX_BITS = 12
+VERTEX_FORMAT_HASH_SHIFT = VERTEX_FORMAT_INDEX_BITS
+VERTEX_FORMAT_INDEX_MASK = (1 << VERTEX_FORMAT_INDEX_BITS) - 1
+
+# Formats mod-21.ksy parses that VERTEX_FORMATS_MAPPER deliberately omits: the
+# two shape-key ones are unimplemented. They do import, so the lookup below has
+# to resolve them.
+VERTEX_FORMATS_IMPORT_ONLY = {0x4325a03e, 0x2f55c03d}
+
+# hash -> the id albam's tables are keyed on, built from those tables so the two
+# cannot disagree. The 0x0-0x5 export aliases share hash 0 and are skipped.
+VERTEX_FORMAT_HASH_TO_ID = {
+    vertex_format >> VERTEX_FORMAT_HASH_SHIFT: vertex_format
+    for vertex_format in (*VERTEX_FORMATS_MAPPER, *VERTEX_FORMATS_IMPORT_ONLY)
+    if vertex_format >> VERTEX_FORMAT_HASH_SHIFT
+}
+
+
+@lru_cache(maxsize=None)
+def _vertex_format_indices(app_id):
+    """hash -> the index `app_id`'s own mfx gives that input layout.
+
+    The per-game half of the id, straight out of defines/shader-objects.json
+    (written by scripts/dump_mfx.py). Empty for a game whose mfx albam has never
+    seen; its files then keep albam's index, which is what happened before the
+    per-game half was read at all.
+    """
+    indices = {}
+    for data in get_shader_objects().values():
+        index = data["apps"].get(app_id, {}).get("shader_object_index")
+        if index is not None:
+            indices[data["hash"]] = index
+    return indices
+
+
+def _to_canonical_vertex_format(vertex_format):
+    """The id albam's tables are keyed on, from an id a file carries."""
+    return VERTEX_FORMAT_HASH_TO_ID.get(vertex_format >> VERTEX_FORMAT_HASH_SHIFT)
+
+
+def _to_file_vertex_format(app_id, vertex_format):
+    """The id `app_id` reads, from the id albam keys on: same hash, its index."""
+    fmt_hash = vertex_format >> VERTEX_FORMAT_HASH_SHIFT
+    index = _vertex_format_indices(app_id).get(fmt_hash)
+    if index is None:
+        return vertex_format
+    return (fmt_hash << VERTEX_FORMAT_HASH_SHIFT) | (index & VERTEX_FORMAT_INDEX_MASK)
+
+
+def _derive_153_156_vertex_formats(mod):
+    """Give mod-153/156 meshes the `vertex_format` the rest of the importer reads.
+
+    Their files carry the layout on the *material* (`vtype`, 0..5) rather than on
+    the mesh, and the ksy's own `vertices` switch keys off that same value - so
+    the number is copied across, not converted. It is what VERTEX_FORMATS_MAPPER
+    holds for ids 0x0..0x5.
+    """
+    materials = getattr(getattr(mod, "materials_data", None), "materials", None) or []
+    for mesh in mod.meshes_data.meshes:
+        if mesh.idx_material >= len(materials):
+            continue
+        mesh.vertex_format = materials[mesh.idx_material].vtype
+
+
+def _canonicalize_vertex_formats(app_id, mod):
+    """Key every mesh's vertex format on albam's id, once, per import.
+
+    Must run before anything reads `mesh.vertices`: the kaitai instance computes
+    and caches that list on first access, so an id the ksy switch cannot match
+    would cache an empty one and the mesh would be skipped for the rest of the
+    import.
+
+    Raises for a layout albam has no vertex class for, naming the id as the file
+    carries it: a silently mesh-less model is how a wrong app id or an
+    unimplemented layout used to look, and it is indistinguishable from a model
+    that really has no geometry.
+    """
+    if not mod.header.num_meshes or not getattr(mod, "meshes_data", None):
+        return
+    if mod.header.version not in VERSIONS_MOD_21:
+        # mod-153 and mod-156 have no vertex format of their own: the layout is
+        # the *material's* `vtype` (0..5), which is what the ksy's vertices
+        # switch reads, and those five values are exactly the Mod156.Vf* keys in
+        # VERTEX_FORMATS_MAPPER. Without this every mesh of an re5 or dmc4 model
+        # raised AttributeError on `mesh.vertex_format` and the whole model
+        # imported with no geometry at all.
+        _derive_153_156_vertex_formats(mod)
+        return
+    unknown = set()
+    for mesh in mod.meshes_data.meshes:
+        file_vertex_format = mesh.vertex_format
+        canonical = _to_canonical_vertex_format(file_vertex_format)
+        if canonical is None:
+            unknown.add(file_vertex_format)
+            continue
+        mesh.vertex_format = canonical
+    if unknown:
+        listed = ", ".join(hex(v) for v in sorted(unknown))
+        raise AlbamCheckFailure(
+            "This model uses a vertex format albam doesn't know",
+            details=(f"Unrecognised vertex format(s): {listed} (app '{app_id}'); the "
+                     "upper 20 bits are an input-layout hash albam has no vertex class "
+                     "for, the low 12 only its index in this game's list"),
+            solution=("Double check that the correct App is selected. If it is, this "
+                      "game ships an input layout albam has not implemented yet")
+        )
+
+
 # Dragon's Dogma's level_of_detail is a bit mask of the distances a mesh is drawn at
 # (bit 0 = near). Every mask with bit 0 set (1, 3, 7, 15) belongs to the main model.
 MAIN_LODS = {
@@ -324,6 +492,7 @@ MAIN_LODS = {
     "rev2": [1, 255],
     "dd": [1, 3, 7, 15, 255],
     "dmc4": [1, 255],
+    "dmc4se": [1, 255],
     "umvc3": [255],  # its models ship a single LOD, always 255
 }
 
@@ -350,12 +519,17 @@ def _validate_app_id_for_mod(app_id, mod_bytes):
     try:
         app_ids = MOD_VERSION_APPID_MAPPER[version]
         if app_id not in app_ids:
+            # say which game the version *does* belong to: "invalid version
+            # (153) for <this app>" alone reads like a mapper bug, when it
+            # usually means the file was taken from another game's install
+            owners = ", ".join(get_app_description(other) for other in app_ids)
             raise AlbamCheckFailure(
                 "The file to import doesn't seem to be valid for "
                 f"the app '{app_desc}'",
-                details=f"The file has an invalid version ({version}) for {app_desc}",
-                solution="Double check that you selected the correct App and re-import"
-            )
+                details=(f"The file has an invalid version ({version}) for {app_desc}; "
+                         f"version {version} belongs to {owners}"),
+                solution=(f"Select '{owners}' as the app and re-import, or double check "
+                          f"that this file comes from {app_desc}"))
     except KeyError:
         raise AlbamCheckFailure(
             f"The version of this file ({version}) is not supported",
@@ -372,6 +546,7 @@ def _validate_app_id_for_mod(app_id, mod_bytes):
 @blender_registry.register_import_function(app_id="rev2", extension="mod", albam_asset_type="MODEL")
 @blender_registry.register_import_function(app_id="dd", extension="mod", albam_asset_type="MODEL")
 @blender_registry.register_import_function(app_id="dmc4", extension="mod", albam_asset_type="MODEL")
+@blender_registry.register_import_function(app_id="dmc4se", extension="mod", albam_asset_type="MODEL")
 @blender_registry.register_import_function(app_id="umvc3", extension="mod", albam_asset_type="MODEL")
 def build_blender_model(vfile: VirtualFile, context: bpy.types.Context) -> bpy.types.Object:
     app_id = vfile.app_id
@@ -381,6 +556,7 @@ def build_blender_model(vfile: VirtualFile, context: bpy.types.Context) -> bpy.t
 
     ModCls = MOD_CLASS_MAPPER[mod_version]
     mod = parse(ModCls, mod_bytes, app_id)
+    _canonicalize_vertex_formats(app_id, mod)
 
     import_settings = context.scene.albam.import_settings
 
@@ -437,7 +613,7 @@ def build_blender_mesh(app_id, mod, mesh, name, bbox_data, use_tri_strips=False)
 
     for vertex_index, vertex in enumerate(mesh.vertices):
         _process_locations(mod.header.version, mesh, vertex, locations, bbox_data)
-        _process_normals(vertex, normals)
+        _process_normals(vertex, normals, app_id, mesh.vertex_format)
         _process_uvs(vertex, uvs_1, uvs_2, uvs_3, uvs_4)
         _process_vertex_colors(mod.header.version, vertex, vertex_colors)
         _process_weights(mod, mesh, vertex, vertex_index, weights_per_bone)
@@ -455,7 +631,11 @@ def build_blender_mesh(app_id, mod, mesh, name, bbox_data, use_tri_strips=False)
 
     me_ob.from_pydata(locations, [], chunks(indices, 3))
 
-    _build_normals(me_ob, normals)
+    if _uses_packed_normal(app_id, mesh.vertex_format):
+        # see _shade_from_geometry: that slot is a tangent, not a normal
+        _shade_from_geometry(me_ob)
+    else:
+        _build_normals(me_ob, normals)
     build_uvs(me_ob, uvs_1, "uv1")
     build_uvs(me_ob, uvs_2, "uv2")
     build_uvs(me_ob, uvs_3, "uv3")
@@ -493,13 +673,51 @@ def _process_locations(mod_version, mesh, vertex, vertices_out, bbox_data):
     vertices_out.append((x * 0.01, -z * 0.01, y * 0.01))
 
 
-def _process_normals(vertex, normals_out):
+def _uses_packed_normal(app_id, vertex_format):
+    """Whether this vertex format stores its normal as one IEF_SCMP3N word."""
+    if app_id not in VERTEX_NORMALS_SIGNED_APPS:
+        return False
+    return (vertex_format >> 12) in VERTEX_NORMALS_PACKED_HASHES
+
+
+def _decode_scmp3n(word):
+    """A packed R10G10B10A2_SNORM word as (x, y, z) in [-1, 1]."""
+    return tuple(((word >> shift) & 0x3FF) / 511.0 - 1.0 for shift in (0, 10, 20))
+
+
+def _encode_scmp3n(x, y, z):
+    """(x, y, z) in [-1, 1] as a packed R10G10B10A2_SNORM word."""
+    def component(value):
+        return min(1023, max(0, round((value * 0.5 + 0.5) * 1023)))
+
+    return component(x) | (component(y) << 10) | (component(z) << 20) | (3 << 30)
+
+
+def _decode_s8n(value):
+    """A signed 8-bit normalized byte (IEF_S8N) as a float in [-1, 1]."""
+    return ((value - 256) if value > 127 else value) / 127.0
+
+
+def _encode_s8n(value):
+    """A float in [-1, 1] as a signed 8-bit normalized byte."""
+    return min(127, max(-128, round(value * 127))) & 0xFF
+
+
+def _process_normals(vertex, normals_out, app_id=None, vertex_format=0):
     if not hasattr(vertex, "normal"):
         return
-    # from [0, 255] o [-1, 1]
-    x = ((vertex.normal.x / 255) * 2) - 1
-    y = ((vertex.normal.y / 255) * 2) - 1
-    z = ((vertex.normal.z / 255) * 2) - 1
+    if _uses_packed_normal(app_id, vertex_format):
+        return  # that slot is a tangent, not a normal - see _shade_from_geometry
+    elif app_id in VERTEX_NORMALS_SIGNED_APPS:
+        # IEF_S8N: signed bytes, not the unsigned 0..255 the older games use
+        x = _decode_s8n(vertex.normal.x)
+        y = _decode_s8n(vertex.normal.y)
+        z = _decode_s8n(vertex.normal.z)
+    else:
+        # from [0, 255] o [-1, 1]
+        x = ((vertex.normal.x / 255) * 2) - 1
+        y = ((vertex.normal.y / 255) * 2) - 1
+        z = ((vertex.normal.z / 255) * 2) - 1
     # y up to z up
     normals_out.append((x, -z, y))
 
@@ -652,6 +870,18 @@ def _get_weights(mod, mesh, vertex):
         return (0, 0, 0, 0)
 
 
+def _shade_from_geometry(bl_mesh):
+    """Shade a mesh from its own geometry, keeping hard edges by angle.
+
+    For the layouts whose "Normal" slot turns out to hold a packed tangent: there
+    is no normal in the file to read, so the mesh supplies one.
+    """
+    bl_mesh.polygons.foreach_set("use_smooth", [True] * len(bl_mesh.polygons))
+    if hasattr(bl_mesh, "set_sharp_from_angle"):
+        bl_mesh.set_sharp_from_angle(angle=math.radians(GEOMETRY_SHADING_ANGLE))
+    bl_mesh.update()
+
+
 def _build_normals(bl_mesh, normals):
     if not normals:
         return
@@ -731,7 +961,9 @@ def build_blender_armature(app_id, mod, armature_name, bbox_data):
     bpy.ops.object.mode_set(mode="EDIT")
 
     blender_bones = []
-    scale = 0.01
+    # Head and rest rotation both come from the joint's own local matrix
+    # (JOINT_INFO.offset for the position, mLmat's rotation part for the frame).
+    poses = _bone_poses_in_blender_space(app_id, mod, bbox_data)
     # TODO: do it at blender level
     # non_deform_bone_indices = get_non_deform_bone_indices(mod)
     for i, bone in enumerate(mod.bones_data.bones_hierarchy):
@@ -740,19 +972,14 @@ def build_blender_armature(app_id, mod, armature_name, bbox_data):
         blender_bone.parent = blender_bones[bone.idx_parent] if valid_parent else None
         # blender_bone.use_deform = False if i in non_deform_bone_indices else True
 
-        if app_id == "umvc3":
-            # umvc3's inverse bind matrices don't survive the bbox transform
-            # every other version-21x app needs: past the first two bones the
-            # positions they produce drift off the skeleton entirely, while
-            # walking the parent-space matrices down the hierarchy lands every
-            # bone where the mesh expects it.
-            head = _transform_parent_matrix(mod, i)
-        else:
-            inverse_bind_matrix = mod.bones_data.inverse_bind_matrices[i]
-            head = _transform_inverse_bind_matrix(mod, inverse_bind_matrix, bbox_data)
-
-        blender_bone.head = [head[0] * scale, -head[2] * scale, head[1] * scale]
-        blender_bone.tail = [head[0] * scale, -head[2] * scale, (head[1] * scale) + 0.01]
+        head, rotation = poses[i]
+        blender_bone.head = head
+        # Blender bones point along their local +Y; using the joint's own frame for
+        # both the direction and the roll reproduces its rotation exactly, and the
+        # animation channels (which store the joint's local rotation) then apply on
+        # top of the same frame the engine uses.
+        blender_bone.tail = [head[axis] + rotation[axis][1] * 0.01 for axis in range(3)]
+        blender_bone.align_roll([rotation[axis][2] for axis in range(3)])
         blender_bones.append(blender_bone)
 
     # Values after leaving edit mode: a pose bone exists only once the edit
@@ -773,6 +1000,146 @@ def build_blender_armature(app_id, mod, armature_name, bbox_data):
             set_mirror(pose_bone, app_id, bone_names[bone.idx_mirror])
 
     return armature_ob
+
+
+AXIS_SWAP = Matrix((
+    (1.0, 0.0, 0.0),
+    (0.0, 0.0, -1.0),
+    (0.0, 1.0, 0.0),
+))
+
+
+def _bone_poses_in_blender_space(app_id, mod, bbox_data):
+    """Every bone's head and rest rotation in Blender space.
+
+    The joint's own transform is `mLmat` (the ksy's `parent_space_matrices`):
+    rotation plus translation, and its translation is exactly `JOINT_INFO.offset`
+    - measured over every joint of DMC4SE's pl000/pl006/pl007/pl008 and the re1 and
+    dd fixtures, with zero differences. Walking those matrices down the hierarchy
+    therefore gives both the position (what the old offset-chain walk produced for
+    every joint whose parent is unrotated) and the rest rotation, which is what
+    Albam used to throw away: `uModel::Joint` carries that rotation as `mQuat` and
+    the inverse bind matrices are built from it.
+
+    Returns [(head, rotation)], both in Blender space, rotation as a 3x3.
+    """
+    bones = mod.bones_data.bones_hierarchy
+    local_matrices = getattr(mod.bones_data, "parent_space_matrices", None)
+    if not local_matrices or len(local_matrices) < len(bones):
+        # A struct with no local matrices keeps the inverse-bind walk.
+        heads = _bone_heads_in_file_space(app_id, mod, bbox_data)
+        return [([head[0] * 0.01, -head[2] * 0.01, head[1] * 0.01],
+                 AXIS_SWAP @ Matrix.Identity(3) @ AXIS_SWAP.transposed())
+                for head in heads]
+
+    # DirectX stores row vectors, so transposing turns the matrix around the right
+    # way; the axis swap then takes the file's Y-up frame to Blender's Z-up one.
+    locals_blender = [_to_bl_matrix(matrix) for matrix in local_matrices]
+    worlds = [None] * len(bones)
+    poses = [None] * len(bones)
+    # Parents come first in every model seen so far, but an out-of-order file still
+    # resolves in a couple of passes.
+    for _pass in range(4):
+        pending = False
+        for index, local in enumerate(locals_blender):
+            if worlds[index] is not None:
+                continue
+            parent_index = bones[index].idx_parent
+            if parent_index >= len(bones):
+                worlds[index] = local
+            elif worlds[parent_index] is not None:
+                worlds[index] = worlds[parent_index] @ local
+            else:
+                pending = True
+        if not pending:
+            break
+
+    for index, world in enumerate(worlds):
+        if world is None:
+            continue
+        translation = world.to_translation()
+        rotation = AXIS_SWAP @ world.to_3x3() @ AXIS_SWAP.transposed()
+        # the swap leaves a unit rotation orthonormal; guard against float drift
+        poses[index] = ([translation[0] * 0.01, -translation[2] * 0.01,
+                         translation[1] * 0.01], rotation)
+    return poses
+
+
+def _bone_heads_in_file_space(app_id, mod, bbox_data):
+    """Every bone's head, in the file's own units - only for structs without mLmat.
+
+    Kept for the .mod versions whose bone data has no local matrix array; the
+    version 21x structs all go through `_bone_poses_in_blender_space` instead.
+    """
+    bones = mod.bones_data.bones_hierarchy
+    if app_id == "umvc3":
+        # umvc3's inverse bind matrices don't survive the bbox transform every
+        # other version-21x app needs: past the first two bones the positions they
+        # produce drift off the skeleton entirely, while walking the parent-space
+        # matrices down the hierarchy lands every bone where the mesh expects it.
+        return [_transform_parent_matrix(mod, index) for index in range(len(bones))]
+
+    matrix_heads = [_transform_inverse_bind_matrix(mod, matrix, bbox_data)
+                    for matrix in mod.bones_data.inverse_bind_matrices]
+    heads = [None] * len(bones)
+    from_matrix = []
+
+    def placeable(index, bone):
+        """Whether this bone's own offset can place it from an already placed parent."""
+        offset = (bone.location.x, bone.location.y, bone.location.z)
+        length = sum(value * value for value in offset) ** 0.5
+        stored = bone.parent_distance
+        return abs(length - stored) <= 0.01 * stored + 1e-3
+
+    # A root bone's offset is its absolute position; a child's is relative to its
+    # parent. Parents come first in every model seen so far, but an out-of-order
+    # file still resolves in a couple of passes.
+    for _pass in range(4):
+        pending = False
+        for index, bone in enumerate(bones):
+            if heads[index] is not None:
+                continue
+            parent_index = bone.idx_parent
+            if parent_index >= 255:
+                if placeable(index, bone):
+                    heads[index] = [bone.location.x, bone.location.y, bone.location.z]
+                else:
+                    heads[index] = matrix_heads[index]
+                    from_matrix.append(index)
+                continue
+            if parent_index >= len(bones) or heads[parent_index] is None:
+                pending = True
+                continue
+            if not placeable(index, bone):
+                heads[index] = matrix_heads[index]
+                from_matrix.append(index)
+                continue
+            parent_head = heads[parent_index]
+            heads[index] = [parent_head[axis] + (bone.location.x, bone.location.y,
+                                                 bone.location.z)[axis]
+                            for axis in range(3)]
+        if not pending:
+            break
+    for index, head in enumerate(heads):
+        if head is None:
+            heads[index] = matrix_heads[index]
+            from_matrix.append(index)
+    if from_matrix:
+        print(f"[armature] {len(from_matrix)} bone position(s) taken from their bind "
+              f"matrices, the rest from the file's own offsets: "
+              f"{sorted(from_matrix)[:8]}{'...' if len(from_matrix) > 8 else ''}")
+    return heads
+
+
+def _to_file_matrix(matrix):
+    """A Blender-axis matrix in the file's axes (rotation and translation)."""
+    basis = Matrix((
+        (1.0, 0.0, 0.0, 0.0),
+        (0.0, 0.0, 1.0, 0.0),
+        (0.0, -1.0, 0.0, 0.0),
+        (0.0, 0.0, 0.0, 1.0),
+    ))
+    return basis @ matrix @ basis.transposed()
 
 
 def _to_bl_matrix(m):
@@ -941,6 +1308,7 @@ def _autofix_meshes(bl_meshes, enabled):
 @blender_registry.register_export_function(app_id="rev2", extension="mod")
 @blender_registry.register_export_function(app_id="dd", extension="mod")
 @blender_registry.register_export_function(app_id="dmc4", extension="mod")
+@blender_registry.register_export_function(app_id="dmc4se", extension="mod")
 # umvc3 is deliberately absent: .mod geometry round-trips, but the .mrl
 # written alongside it does not describe a material this game ships. Every
 # one of the 16963 materials in umvc3's own files matches one of 296 distinct
@@ -1481,7 +1849,9 @@ def _serialize_bones_data(bl_obj, bl_meshes, src_mod, dst_mod, app_id, bone_pale
     for i in range(dst_mod.header.num_bones):
         # Only the branch that copies needs the original, and it is not there to
         # read once the rig has more bones than the file did.
-        src_bone = None if export_bones else src_mod.bones_data.bones_hierarchy[i]
+        source_bones = (src_mod.bones_data.bones_hierarchy
+                        if src_mod.bones_data is not None else [])
+        src_bone = source_bones[i] if i < len(source_bones) else None
         bone = dst_mod.Bone(_parent=bones_data, _root=bones_data._root)
         bone.idx_anim_map = anim_map_ids[i] if export_bones else src_bone.idx_anim_map
         bone.idx_parent = parent_ids[i] if export_bones else src_bone.idx_parent
@@ -1553,7 +1923,13 @@ def _serialize_bones_data(bl_obj, bl_meshes, src_mod, dst_mod, app_id, bone_pale
 
         # TODO: be concise with struct (e.g. array of floats)
         m2 = dst_mod.Matrix4x4(_parent=bones_data, _root=bones_data._root)
-        if export_bones:
+        # Inverse bind matrices are the bind pose itself: a chain bound away from
+        # its rest pose records that displacement in these matrices and nowhere
+        # else (pl000_03's coat chains are bound 28.8 and 53.0 units off their rest
+        # position, with no trace in the skeleton or in the .lmt), so they are
+        # carried over rather than recomputed. Only a bone the source file does not
+        # have - a rig that gained bones - gets a matrix derived from the armature.
+        if export_bones and src_bone is None:
             src_m2 = invert_bind_matix[i]
         else:
             src_m2 = src_mod.bones_data.inverse_bind_matrices[i]
@@ -1581,14 +1957,14 @@ def _serialize_bones_data(bl_obj, bl_meshes, src_mod, dst_mod, app_id, bone_pale
             m2.row_4.y = r4y + dst_bbox_data.min_y
             m2.row_4.z = r4z + dst_bbox_data.min_z
         else:
-            if not export_bones:
+            if not export_bones or src_bone is not None:
                 m2.row_1.x = src_m2.row_1.x
                 m2.row_2.y = src_m2.row_2.y
                 m2.row_3.z = src_m2.row_3.z
                 m2.row_4.x = src_m2.row_4.x
                 m2.row_4.y = src_m2.row_4.y
                 m2.row_4.z = src_m2.row_4.z
-        if export_bones:
+        if export_bones and src_bone is None:
             m2.row_1.x = src_m2[0][0]
             m2.row_1.y = src_m2[0][1]
             m2.row_1.z = src_m2[0][2]
@@ -1651,15 +2027,16 @@ def _get_bone_transforms(armature, mod):
     bone_matrices_inverse = []
     for bone in armature.data.bones:
         parent_bone = bone.parent
-        rotation_matrix = Matrix.Rotation(math.radians(-90), 4, 'X')
         if parent_bone:
             parent_space_matrix = parent_bone.matrix_local.inverted() @ bone.matrix_local
             # relative_head_coords = bone.head - parent_bone.head
         else:
-            parent_space_matrix = rotation_matrix @ bone.matrix_local
+            parent_space_matrix = bone.matrix_local
         # inverse space
-        inverse_space_matrix = bone.matrix_local
-        inverse_space_matrix = rotation_matrix @ inverse_space_matrix
+        # The inverse bind lives in the file's axes too. Bones are built with the
+        # joint's own frame now, so the fixed -90X rotation the old vertical bones
+        # needed is replaced by the same axis conversion the local matrix uses.
+        inverse_space_matrix = _to_file_matrix(bone.matrix_local)
         inverse_translation = inverse_space_matrix.to_translation() * 100
         inverse_space_copy = inverse_space_matrix.copy()
         inverse_space_copy.translation = inverse_translation
@@ -1679,10 +2056,16 @@ def _get_bone_transforms(armature, mod):
         else:
             bone_matrices_inverse.append(inverse_space_copy.inverted().transposed())
 
-        parent_translation = parent_space_matrix.to_translation() * 100
+        # The file stores the joint's own frame in its own axes; the armature is in
+        # Blender's, where the import puts them as (x, -z, y). Convert both the
+        # rotation and the translation back, or every bone but the root lands
+        # mirrored across y/z (measured: pl000's bone 2 was written as
+        # (0, 0.68, 17.07) for a file that says (0, 17.07, -0.68)).
+        local_file = _to_file_matrix(parent_space_matrix)
+        parent_translation = local_file.to_translation() * 100
         bone_locations.append(parent_translation)
         # local space
-        parent_space_copy = parent_space_matrix.copy()
+        parent_space_copy = local_file.copy()
         parent_space_copy.translation = parent_translation
         # bone_matrices_local.append(parent_space_matrix.transposed())
         bone_matrices_local.append(parent_space_copy.transposed())
@@ -2002,7 +2385,9 @@ def _serialize_meshes_data(bl_obj, bl_meshes, src_mod, dst_mod, materials_map, b
 
         # TODO: pre-check for no materials
         mesh.idx_material = materials_map[bl_mesh.data.materials[0].name]
-        mesh.vertex_format = vertex_format
+        # Back to the numbering the target game reads; everything above this
+        # point works in albam's ids.
+        mesh.vertex_format = _to_file_vertex_format(app_id, vertex_format)
         mesh.vertex_stride = vertex_stride
         mesh.vertex_stride_2 = vertex_stride_2
         # assert num_vertices == len(vertices_array) // 32
@@ -2301,7 +2686,9 @@ def _export_vertices(app_id, bl_mesh, mesh, mesh_bone_palette, dst_mod, bbox_dat
         else:
             vertex_struct.normal = dst_mod.Vec3U1(
                 _parent=vertex_struct, _root=vertex_struct._root)
-            vertex_struct.occlusion = 254
+            vertex_struct.occlusion = (
+                127 if app_id in VERTEX_NORMALS_SIGNED_APPS else 254
+            )  # IEF_S8N 1.0 vs U8N 1.0
         # Tangets
         if vertex_format in VERTEX_FORMATS_TANGENT:
             vertex_struct.tangent = dst_mod.Vec4U1(
@@ -2309,10 +2696,17 @@ def _export_vertices(app_id, bl_mesh, mesh, mesh_bone_palette, dst_mod, bbox_dat
             # Tangents
             t = vertex_table.tangent.get(dot_index, (0, 0, 0))
             try:
-                vertex_struct.tangent.x = round(((t[0] * 0.5) + 0.5) * 255)
-                vertex_struct.tangent.y = round(((t[2] * 0.5) + 0.5) * 255)
-                vertex_struct.tangent.z = round(((t[1] * -0.5) + 0.5) * 255)
-                vertex_struct.tangent.w = 254
+                if app_id in VERTEX_NORMALS_SIGNED_APPS:
+                    # IEF_S8N as well
+                    vertex_struct.tangent.x = _encode_s8n(t[0])
+                    vertex_struct.tangent.y = _encode_s8n(t[2])
+                    vertex_struct.tangent.z = _encode_s8n(t[1] * -1.0)
+                    vertex_struct.tangent.w = 127
+                else:
+                    vertex_struct.tangent.x = round(((t[0] * 0.5) + 0.5) * 255)
+                    vertex_struct.tangent.y = round(((t[2] * 0.5) + 0.5) * 255)
+                    vertex_struct.tangent.z = round(((t[1] * -0.5) + 0.5) * 255)
+                    vertex_struct.tangent.w = 254
             except ValueError:
                 vertex_struct.tangent.x = 0
                 vertex_struct.tangent.y = 0
@@ -2385,13 +2779,27 @@ def _export_vertices(app_id, bl_mesh, mesh, mesh_bone_palette, dst_mod, bbox_dat
         # Set Normals
         norms = vertex_table.normal.get(dot_index, (0, 0, 0))
         try:
-            # from [-1, 1] to [0, 255], and clipping bad blender normals
-            vertex_struct.normal.x = max(
-                0, min(255, round(((norms[0] * 0.5) + 0.5) * 255)))
-            vertex_struct.normal.y = max(
-                0, min(255, round(((norms[2] * 0.5) + 0.5) * 255)))
-            vertex_struct.normal.z = max(
-                0, min(255, round(((norms[1] * -0.5) + 0.5) * 255)))
+            if _uses_packed_normal(app_id, vertex_format):
+                word = _encode_scmp3n(norms[0], norms[2], norms[1] * -1.0)
+                vertex_struct.normal.x = word & 0xFF
+                vertex_struct.normal.y = (word >> 8) & 0xFF
+                vertex_struct.normal.z = (word >> 16) & 0xFF
+                if hasattr(vertex_struct.normal, "w"):
+                    vertex_struct.normal.w = (word >> 24) & 0xFF
+                else:
+                    vertex_struct.occlusion = (word >> 24) & 0xFF
+            elif app_id in VERTEX_NORMALS_SIGNED_APPS:
+                vertex_struct.normal.x = _encode_s8n(norms[0])
+                vertex_struct.normal.y = _encode_s8n(norms[2])
+                vertex_struct.normal.z = _encode_s8n(norms[1] * -1.0)
+            else:
+                # from [-1, 1] to [0, 255], and clipping bad blender normals
+                vertex_struct.normal.x = max(
+                    0, min(255, round(((norms[0] * 0.5) + 0.5) * 255)))
+                vertex_struct.normal.y = max(
+                    0, min(255, round(((norms[2] * 0.5) + 0.5) * 255)))
+                vertex_struct.normal.z = max(
+                    0, min(255, round(((norms[1] * -0.5) + 0.5) * 255)))
         except ValueError as err:
             if "cannot convert float NaN to integer" in str(err):
                 vertex_struct.normal.x = 0
@@ -2401,7 +2809,8 @@ def _export_vertices(app_id, bl_mesh, mesh, mesh_bone_palette, dst_mod, bbox_dat
                 raise
         # Set Weights
         if dst_mod.header.version in (153, 156) or vertex_format in VERTEX_FORMATS_NORMAL4:
-            vertex_struct.normal.w = 255  # is this occlusion as well?
+            vertex_struct.normal.w = (127 if app_id in VERTEX_NORMALS_SIGNED_APPS
+                                      else 255)  # is this occlusion as well?
         if has_bones:
             if not _check_armature(bl_mesh):
                 raise AlbamCheckFailure(
@@ -3000,10 +3409,10 @@ VERTEX_FORMATS_LABELS = {
     0x667b1019: "SkinTBN1wt",
     0xa8fab018: "SkinTB1wt",
     0x2f55c03d: "SkinOTB_4WT_4M",  # shape keys are not implemented yet
-    0xa320c016: "Bridge8wt",
-    0xcb68015: "Bridge4wt",
-    0xdb7da014: "Bridge2wt",
-    0xb0983013: "Bridge1wt",
+    0xa320c016: "SkinBridge8wt",
+    0xcb68015: "SkinBridge4wt",
+    0xdb7da014: "SkinBridge2wt",
+    0xb0983013: "SkinBridge1wt",
 }
 
 vertex_format_enum_items = [
@@ -3018,7 +3427,8 @@ vertex_format_enum_items = [
 
 
 @blender_registry.register_custom_properties_mesh("mod_21_mesh",
-                                                  ("re0", "re1", "re6", "rev1", "rev2", "dd", "umvc3"))
+                                                  ("re0", "re1", "re6", "rev1", "rev2", "dd",
+                                                   "umvc3", "dmc4se"))
 @blender_registry.register_blender_prop
 class Mod21MeshCustomProperties(bpy.types.PropertyGroup):
     level_of_detail: bpy.props.IntProperty(name="Level of Detail", default=255, options=set())  # noqa: F821

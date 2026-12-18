@@ -6,6 +6,7 @@ is written, which is what the two _calculate_offsets passes are for.
 """
 from collections import Counter
 from io import BytesIO
+from types import SimpleNamespace
 
 import bpy
 from kaitaistruct import KaitaiStream
@@ -14,23 +15,42 @@ from mathutils import Quaternion, Vector
 from ....exceptions import AlbamCheckFailure
 from ....registry import blender_registry
 from ....vfs import VirtualFileData
-from ..bone import get_anim_retarget, get_chain_target
+from ..bone import get_anim_retarget, get_chain_target, get_chain_target_space
 from ..structs.lmt import Lmt
 from .animation_import import (
+    ENGINE_STATE_IDS,
+    FINAL_POSE_APPS,
     LMT_ASSET_TYPE,
     ROOT_MOTION_BONE_ID,
+    _assign_action,
     _block_props,
+    _capture_rig_state,
+    _chain_target_space,
     _create_bone_mapping,
+    _final_pose_chain_entries,
+    _mute_chain_ik,
+    _reset_pose_for_sampling,
+    _restore_rig_state,
+    _table_chains,
     get_block_index,
     get_track_keys,
 )
 from .keyframes import (
     APPID_VERSION_MAPPER,
+    AXIS_FILE_TO_BLENDER,
     ActionKey,
     BONE_TRACK_TYPES,
     BOUNDS_BUFF_TYPES,
     LMTKeyFrames,
+    USAGE,
+    blender_rotation_to_file,
 )
+
+# The carrier bone the importer creates for animation id 255; its rest rotation
+# is applied on both sides of a stored rotation (see animation_import).
+ROOT_MOTION_BONE_NAME = "root_motion"
+_FILE_TO_BLENDER = AXIS_FILE_TO_BLENDER.to_matrix()
+_BLENDER_TO_FILE = _FILE_TO_BLENDER.inverted()
 
 
 def _local_space_to_parent_translation(frame, pose_bone, app_id):
@@ -38,21 +58,35 @@ def _local_space_to_parent_translation(frame, pose_bone, app_id):
     anim_bone_id = get_anim_retarget(pose_bone, app_id).split("_")[0]
 
     if bone.parent is None:
-        if anim_bone_id in ("0", "255") or anim_bone_id.startswith("254"):
-            rest = bone.matrix_local.to_translation()
-            lmt_rest = Vector((rest.x, rest.z, -rest.y))
-            return frame + lmt_rest
+        if anim_bone_id in ("0", "255"):
+            # The importer turns these parentless tracks through the bone's own
+            # rest matrix (not a parent-relative offset); undo that matrix.
+            return _BLENDER_TO_FILE @ (bone.matrix_local @ Vector(frame))
+        if anim_bone_id.startswith("254"):
+            # Anibone 254 is RE5's virtual camera/shape channel, not a model
+            # joint. The importer leaves its parentless location values in
+            # file space, so write them back untouched.
+            return Vector(frame)
 
     # A chain's goal was imported without a parent-space conversion, so it must
     # leave the same way. Only marked goals qualify: ids 19 and 23 are ordinary
     # foot tracks in files that declare no chain.
     if get_chain_target(pose_bone, app_id):
-        rest = bone.matrix_local.to_translation()
-        return frame + Vector((rest.x, rest.z, -rest.y))
+        if get_chain_target_space(pose_bone, app_id) == "neck":
+            # Import kept the file's neck-local hand target as the control
+            # bone's own pose (the neck parent supplies the rest): undo only
+            # the Y-up -> Z-up axis swap.
+            return Vector((frame.x, frame.z, -frame.y))
+        # inverse of the import: the goal's offset is in the bone's own axes,
+        # offset from its rest head, and the file wants model-space Y-up
+        world_blender = bone.matrix_local.to_quaternion() @ frame \
+            + bone.matrix_local.to_translation()
+        return Vector((world_blender.x, world_blender.z, -world_blender.y))
 
     global_pos = bone.matrix_local @ frame
     if bone.parent is not None:
-        return bone.parent.matrix_local.inverted() @ global_pos
+        parent_space = bone.parent.matrix_local.inverted() @ global_pos
+        return Vector((parent_space.x, parent_space.z, -parent_space.y))
     return global_pos
 
 
@@ -120,13 +154,37 @@ def _serialize_lmt_track(armature, tracks, mapping, app_id):
         scale = {}
         pose_bone = armature.pose.bones.get(bone_name)
         bone_index = mapping.get(bone_name)
+        neck_goal = (pose_bone is not None and
+                     get_chain_target(pose_bone, app_id) and
+                     get_chain_target_space(pose_bone, app_id) == "neck")
         for frame, action_key in bone_tracks.items():
             if action_key.location is not None:
                 kf = action_key.location
                 kf = _local_space_to_parent_translation(kf, pose_bone, app_id)
                 location[frame] = kf
             if action_key.rotation_quaternion is not None:
-                rotation_quaternion[frame] = action_key.rotation_quaternion
+                # Inverse of the import's compensation: the file stores the joint's
+                # absolute local rotation, while a pose bone's quaternion is
+                # relative to its rest frame - and that rotation is also turned
+                # from the file's Y-up axes into Blender's Z-up ones. Undo both,
+                # or the generated track is up to 158 degrees from the file it
+                # came from while a plain repack stays byte exact.
+                if neck_goal:
+                    # Import wrote the neck-local target directly as this
+                    # bone's pose; no rest frame was subtracted.
+                    value = action_key.rotation_quaternion
+                elif pose_bone is not None:
+                    rest_rotation = pose_bone.bone.matrix_local.to_quaternion()
+                    if pose_bone.name == ROOT_MOTION_BONE_NAME:
+                        # the import applied the rest on both sides of the
+                        # carrier bone's rotation; undo that too
+                        value = rest_rotation @ action_key.rotation_quaternion @ rest_rotation.inverted()
+                    else:
+                        value = rest_rotation @ action_key.rotation_quaternion
+                else:
+                    value = action_key.rotation_quaternion
+                rotation_quaternion[frame] = blender_rotation_to_file(
+                    value, keyframes.version)
             if action_key.scale is not None:
                 scale[frame] = action_key.scale
         if rotation_quaternion:
@@ -233,6 +291,262 @@ def _update_track_data(bl_obj, encoded_tracks, action, app_id, stored_by_action)
     tracks_props.source_action = action
 
 
+def _export_chain_specs(armature, app_id, items, mapping):
+    """The block's original limb chains, read from its stored source tracks."""
+    adapters = [
+        SimpleNamespace(idx_anim_map=item.bone_index, usage=item.usage)
+        for item in items]
+    chains, _names = _table_chains(adapters, app_id)
+    entries = _final_pose_chain_entries(armature, app_id, chains, mapping)
+    specs = {}
+    for root, mid, end, goal, _length, _name in entries:
+        space = _chain_target_space(app_id, goal)
+        specs[goal] = {
+            "kind": "arm" if space == "neck" else "leg",
+            "root": mapping.get(str(root)),
+            "mid": mapping.get(str(mid)),
+            "end": mapping.get(str(end)),
+            "end_id": end,
+            "goal": mapping.get(str(goal)),
+            "goal_id": goal,
+            "neck": mapping.get("3") if space == "neck" else None,
+        }
+    return specs
+
+
+def _classify_export_tracks(armature, items, specs, app_id, mapping):
+    """Classify each stored source track as raw, target, bend or ordinary."""
+    engine_ids = ENGINE_STATE_IDS.get(app_id, ())
+    leg_by_end = {
+        spec["end_id"]: spec for spec in specs.values()
+        if spec["kind"] == "leg"
+    }
+    roles = []
+    for item in items:
+        if item.bone_index in engine_ids:
+            roles.append((item, "raw", None, None))
+            continue
+        spec = specs.get(item.bone_index)
+        if spec is not None and item.usage in (0, 1):
+            roles.append((item, "target", spec, None))
+            continue
+        leg_spec = leg_by_end.get(item.bone_index)
+        if leg_spec is not None and item.usage == 0:
+            roles.append((item, "bend", leg_spec, None))
+            continue
+        if item.usage not in (0, 1, 2):
+            roles.append((item, "raw", None, None))
+            continue
+        bone_name = mapping.get(str(item.bone_index))
+        if bone_name is None or bone_name not in armature.pose.bones:
+            roles.append((item, "raw", None, None))
+            continue
+        roles.append((item, "ordinary", None, bone_name))
+    return roles
+
+
+def _aligned_quaternions(values):
+    result = []
+    previous = None
+    for value in values:
+        rotation = Quaternion(value)
+        rotation.normalize()
+        if previous is not None and rotation.dot(previous) < 0:
+            rotation.negate()
+        result.append(rotation)
+        previous = rotation.copy()
+    return result
+
+
+def _sample_final_pose(armature, action, frame_count, local_names,
+                       world_names):
+    """Evaluate the final-pose Action at every source frame.
+
+    The rig is restored afterwards; export must not leave the user on a
+    sampled frame or with a different action assigned.
+    """
+    scene = bpy.context.scene
+    state = _capture_rig_state(armature, scene)
+    local = {name: [] for name in local_names}
+    world = {name: [] for name in world_names}
+    try:
+        _mute_chain_ik(armature)
+        _reset_pose_for_sampling(armature)
+        _assign_action(armature, action)
+        for frame in range(1, frame_count + 1):
+            scene.frame_set(frame)
+            for name in local_names:
+                pose_bone = armature.pose.bones.get(name)
+                if pose_bone is None:
+                    raise ValueError(
+                        f"Armature {armature.name!r} has no pose bone {name!r}")
+                local[name].append((
+                    pose_bone.location.copy(),
+                    pose_bone.rotation_quaternion.copy(),
+                    pose_bone.scale.copy()))
+            for name in world_names:
+                pose_bone = armature.pose.bones.get(name)
+                if pose_bone is None:
+                    raise ValueError(
+                        f"Armature {armature.name!r} has no pose bone {name!r}")
+                world[name].append(pose_bone.matrix.copy())
+    finally:
+        _restore_rig_state(armature, scene, state)
+    return local, world
+
+
+def _export_chain_values(armature, app_id, version, specs, world_samples):
+    """Turn the final goal/foot poses back into source controller values."""
+    root_motion_rest_inv = None
+    if ROOT_MOTION_BONE_NAME in armature.data.bones:
+        root_motion_rest_inv = armature.data.bones[
+            ROOT_MOTION_BONE_NAME].matrix_local.inverted_safe()
+    result = {}
+    for goal_id, spec in specs.items():
+        positions = []
+        rotations = []
+        bends = []
+        for index in range(len(world_samples[spec["goal"]])):
+            goal_world = world_samples[spec["goal"]][index]
+            if spec["kind"] == "leg":
+                root_motion_world = world_samples.get(ROOT_MOTION_BONE_NAME)
+                if root_motion_world is not None:
+                    delta = root_motion_world[index] @ root_motion_rest_inv
+                    model_target = delta.inverted_safe() @ goal_world
+                else:
+                    model_target = goal_world
+                positions.append(_BLENDER_TO_FILE @ model_target.translation)
+                rotations.append(blender_rotation_to_file(
+                    model_target.to_quaternion(), version))
+                foot_world = world_samples[spec["end"]][index]
+                bends.append(
+                    goal_world.to_quaternion().inverted()
+                    @ foot_world.to_quaternion())
+            else:
+                neck_world = world_samples[spec["neck"]][index]
+                relative = neck_world.inverted_safe() @ goal_world
+                positions.append(_BLENDER_TO_FILE @ relative.translation)
+                rotations.append(blender_rotation_to_file(
+                    relative.to_quaternion(), version))
+        result[goal_id] = {
+            "position": positions,
+            "rotation": _aligned_quaternions(rotations),
+            "bend": _aligned_quaternions(bends) if bends else None,
+        }
+    return result
+
+
+def _set_dense_item_track(item, version, values):
+    """Replace one source track with dense keys for edited pose data."""
+    track_type = USAGE[item.usage]
+    if track_type == "rotation_quaternion":
+        values = _aligned_quaternions(values)
+        kf_type = 6
+    else:
+        values = [Vector(value) for value in values]
+        kf_type = 9
+    frame_values = {frame: value for frame, value in enumerate(values, 1)}
+    keyframes = LMTKeyFrames()
+    keyframes.version = version
+    keyframes.track_type = track_type
+    keyframes.encode_framedata(
+        kf_type, item.bone_index, frame_values, item.usage)
+    if not keyframes.encoded_frames:
+        raise ValueError(
+            f"Could not encode source track {item.bone_index}/{item.usage}")
+    encoded = keyframes.encoded_frames[-1]
+    item.buffer_type = encoded.buffer_type
+    item.raw_data = encoded.data
+    item.track_bounds.clear()
+
+
+def _ordinary_rotation_value(armature, bone_name, rotation, version):
+    rest = armature.data.bones[bone_name].matrix_local.to_quaternion()
+    value = rest @ rotation
+    if bone_name == ROOT_MOTION_BONE_NAME:
+        value = rest @ rotation @ rest.inverted()
+    return blender_rotation_to_file(value, version)
+
+
+def _ordinary_location_value(pose_bone, location, app_id):
+    """Inverse of the parent-space conversion used for an imported location."""
+    animation_id = get_anim_retarget(pose_bone, app_id).split("_")[0]
+    if pose_bone.parent is None:
+        if animation_id in ("0", "255"):
+            # Root and root-motion tracks were imported through the bone's own
+            # rest matrix, not through a parent-relative offset. The legacy
+            # helper's parentless branch swaps the components the wrong way for
+            # these two, which showed up as a whole-character offset on roundtrip.
+            rest = pose_bone.bone.matrix_local
+            return _BLENDER_TO_FILE @ (rest @ Vector(location))
+        # A bone the .mod did not provide (typically a helper) was imported
+        # without a parent-space conversion; the action value is the file
+        # value already. The legacy helper would apply the rest matrix here
+        # and move it, which was visible as a constant 7 cm offset on id 60.
+        return Vector(location)
+    return _local_space_to_parent_translation(
+        Vector(location), pose_bone, app_id)
+
+
+def _regenerate_final_pose_block(bl_obj, armature, app_id, action, mapping):
+    """Export one source block whose editable state is its final-pose Action."""
+    custom_props = _block_custom_properties(bl_obj, app_id)
+    items = list(_block_tracks(bl_obj, app_id))
+    frame_count = _block_length(action, None, custom_props)
+    if not items or frame_count < 1:
+        return frame_count
+    specs = _export_chain_specs(armature, app_id, items, mapping)
+    roles = _classify_export_tracks(armature, items, specs, app_id, mapping)
+    if not any(role != "raw" for _item, role, _spec, _bone in roles):
+        return frame_count
+
+    local_names = set()
+    for _item, role, _spec, bone_name in roles:
+        if role == "ordinary":
+            local_names.add(bone_name)
+    world_names = set()
+    for spec in specs.values():
+        world_names.add(spec["goal"])
+        world_names.add(spec["end"])
+        if spec["kind"] == "arm" and spec["neck"]:
+            world_names.add(spec["neck"])
+        if (spec["kind"] == "leg" and
+                ROOT_MOTION_BONE_NAME in armature.pose.bones):
+            world_names.add(ROOT_MOTION_BONE_NAME)
+    local_samples, world_samples = _sample_final_pose(
+        armature, action, frame_count, sorted(local_names), sorted(world_names))
+    version = APPID_VERSION_MAPPER[app_id]
+    chain_values = _export_chain_values(
+        armature, app_id, version, specs, world_samples) if specs else {}
+
+    for item, role, spec, bone_name in roles:
+        if role == "raw":
+            continue
+        if role == "target":
+            values_by_kind = chain_values[spec["goal_id"]]
+            values = (values_by_kind["position"] if item.usage == 1
+                      else values_by_kind["rotation"])
+        elif role == "bend":
+            values = chain_values[spec["goal_id"]]["bend"]
+        else:
+            samples = local_samples[bone_name]
+            pose_bone = armature.pose.bones[bone_name]
+            if item.usage == 0:
+                values = [
+                    _ordinary_rotation_value(
+                        armature, bone_name, rotation, version)
+                    for _location, rotation, _scale in samples]
+            elif item.usage == 1:
+                values = [
+                    _ordinary_location_value(pose_bone, location, app_id)
+                    for location, _rotation, _scale in samples]
+            else:
+                values = [
+                    Vector(scale) for _location, _rotation, scale in samples]
+        _set_dense_item_track(item, version, values)
+    return frame_count
+
+
 def _get_action_fcurves(action, armature):
     """Every fcurve `action` holds, whichever container it keeps them in.
 
@@ -255,13 +569,18 @@ def _get_action_fcurves(action, armature):
 
 
 def _generate_track_from_action(armature, bl_objects, app_id):
-    mapping = _create_bone_mapping(armature, app_id)
-    mapping = {value: key for key, value in mapping.items()}
+    anim_to_bone = _create_bone_mapping(armature, app_id)
+    mapping = {value: key for key, value in anim_to_bone.items()}
     lengths = {}  # bl_obj name -> num_frames, for the blocks regenerated here
     stored_by_action = _stored_track_data_by_action(app_id)
     for bl_obj in bl_objects:
         tracks = {}  # bone_name -> frame -> ActionKey
         custom_props = _block_custom_properties(bl_obj, app_id)
+        if (app_id in FINAL_POSE_APPS and custom_props.generate_new and
+                custom_props.action):
+            lengths[bl_obj.name] = _regenerate_final_pose_block(
+                bl_obj, armature, app_id, custom_props.action, anim_to_bone)
+            continue
         if custom_props.generate_new and custom_props.action:
             action = custom_props.action
             fcurves = _get_action_fcurves(action, armature)
@@ -320,6 +639,67 @@ def _generate_track_from_action(armature, bl_objects, app_id):
 
 def _align(value, alignment):
     return (value + alignment - 1) & ~(alignment - 1)
+
+
+# MOTION_INFO.duplicate (DUPLICATE_FLAG): which of a block's payload sections
+# live in another block instead of this one.
+DUPLICATE_MOTION = 1
+DUPLICATE_SEQUENCE = 2
+DUPLICATE_KEYFRAME = 4
+
+
+def _block_signature(bl_obj, app_id):
+    """What two blocks have to share to be the same motion's data.
+
+    A version 67 file may mark a block as a duplicate (MOTION_INFO.duplicate,
+    DUPLICATE_FLAG): its motion header is its own, but every data pointer in it
+    aims at another block's payload. The engine relies on that - its loader
+    skips the pointer relocation for a duplicated block, so a block that says
+    "shared" while carrying its own copy would have its tracks point at
+    nothing.
+    """
+    tracks = _block_tracks(bl_obj, app_id)
+    custom_props = _block_custom_properties(bl_obj, app_id)
+    frame_count = _block_length(custom_props.action, None, custom_props)
+    track_signature = []
+    for track in tracks:
+        bounds = getattr(track, "track_bounds", None)
+        bounds_signature = ()
+        if bounds:
+            bounds_signature = (tuple(bounds[0].vrange), tuple(bounds[0].vbottom))
+        track_signature.append((track.buffer_type, track.usage, track.joint_type,
+                                track.bone_index, tuple(track.raw_data), bounds_signature))
+    return (frame_count, tuple(track_signature))
+
+
+def _shared_block_donors(bl_objects, app_id):
+    """{block index: (donor index, DUPLICATE_FLAG bits)}.
+
+    Only blocks the file itself marks as duplicates are shared; matching by
+    payload keeps a block whose data was edited in Blender self contained
+    instead of silently pointing at an unrelated motion.
+    """
+    donors = {}
+    by_signature = {}
+    for index, bl_obj in enumerate(bl_objects):
+        custom_props = _block_custom_properties(bl_obj, app_id)
+        tracks = _block_tracks(bl_obj, app_id)
+        if not tracks:
+            continue
+        flags = int(getattr(custom_props, "duplicate", 0)) & (
+            DUPLICATE_MOTION | DUPLICATE_SEQUENCE | DUPLICATE_KEYFRAME)
+        if not flags:
+            by_signature.setdefault(_block_signature(bl_obj, app_id), index)
+            continue
+        signature = _block_signature(bl_obj, app_id)
+        if signature in by_signature:
+            donors[index] = (by_signature[signature], flags)
+        else:
+            # Nothing matches it any more (its data was edited): write the
+            # block out in full and drop the flag that would misdescribe it.
+            custom_props.duplicate = 0
+            by_signature.setdefault(signature, index)
+    return donors
 
 
 def _block_tracks(bl_obj, app_id):
@@ -442,12 +822,12 @@ def _calculate_offsets_lmt51(bl_objects, app_id):
     }
 
 
-def _calculate_offsets_lmt67(bl_objects, app_id):
+def _calculate_offsets_lmt67(bl_objects, app_id, donors=None):
     """Where every part of a version 67 .lmt lands.
 
-    Unreachable while .lmt registration is re5 only (see load_lmt and
-    export_lmt). Kept because the parser still reads version 67 and the
-    tests still parse it - only importing and exporting it are parked.
+    `donors` maps a duplicated block (MOTION_INFO.duplicate, DUPLICATE_FLAG) to
+    the block whose payload it reuses; such a block contributes its header
+    only.
     """
     HEADER_SIZE = 8
     BLOCK_OFFSET_SIZE = 4
@@ -473,8 +853,9 @@ def _calculate_offsets_lmt67(bl_objects, app_id):
     sz_key_infos = []
     sz_key_info_attrs = []
     sz_bounds = []
+    donors = donors or {}
     # first pass calculate sizes
-    for bl_obj in bl_objects:
+    for index, bl_obj in enumerate(bl_objects):
         block_body_size = 0
         track_raw_sizes = []
         bounds_size = 0
@@ -482,7 +863,6 @@ def _calculate_offsets_lmt67(bl_objects, app_id):
         if len(tracks) > 0:
             second_props = _block_secondary_properties(bl_obj, app_id)
             total_headers_size += MOTION_HEADER_SIZE
-
             t_size = len(tracks) * TRACK_SIZE
             raw_data_size = 0
             track_bounds = []
@@ -534,6 +914,30 @@ def _calculate_offsets_lmt67(bl_objects, app_id):
 
             block_body_size = (t_size + bounds_size + raw_data_size + seq_infos_size + seq_info_attrs_size +
                                kf_infos_size + kf_info_attr_size)
+
+            # A duplicated block reuses only the payload its flag names:
+            # 1 = the motion's tracks (and their bounds and key data),
+            # 2 = the sequence infos, 4 = the keyframe infos. The rest of the
+            # block is its own - one shipped file shares its tracks with the
+            # block before it while carrying its own sequence infos.
+            shared = donors.get(index)
+            if shared is not None:
+                flags = shared[1]
+                if flags & DUPLICATE_MOTION:
+                    block_body_size -= t_size + bounds_size + raw_data_size
+                    sz_track_headers[-1] = 0
+                    sz_track_data[-1] = 0
+                    sz_bounds[-1] = []
+                    # appended after this branch, so clear the local instead
+                    track_raw_sizes = []
+                if flags & DUPLICATE_SEQUENCE:
+                    block_body_size -= seq_infos_size + seq_info_attrs_size
+                    sz_seq_infos[-1] = 0
+                    sz_seq_info_attrs[-1] = []
+                if flags & DUPLICATE_KEYFRAME:
+                    block_body_size -= kf_infos_size + kf_info_attr_size
+                    sz_key_infos[-1] = 0
+                    sz_key_info_attrs[-1] = []
         else:
             sz_seq_infos.append(0)
             sz_seq_info_attrs.append([])
@@ -545,8 +949,11 @@ def _calculate_offsets_lmt67(bl_objects, app_id):
         sz_tracks_raw_data.append(track_raw_sizes)
         sz_motion_body_sizes.append(block_body_size)
 
-    # Offset for motion headers
-    motion_headers_start = HEADER_SIZE + block_offsets_table_size
+    # Offset for motion headers. The shipped files align the first header to
+    # 16 bytes (the 85 entry block offset table ends at 348, the first header
+    # lands on 352) and every header is 64 bytes, so only the first moves.
+    headers_gap = (-(HEADER_SIZE + block_offsets_table_size)) % 16
+    motion_headers_start = HEADER_SIZE + block_offsets_table_size + headers_gap
     block_offsets = []
     cur_offset = motion_headers_start
     for bl_obj in bl_objects:
@@ -557,8 +964,11 @@ def _calculate_offsets_lmt67(bl_objects, app_id):
         else:
             block_offsets.append(0)
 
-    # Offset for motion body
-    motion_body_start = HEADER_SIZE + block_offsets_table_size + total_headers_size - 4
+    # Offset for motion body. The last header has no trailing padding word -
+    # that slot is where the first body section starts - so the body begins
+    # four bytes before the headers' nominal end.
+    headers_total = total_headers_size - 4 if total_headers_size else 0
+    motion_body_start = motion_headers_start + headers_total
     track_section_offsets = []
     track_data_offsets = []
     bounds_start_offsets = []
@@ -576,6 +986,12 @@ def _calculate_offsets_lmt67(bl_objects, app_id):
             track_section_offsets.append(_ofs)
             # track headers
             _ofs += sz_track_headers[i]
+            # The bounds section starts on a 16 byte boundary: measured on a
+            # shipped DMC4SE file, where 0xe74 becomes 0xe80 and 0x2044 becomes
+            # 0x2050. A block with no bounds skips the padding and its track
+            # data follows the headers directly (0x40c in the same file).
+            if sum(sz_bounds[i]):
+                _ofs = _align(_ofs, 16)
             cur_b_offsets = []
             for b_size in sz_bounds[i]:
                 if b_size != 0:
@@ -609,7 +1025,9 @@ def _calculate_offsets_lmt67(bl_objects, app_id):
                 k_attr_ofs.append(_ofs)
                 _ofs += k_attr_size
             key_info_attr_offsets.append(k_attr_ofs)
-            cur_tracks_section_offset += sz_motion_body_sizes[i]
+            # Follow the real end of the block: unlike the size computed in the
+            # first pass, this includes the 16 byte bounds alignment below.
+            cur_tracks_section_offset = _ofs
         else:
             track_section_offsets.append(0)
             bounds_start_offsets.append([])
@@ -619,12 +1037,22 @@ def _calculate_offsets_lmt67(bl_objects, app_id):
             key_info_offsets.append(0)
             key_info_attr_offsets.append([])
 
-    final_size = (
-        HEADER_SIZE +
-        block_offsets_table_size +
-        total_headers_size +
-        sum(sz_motion_body_sizes)
-    )
+    # The second pass walked every section, so this is the file's real size -
+    # including the per block alignment the first pass cannot see.
+    final_size = cur_tracks_section_offset
+
+    # A duplicated block reuses its donor's payload: same pointers, same bytes.
+    for index, (donor, flags) in donors.items():
+        if flags & DUPLICATE_MOTION:
+            track_section_offsets[index] = track_section_offsets[donor]
+            bounds_start_offsets[index] = list(bounds_start_offsets[donor])
+            track_data_offsets[index] = list(track_data_offsets[donor])
+        if flags & DUPLICATE_SEQUENCE:
+            seq_infos_offsets[index] = seq_infos_offsets[donor]
+            seq_info_attr_offsets[index] = list(seq_info_attr_offsets[donor])
+        if flags & DUPLICATE_KEYFRAME:
+            key_info_offsets[index] = key_info_offsets[donor]
+            key_info_attr_offsets[index] = list(key_info_attr_offsets[donor])
 
     return {
         "block_offsets": block_offsets,
@@ -643,8 +1071,8 @@ def _calculate_offsets(bl_objects, app_id):
     if app_id == "re5":
         return _calculate_offsets_lmt51(bl_objects, app_id)
     else:
-        # only re5 can reach export_lmt, so this arm never runs today
-        return _calculate_offsets_lmt67(bl_objects, app_id)
+        return _calculate_offsets_lmt67(bl_objects, app_id,
+                                        _shared_block_donors(bl_objects, app_id))
 
 
 def _lmt_blocks(bl_obj, app_id):
@@ -700,12 +1128,44 @@ def _lmt_blocks(bl_obj, app_id):
 
 
 # re5 only, deliberately. Writing a .lmt was built and measured against
-# version 51, and nothing here has ever been checked against a version 67 game:
-# 67 does not use the joint_type field at all, puts position channels where 51
-# never does, and lays its blocks out differently. Offering an export that has
-# never round-tripped is worse than offering none, since what it produces is a
-# file the game will load.
+def _fix_last_motion_header_padding(dst_lmt):
+    """Give the last version 67 motion header's padding word the body's bytes.
+
+    A version 67 motion header is 64 bytes, except the last one: its trailing
+    padding word is the four bytes where the first body section starts, so the
+    file carries the first track's own header there (buffer_type, usage,
+    joint_type, idx_anim_map) instead. The ksy writes that word unconditionally
+    and the blocks are written in order, so the last header lands on top of a
+    track written earlier - putting those four bytes back here is what keeps
+    the file consistent. Measured on a shipped DMC4SE file: its last motion
+    header ends at 0x25c, exactly where the first block's track array starts.
+    """
+    used = [block for block in dst_lmt.block_offsets if block.offset]
+    if not used:
+        return
+    first_block, last_block = used[0], used[-1]
+    tracks = getattr(first_block.block_header, "tracks", None)
+    if not tracks:
+        return
+    track = tracks[0]
+    last_block.block_header.padding = (
+        int(track.buffer_type) |
+        (int(track.usage) << 8) |
+        (int(track.joint_type) << 16) |
+        (int(track.idx_anim_map) << 24)
+    )
+    # Assigning a field marks the header dirty again, and kaitai refuses to
+    # write an object whose _check() predates its last change.
+    last_block.block_header._check()
+
+
+@blender_registry.register_export_function(app_id="re0", extension="lmt")
+@blender_registry.register_export_function(app_id="re1", extension="lmt")
+@blender_registry.register_export_function(app_id="rev1", extension="lmt")
+@blender_registry.register_export_function(app_id="rev2", extension="lmt")
 @blender_registry.register_export_function(app_id="re5", extension="lmt")
+@blender_registry.register_export_function(app_id="re6", extension="lmt")
+@blender_registry.register_export_function(app_id="dmc4se", extension="lmt")
 def export_lmt(bl_obj):
     asset = bl_obj.albam_asset
     app_id = asset.app_id
@@ -824,12 +1284,21 @@ def export_lmt(bl_obj):
                 anim_header = dst_lmt.BlockHeader67(
                     _parent=block_offset, _root=dst_lmt)
                 custom_props.copy_custom_properties_to(anim_header)
-                anim_header.ofs_sequence_infos = ofc_sq_info[i]
-                anim_header.ofs_keyframe_infos = ofc_kf_info[i]
+                # An empty section is written as offset 0, the way the shipped
+                # files do: the count in the header already says there is none.
+                anim_header.ofs_sequence_infos = ofc_sq_info[i] if seq_infos else 0
+                anim_header.ofs_keyframe_infos = ofc_kf_info[i] if kf_infos else 0
                 anim_header.ofs_frame = ofc_track_headers[i]
                 anim_header.num_tracks = len(tracks)
                 anim_header.num_frames = num_frames
                 anim_header.filler = 0
+                # Counts come from the collections that get written below, not
+                # from the property group (a block whose infos were added or
+                # removed in Blender would otherwise declare the old counts).
+                anim_header.seq_num = len(seq_infos)
+                anim_header.kf_num = len(kf_infos)
+                # Not exposed as properties: both are always 0 in the files.
+                anim_header.padding = 0
                 # Sequence Info
                 dst_seq_infos = []
                 for j, s_info in enumerate(seq_infos):
@@ -887,7 +1356,11 @@ def export_lmt(bl_obj):
                     else:
                         dst_track.ofs_bounds = 0
                     dst_track.len_data = len(track.raw_data)
-                    dst_track.ofs_data = track_ofc[j]
+                    # A track with no keys carries no data offset either; the
+                    # shipped files leave it 0 rather than pointing at a slot
+                    # nothing reads (a track with a single reference_data key
+                    # is exactly this case).
+                    dst_track.ofs_data = track_ofc[j] if len(track.raw_data) else 0
                     dst_track.data = track.raw_data
                     dst_track._check()
                     dst_tracks.append(dst_track)
@@ -902,6 +1375,9 @@ def export_lmt(bl_obj):
         block_offsets.append(block_offset)
 
     dst_lmt.block_offsets = block_offsets
+
+    if APPID_VERSION_MAPPER[app_id] != 51:
+        _fix_last_motion_header_padding(dst_lmt)
 
     stream = KaitaiStream(BytesIO(bytearray(final_size)))
     dst_lmt._check()

@@ -1,6 +1,7 @@
 import bpy
 import bmesh
 import kaitaistruct
+import math
 from kaitaistruct import KaitaiStream
 import numpy as np
 from mathutils import Vector
@@ -33,7 +34,7 @@ SBC_CLASS_MAGIC = {
 # the struct of the selected app.
 SBC_STAMP_CLASS = {
     0x781ACA20: Sbc21,  # re0
-    0x77DF43D8: Sbc21,  # re1, rev1
+    0x77DF43D8: Sbc21,  # re1, rev1, dmc4se
     0x77DF43D9: Sbc21,  # rev2
     0x77DF2114: Sbc21,  # dd
     0x77CF8DF8: Sbc211,  # re6
@@ -44,6 +45,7 @@ APPID_SBC_CLASS_MAPPER = {
     "re1": Sbc21,
     "re5": Sbc156,
     "dmc4": Sbc156,
+    "dmc4se": Sbc21,
     "re6": Sbc211,
     "rev1": Sbc21,
     "rev2": Sbc21,
@@ -55,11 +57,41 @@ SBC_VERSION = {
     "dmc4": 18,
 }
 
+# rCollision::ESPACE_DIVISION_TYPE - how a part's triangles are indexed.
+SPACE_DIVISION_BVH_QUAD = 0
+SPACE_DIVISION_BVH_BINARY = 1
+SPACE_DIVISION_GRID = 2
+
+# cGridCollision - the grid variant replaces the per object BVH trees with one
+# uniform grid (header.space_div_type_triangle == SPACE_DIVISION_GRID).
+GRCO_VERSION = 2009111700          # cGridCollision::mVersion (0x77C09C94)
+GRCO_CELL_MODE_U32 = 0             # cGridCollision::CELLMODE_U32
+GRCO_CELL_MODE_U16 = 1             # cGridCollision::CELLMODE_U16
+GRCO_HEADER_SIZE = 46              # magic + version + aabb(32) + 2 * u2 + 2 * u1
+GRCO_CELL_SIZE = 100.0             # world units per cell, as in the shipped files
+GRCO_MAX_CELLS = 1 << 20           # sanity cap (8 MiB of cells)
+GRCO_LEAF_AABB_INFLATE = 1.0       # regist AABB is the leaf box grown by 1 unit
+GRID_U16_LIMIT = 0xFFFF            # regist params are u16 unless there are more leaves
+
+# Size of rCollision::Header as it is written per app (sbc21 appends bb_size,
+# sbc156/re6 do not).
+SBC_HEADER_SIZE = {
+    "re0": 84,
+    "re1": 84,
+    "rev1": 84,
+    "rev2": 84,
+    "dd": 84,
+    "re6": 80,
+    "dmc4se": 84,
+    "dmc4": 84,
+}
+
 CUSTOM_PROPS_VERSION = {
     "re0": "sbc_21_mesh",
     "re1": "sbc_21_mesh",
     "re5": "sbc_156_mesh",
     "dmc4": "sbc_156_mesh",
+    "dmc4se": "sbc_21_mesh",
     "rev1": "sbc_21_mesh",
     "rev2": "sbc_21_mesh",
     "re6": "sbc_21_mesh",
@@ -178,6 +210,7 @@ def _validate_app_id_for_sbc(app_id, sbc_bytes):
 @blender_registry.register_import_function(app_id="re1", extension='sbc', albam_asset_type="COLLISION")
 @blender_registry.register_import_function(app_id="re5", extension='sbc', albam_asset_type="COLLISION")
 @blender_registry.register_import_function(app_id="dmc4", extension='sbc', albam_asset_type="COLLISION")
+@blender_registry.register_import_function(app_id="dmc4se", extension='sbc', albam_asset_type="COLLISION")
 @blender_registry.register_import_function(app_id="re6", extension='sbc', albam_asset_type="COLLISION")
 @blender_registry.register_import_function(app_id="rev1", extension='sbc', albam_asset_type="COLLISION")
 @blender_registry.register_import_function(app_id="rev2", extension='sbc', albam_asset_type="COLLISION")
@@ -207,8 +240,16 @@ def load_sbc(file_item, context):
 
     if sbc_version == 255:
         div_type = sbc.header.space_div_type_triangle
-        assert div_type == 0, f"Division type {div_type} is not supported yet"
-        bvh_collection = [b for i, b in enumerate(sbc.sbc_bvhc)]
+        if div_type not in (SPACE_DIVISION_BVH_QUAD, SPACE_DIVISION_GRID):
+            raise AlbamCheckFailure(
+                f"Division type {div_type} is not supported yet",
+                details="Only BVH_QUAD (0) and GRID (2) collisions can be imported",
+                solution="Report this file so support for its space division type can be added"
+            )
+        # In the grid variant the parts share a single BVH block (or none at
+        # all, when the grid is the only acceleration structure), so the per
+        # part lookup falls back to that one block.
+        bvh_collection = list(sbc.sbc_bvhc)
         face_collection = [fc for i, fc in enumerate(sbc.faces)]
         vertex_collection = [vc for i, vc in enumerate(sbc.vertices)]
         pair_collection = [pc for i, pc in enumerate(sbc.pairs_collections)]
@@ -217,7 +258,11 @@ def load_sbc(file_item, context):
             ps, pc = ob_info.start_pairs, ob_info.num_pairs
             fs, fc = ob_info.start_faces, ob_info.num_faces
             vs, vc = ob_info.start_vertices, ob_info.num_vertices
-            sbc_obj = SBCObject21(ob_info, bvh_collection[ix], face_collection[fs:fs + fc],
+            if ix < len(bvh_collection):
+                bvh_block = bvh_collection[ix]
+            else:
+                bvh_block = bvh_collection[0] if bvh_collection else None
+            sbc_obj = SBCObject21(ob_info, bvh_block, face_collection[fs:fs + fc],
                                   vertex_collection[vs:vs + vc], pair_collection[ps:ps + pc])
             sbc_objects.append(sbc_obj)
     else:
@@ -373,6 +418,7 @@ def cycles(verts):
 @blender_registry.register_export_function(app_id="re5", extension="sbc")
 @blender_registry.register_export_function(app_id="dd", extension="sbc")
 @blender_registry.register_export_function(app_id="dmc4", extension="sbc")
+@blender_registry.register_export_function(app_id="dmc4se", extension="sbc")
 def export_sbc(bl_obj):
     asset = bl_obj.albam_asset
     app_id = asset.app_id
@@ -445,47 +491,192 @@ def export_sbc(bl_obj):
     return vfiles
 
 
+def _leaf_box(leaf, inflate=GRCO_LEAF_AABB_INFLATE):
+    """AABB of a collision leaf (Tri/QuadPair), grown by `inflate` on every axis."""
+    bb = leaf.boundingBox()
+    return ([bb.minPos.x - inflate, bb.minPos.y - inflate, bb.minPos.z - inflate],
+            [bb.maxPos.x + inflate, bb.maxPos.y + inflate, bb.maxPos.z + inflate])
+
+
+def _is_grid_sbc(sbc):
+    """True when `sbc` uses the grid layout.
+
+    Only the sbc21 structs (re0/re1/rev1/rev2/dd/dmc4se) carry the pair AABB
+    table and the trailing 'grco' block; Sbc211 (re6) has the space division
+    fields but neither, so it must never be treated as a grid file.
+    """
+    return bool(getattr(sbc.header, "is_grid", False))
+
+
+def _cell_index(value, origin, cell_size, cell_num):
+    return min(max(int(math.floor((value - origin) / cell_size)), 0), cell_num - 1)
+
+
+def _grid_dimensions(bbox_min, bbox_max, cell_size=GRCO_CELL_SIZE, max_cells=GRCO_MAX_CELLS):
+    """Cells along X/Z needed to cover the box with cells of ~`cell_size` units."""
+    size_x = max(bbox_max[0] - bbox_min[0], EPS)
+    size_z = max(bbox_max[2] - bbox_min[2], EPS)
+    num_x = max(1, int(math.ceil(size_x / cell_size)))
+    num_z = max(1, int(math.ceil(size_z / cell_size)))
+    while num_x * num_z > max_cells and (num_x > 1 or num_z > 1):
+        if num_x >= num_z and num_x > 1:
+            num_x = (num_x + 1) // 2
+        elif num_z > 1:
+            num_z = (num_z + 1) // 2
+        else:
+            break
+    return num_x, num_z
+
+
+def grid_layout(leaf_boxes, bbox_min, bbox_max, cell_size=GRCO_CELL_SIZE,
+                max_cells=GRCO_MAX_CELLS):
+    """Insert collision leaves into a uniform X/Z grid, the way cGridCollision does.
+
+    leaf_boxes: [(min[3], max[3])] - the *inflated* regist AABBs, in leaf order
+    (leaf index == index in pairs_collections).
+    A leaf is registered in every cell whose X/Z rectangle it overlaps - that
+    is the engine's own test, verified against the shipped REV1 grid files.
+
+    Returns {"grid_num_x", "grid_num_z", "cells": [(leaf_num, leaf_start)],
+    "params": [leaf index, ...]}. Cell (x, z) lives at index z * grid_num_x + x.
+    """
+    num_x, num_z = _grid_dimensions(bbox_min, bbox_max, cell_size, max_cells)
+    cell_size_x = max(bbox_max[0] - bbox_min[0], EPS) / num_x
+    cell_size_z = max(bbox_max[2] - bbox_min[2], EPS) / num_z
+    cells = [[] for _ in range(num_x * num_z)]
+    for leaf_index, (min_pos, max_pos) in enumerate(leaf_boxes):
+        x_from = _cell_index(min_pos[0], bbox_min[0], cell_size_x, num_x)
+        x_to = _cell_index(max_pos[0], bbox_min[0], cell_size_x, num_x)
+        z_from = _cell_index(min_pos[2], bbox_min[2], cell_size_z, num_z)
+        z_to = _cell_index(max_pos[2], bbox_min[2], cell_size_z, num_z)
+        for z in range(min(z_from, z_to), max(z_from, z_to) + 1):
+            row = z * num_x
+            for x in range(min(x_from, x_to), max(x_from, x_to) + 1):
+                cells[row + x].append(leaf_index)
+    layout_cells = []
+    params = []
+    for cell_leaves in cells:
+        layout_cells.append((len(cell_leaves), len(params)))
+        params.extend(cell_leaves)
+    return {"grid_num_x": num_x, "grid_num_z": num_z, "cells": layout_cells, "params": params}
+
+
+def _serialize_pair_aabbs(dst_sbc, leaves):
+    """cGridCollisionRegistInfo table: one inflated AABB per collision leaf."""
+    pair_aabbs = []
+    for index, leaf in enumerate(leaves):
+        min_pos, max_pos = _leaf_box(leaf)
+        aabb = dst_sbc.PairAabb(_parent=dst_sbc, _root=dst_sbc._root)
+        aabb.aabb_min = min_pos
+        aabb.pair_index = index
+        aabb.aabb_max = max_pos
+        aabb._check()
+        pair_aabbs.append(aabb)
+    return pair_aabbs
+
+
+def _serialize_grco(dst_sbc, leaves, bbox_min, bbox_max):
+    """cGridCollision: the uniform grid that replaces the per object BVHs."""
+    layout = grid_layout([_leaf_box(leaf) for leaf in leaves], bbox_min, bbox_max)
+    grco = dst_sbc.GrcoBlock(_parent=dst_sbc, _root=dst_sbc._root)
+    grco.magic = b"grco"
+    grco.version = GRCO_VERSION
+    bbox = dst_sbc.Bbox4(_parent=grco, _root=dst_sbc._root)
+    bbox.min = [bbox_min[0], bbox_min[1], bbox_min[2], 0.0]
+    bbox.max = [bbox_max[0], bbox_max[1], bbox_max[2], 0.0]
+    grco.bounding_box = bbox
+    grco.grid_num_x = layout["grid_num_x"]
+    grco.grid_num_z = layout["grid_num_z"]
+    param_size = 4 if len(leaves) > GRID_U16_LIMIT else 2
+    grco.cell_mode = GRCO_CELL_MODE_U32 if param_size == 4 else GRCO_CELL_MODE_U16
+    grco.flg_static_mode = 1
+    cells = []
+    for leaf_num, leaf_start in layout["cells"]:
+        cell = dst_sbc.GrcoCell(_parent=grco, _root=dst_sbc._root)
+        cell.leaf_num = leaf_num
+        cell.padding = 0
+        cell.leaf_start = leaf_start
+        cells.append(cell)
+    grco.cells = cells
+    grco.num_regist_params = len(layout["params"])
+    grco.regist_params_u16 = [] if param_size == 4 else list(layout["params"])
+    grco.regist_params_u32 = list(layout["params"]) if param_size == 4 else []
+    grco._check()
+    return grco
+
+
+def grco_serialized_size(grco):
+    """Bytes a cGridCollision block occupies in the file."""
+    param_size = 4 if grco.cell_mode == GRCO_CELL_MODE_U32 else 2
+    return GRCO_HEADER_SIZE + 8 * len(grco.cells) + 4 + param_size * grco.num_regist_params
+
+
 def build_sbc(bl_obj, src_sbc, dst_sbc, verts, tris, quads, sbcs, links, parent_tree, mesh_metadata, app_id):
     def tally(x):
         return sum(map(len, x))
 
-    _init_sbc_header(bl_obj, src_sbc, dst_sbc, len(verts), len(links), tally(quads), tally(tris),
-                     tally(verts), parent_tree, tally(sbcs + [parent_tree]))
+    is_grid = _is_grid_sbc(src_sbc)
+    leaves = [leaf for mesh_quads in quads for leaf in mesh_quads]
+
+    # The grid layout keeps parts/faces/vertices/pairs and swaps the per object
+    # BVH trees for one BVH block, the regist AABB table and the collision grid.
+    pair_aabbs = []
+    grco = None
+    if is_grid:
+        bbox = parent_tree.boundingBox()
+        bbox_min = [bbox.minPos.x, bbox.minPos.y, bbox.minPos.z]
+        bbox_max = [bbox.maxPos.x, bbox.maxPos.y, bbox.maxPos.z]
+        pair_aabbs = _serialize_pair_aabbs(dst_sbc, leaves)
+        grco = _serialize_grco(dst_sbc, leaves, bbox_min, bbox_max)
+
+    _init_sbc_header(
+        bl_obj, src_sbc, dst_sbc, len(verts), len(links), tally(quads), tally(tris),
+        tally(verts), parent_tree,
+        tally([parent_tree]) if is_grid else tally(sbcs + [parent_tree]),
+        grid_cell_num=len(grco.cells) if grco else 0,
+        grid_param_num=grco.num_regist_params if grco else 0,
+        grid_param_size=4 if grco and grco.cell_mode == GRCO_CELL_MODE_U32 else 2,
+    )
     # Kaitai initializes repeated fields while parsing, but dst_sbc is a new
     # write-only object here. pair_aabbs is checked even when its repeat count
-    # is zero (the exporter currently writes the non-grid layout).
-    if app_id in ("re0", "re1", "rev1", "rev2", "dd"):
-        dst_sbc.pair_aabbs = []
+    # is zero (the non-grid layout writes none).
+    if isinstance(dst_sbc, Sbc21):
+        dst_sbc.pair_aabbs = pair_aabbs
 
-    dst_sbc.sbc_bvhc = [_serialize_bvhc(dst_sbc, sbc) for sbc in sbcs]
-    dst_sbc.bvh = _serialize_bvhc(dst_sbc, parent_tree)
+    if is_grid:
+        dst_sbc.sbc_bvhc = [_serialize_bvhc(dst_sbc, parent_tree)]
+    else:
+        dst_sbc.sbc_bvhc = [_serialize_bvhc(dst_sbc, sbc) for sbc in sbcs]
+        dst_sbc.bvh = _serialize_bvhc(dst_sbc, parent_tree)
     dst_sbc.faces = build_faces(dst_sbc, tris)
     dst_sbc.vertices = build_vertices(dst_sbc, verts)
     dst_sbc.collision_types = [_serialize_col_types(dst_sbc, link, app_id) for link in links]
     dst_sbc.pairs_collections = build_pairs(dst_sbc, quads)
     dst_sbc.sbc_info = _serialize_infos(dst_sbc, tris, verts, dst_sbc.collision_types,
-                                        quads, dst_sbc.sbc_bvhc, dst_sbc.bvh, mesh_metadata)
+                                        quads, dst_sbc.sbc_bvhc,
+                                        None if is_grid else dst_sbc.bvh, mesh_metadata,
+                                        grid_pointers=[(info.p_grid, info.p_grid_regist_info)
+                                                       for info in src_sbc.sbc_info]
+                                        if is_grid else None)
+    if grco is not None:
+        dst_sbc.grco = grco
 
     bvhc_size = 0
     for i, bvhc in enumerate(dst_sbc.sbc_bvhc):
         bvhc_size += 64 + bvhc.num_nodes * 112
 
-    bvh_size = 64 + dst_sbc.bvh.num_nodes * 112
-    SBC_HEADER_SIZE = {
-        "rev1": 84,
-        "rev2": 84,
-        "dd": 84,
-        "re6": 80,
-    }
+    bvh_size = 0 if is_grid else 64 + dst_sbc.bvh.num_nodes * 112
     final_size = sum((
         SBC_HEADER_SIZE[app_id],
         dst_sbc.header.num_objects * 80,
+        len(pair_aabbs) * 28,
         bvhc_size,
         bvh_size,
         dst_sbc.header.num_faces * 32,
         dst_sbc.header.num_vertices * 16,
         dst_sbc.header.num_stages * 32,
         dst_sbc.header.num_pairs * 10,
+        grco_serialized_size(grco) if grco else 0,
     ))
 
     return final_size
@@ -528,17 +719,22 @@ def build_sbc156(bl_obj, dst_sbc, version, verts, tris, sbcs, attr, parent_tree,
 
 
 def _init_sbc_header(bl_obj, src_sbc, dst_sbc, num_objects, num_stages, num_pairs, num_faces,
-                     num_vertices, parent_tree, aabb_count):
+                     num_vertices, parent_tree, aabb_count, grid_cell_num=0, grid_param_num=0,
+                     grid_param_size=2):
     dst_sbc_header = dst_sbc.SbcHeader(_parent=dst_sbc, _root=dst_sbc._root)
     bbox_data = parent_tree.boundingBox().serialize()
     bbox = dst_sbc.Bbox4(_parent=dst_sbc_header, _root=dst_sbc._root)
     bbox.min = [v for v in bbox_data["minPos"].values()]
     bbox.max = [v for v in bbox_data["maxPos"].values()]
+    is_grid = _is_grid_sbc(src_sbc)
+    # The grid and its regist params are part of the exported payload, and the
+    # engine's bb_size (112 * nodes [+ 8 * cells + n * params]) sums all three.
+    grid_size = 8 * grid_cell_num + grid_param_size * grid_param_num if is_grid else 0
     dst_sbc_header.__dict__.update(dict(
         indent=b"SBC\xFF",
         version=src_sbc.header.version,
-        space_div_type_part=0,
-        space_div_type_triangle=0,
+        space_div_type_part=src_sbc.header.space_div_type_part if is_grid else 0,
+        space_div_type_triangle=SPACE_DIVISION_GRID if is_grid else 0,
         num_objects=num_objects,
         num_stages=num_stages,
         num_pairs=num_pairs,
@@ -546,7 +742,7 @@ def _init_sbc_header(bl_obj, src_sbc, dst_sbc, num_objects, num_stages, num_pair
         num_vertices=num_vertices,
         nulls=[0, 0, 0, 0],
         bounding_box=bbox,
-        bb_size=112 * (aabb_count),  # 0x70
+        bb_size=112 * (aabb_count) + grid_size,  # 0x70
     ))
 
     dst_sbc_header._check()
@@ -814,17 +1010,26 @@ def _serialize_pairs(dst_sbc, pairs_data):
     return pairs
 
 
-def _serialize_infos(dst_sbc, faces, vertices, stages, pairs, sbcs, sbcC, metadata):
+def _serialize_infos(dst_sbc, faces, vertices, stages, pairs, sbcs, sbcC, metadata,
+                     grid_pointers=None):
     f0, v0, p0 = 0, 0, 0,
     infos = []
-    for f, v, p, s, m in zip(faces, vertices, pairs, sbcs, metadata):
+    # `sbcs`/`sbcC` are kept for signature compatibility only; in the grid
+    # layout sbc_bvhc holds a single block, so it must not be zipped against
+    # the per mesh lists.
+    for ix, (f, v, p, m) in enumerate(zip(faces, vertices, pairs, metadata)):
         info = dst_sbc.Info(_parent=dst_sbc, _root=dst_sbc._root)
         bbox = dst_sbc.Bbox4(_parent=info, _root=dst_sbc._root)
         bbox_data = get_vertex_box(v).serialize()
         bbox.min = [v for v in bbox_data["minPos"].values()]
         bbox.max = [v for v in bbox_data["maxPos"].values()]
-        info.unk_01 = 0  # not really, looks like a hash
-        info.nulls_01 = [0, 0]
+        info.p_bvh = 0
+        # pGrid/pGridRegistInfo: in the shipped grid files these are stale
+        # authoring time pointers - harmless, and best preserved.
+        if grid_pointers and ix < len(grid_pointers):
+            info.p_grid, info.p_grid_regist_info = grid_pointers[ix]
+        else:
+            info.p_grid = info.p_grid_regist_info = 0
         info.bounding_box = bbox
         info.start_pairs = p0
         info.num_pairs = len(p)
@@ -833,7 +1038,7 @@ def _serialize_infos(dst_sbc, faces, vertices, stages, pairs, sbcs, sbcC, metada
         info.start_vertices = v0
         info.num_vertices = len(v)
         info.index_id = int(m["indexID"])  # something wrong
-        info.nulls_02 = [0, 0]
+        info.padding = [0, 0]
         info._check()
         f0 += len(f)
         v0 += len(v)
@@ -1032,7 +1237,7 @@ class SBC156CollisionCustomProperties(bpy.types.PropertyGroup):
 
 
 @blender_registry.register_custom_properties_object("sbc_21_collision", ("re0", "re1", "re6", "rev1",
-                                                    "rev2", "dd",), asset_type="COLLISION")
+                                                    "rev2", "dd", "dmc4se",), asset_type="COLLISION")
 @blender_registry.register_blender_prop
 class SBC21CollisionCustomProperties(bpy.types.PropertyGroup):
     pass
@@ -1040,7 +1245,7 @@ class SBC21CollisionCustomProperties(bpy.types.PropertyGroup):
 
 @blender_registry.register_custom_properties_object(
     "sbc_21_link",
-    ("re0", "re1", "re6", "rev1", "rev2", "dd",),
+    ("re0", "re1", "re6", "rev1", "rev2", "dd", "dmc4se",),
     is_secondary=True, display_name="SBC Link", asset_type="COLLISION")
 @blender_registry.register_blender_prop
 class SBC21LinkCustomProperties(BaseSBCProperties):
@@ -1057,7 +1262,7 @@ class SBC21LinkCustomProperties(BaseSBCProperties):
 
 @blender_registry.register_custom_properties_object(
     "sbc_21_mesh",
-    ("re0", "re1", "re6", "rev1", "rev2", "dd",),
+    ("re0", "re1", "re6", "rev1", "rev2", "dd", "dmc4se",),
     is_secondary=True, display_name="SBC Mesh", asset_type="COLLISION")
 @blender_registry.register_blender_prop
 class SBC21MeshCustomProperties(BaseSBCProperties):
