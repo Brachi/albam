@@ -572,10 +572,15 @@ def quaternion_from_mt_float4(value):
 # Blender's, and nothing else changes.
 AXIS_FILE_TO_BLENDER = Matrix(((1.0, 0.0, 0.0), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0))).to_quaternion()
 
-# Version 51 files have not been checked against a reference with that swap, and
-# their armature comes from a different mod struct, so they keep the old
-# behaviour rather than inherit a change nobody has measured on them.
-CONJUGATE_ROTATIONS_BY_VERSION = {67: True, 51: False}
+# Both versions store the joint's local rotation in the file's Y-up axes.
+# Version 51 got away with not conjugating while the bones were all the same
+# vertical rest frame C (rest * basis gave world C*q and the deformation
+# C*q*C^-1 came out right); the rest frame now comes from the joint's own
+# matrix (identity on RE5), so the swap has to be applied to the rotation
+# itself. Without it RE5's spine leans and the arm IK no longer reaches its
+# goal (pl00action.lmt block 100, frame 1: goal 0.481 m from an elbow that
+# main posed 0.268 m from it).
+CONJUGATE_ROTATIONS_BY_VERSION = {67: True, 51: True}
 
 
 def file_rotation_to_blender(rotation, version):

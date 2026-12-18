@@ -23,11 +23,19 @@ SHAPE_KEY_ID = 0x4325A03E       # parsed by the ksy, absent from VERTEX_FORMATS_
 UNKNOWN_ID = 0xDEADBEEF
 
 
-def _mod(version, formats):
+def _mod(version, formats, vtypes=None):
+    """A model shaped the way the ksy gives it.
+
+    153/156 meshes point at a material whose `vtype` (0..5) is the layout; their
+    own `vertex_format` is not a field the file has.
+    """
+    materials = [SimpleNamespace(vtype=v) for v in (vtypes or [])]
     return SimpleNamespace(
         header=SimpleNamespace(version=version, num_meshes=len(formats)),
         meshes_data=SimpleNamespace(
-            meshes=[SimpleNamespace(vertex_format=f) for f in formats]))
+            meshes=[SimpleNamespace(vertex_format=f, idx_material=i)
+                    for i, f in enumerate(formats)]),
+        materials_data=SimpleNamespace(materials=materials))
 
 
 def _formats(mod):
@@ -89,7 +97,15 @@ def test_import_canonicalizes_by_hash():
 def test_import_leaves_other_versions_alone():
     from albam.engines.mtfw.mesh import _canonicalize_vertex_formats
 
-    # 153/156 carry no vertex_format of this kind, so nothing is rewritten
+    # 153/156 carry no vertex format id at all: the layout is the material's
+    # `vtype` (0..5), which the importer copies onto the mesh. The hash-keyed
+    # rewrite must not run on those values - 2 alone is the layout, 0xABCD (which
+    # even has a known hash half) is never looked at as an id.
+    mod = _mod(156, [0xABCD], vtypes=[2])
+    _canonicalize_vertex_formats("re5", mod)
+    assert _formats(mod) == [2]
+
+    # a mesh whose material the model does not carry is left as it came
     mod = _mod(156, [0xABCD])
     _canonicalize_vertex_formats("re5", mod)
     assert _formats(mod) == [0xABCD]
