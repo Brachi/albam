@@ -291,10 +291,10 @@ def load_lmt(vfile, context):
                                                    app_id)
             track_type = USAGE[track.usage]
             keyframes.track_type = USAGE[track.usage]
-            if (app_id in ABSOLUTE_POSITION_APPS and track_type == "location"
-                    and track.usage == 1
-                    and not is_chain_goal
-                    and armature.data.bones[bone_index].parent is not None):
+            if (app_id in ABSOLUTE_POSITION_APPS and track_type == "location" and
+                track.usage == 1 and not
+                is_chain_goal and
+                    armature.data.bones[bone_index].parent is not None):
                 # an IK goal in model space, see ABSOLUTE_POSITION_APPS
                 continue
             if track.len_data > 0:

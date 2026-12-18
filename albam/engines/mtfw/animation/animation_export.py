@@ -1149,10 +1149,10 @@ def _fix_last_motion_header_padding(dst_lmt):
         return
     track = tracks[0]
     last_block.block_header.padding = (
-        int(track.buffer_type)
-        | (int(track.usage) << 8)
-        | (int(track.joint_type) << 16)
-        | (int(track.idx_anim_map) << 24)
+        int(track.buffer_type) |
+        (int(track.usage) << 8) |
+        (int(track.joint_type) << 16) |
+        (int(track.idx_anim_map) << 24)
     )
     # Assigning a field marks the header dirty again, and kaitai refuses to
     # write an object whose _check() predates its last change.
