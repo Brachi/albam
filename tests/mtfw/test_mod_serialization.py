@@ -64,7 +64,7 @@ def test_dataset_facts_match_the_file(mod_imported_local, local_mod_path_hash):
     assert {k: entry[k] for k in facts} == facts
 
 
-def _model_space_head(mod, bone_index, app_id):
+def _model_space_head(mod, bone_index):
     """A bone's rest position in model space, the way build_blender_armature
     works it out before its axis swap and scale.
 
@@ -76,10 +76,9 @@ def _model_space_head(mod, bone_index, app_id):
     axis swap and scale are undone here so the caller applies them exactly like the
     importer.
     """
-    from albam.engines.mtfw.mesh import _bone_poses_in_blender_space, _create_bbox_data
+    from albam.engines.mtfw.mesh import _bone_poses_in_blender_space
 
-    head, _rotation = _bone_poses_in_blender_space(
-        app_id, mod, _create_bbox_data(mod))[bone_index]
+    head, _rotation = _bone_poses_in_blender_space(mod)[bone_index]
     return (head[0] / 0.01, head[2] / 0.01, -head[1] / 0.01)
 
 
@@ -712,7 +711,7 @@ def test_meshes_data_buffer_placement(mod_imported_local, mod_exported_local):
 
 
 @applies_to(has_armature=True, has_mirrors=True)
-def test_guessing_mirrors_reproduces_the_files_own_values(mod_imported_local, local_app_id, subtests):
+def test_guessing_mirrors_reproduces_the_files_own_values(mod_imported_local, subtests):
     """The mirror guess is exact on the models this dataset covers.
 
     Export reads a bone's mirror off the rig rather than guessing, so this does
@@ -741,7 +740,7 @@ def test_guessing_mirrors_reproduces_the_files_own_values(mod_imported_local, lo
         bpy.context.view_layer.objects.active = armature
         bpy.ops.object.mode_set(mode="EDIT")
         for i, bone in enumerate(bones):
-            head = _model_space_head(mod_imported_local, i, local_app_id)
+            head = _model_space_head(mod_imported_local, i)
             edit_bone = armature_data.edit_bones.new(str(i))
             # Same axis order and scale as build_blender_armature, so x stays x
             # and the tolerance means the same thing on both sides.

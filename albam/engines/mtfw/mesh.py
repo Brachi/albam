@@ -2,7 +2,7 @@ from binascii import crc32
 from collections import namedtuple, OrderedDict
 from contextlib import contextmanager
 import ctypes
-from functools import lru_cache, reduce
+from functools import lru_cache
 from itertools import chain
 from io import BytesIO
 from struct import pack, unpack
@@ -32,6 +32,7 @@ from ...lib.blender import (
     strip_triangles_to_triangles_list,
     triangles_list_to_triangles_strip,
 )
+from .axes import AXIS_FILE_TO_BLENDER
 from ...lib.misc import chunks
 from ...lib.common_op import (
     apply_transform,
@@ -563,7 +564,7 @@ def build_blender_model(vfile: VirtualFile, context: bpy.types.Context) -> bpy.t
     bl_object_name = vfile.display_name
     bbox_data = _create_bbox_data(mod)
     skeleton = None if mod.header.num_bones == 0 else build_blender_armature(
-        app_id, mod, bl_object_name, bbox_data)
+        app_id, mod, bl_object_name)
     bl_object = skeleton or bpy.data.objects.new(bl_object_name, None)
     materials = build_blender_materials(
         vfile, context, mod, bl_object_name)
@@ -678,11 +679,6 @@ def _uses_packed_normal(app_id, vertex_format):
     if app_id not in VERTEX_NORMALS_SIGNED_APPS:
         return False
     return (vertex_format >> 12) in VERTEX_NORMALS_PACKED_HASHES
-
-
-def _decode_scmp3n(word):
-    """A packed R10G10B10A2_SNORM word as (x, y, z) in [-1, 1]."""
-    return tuple(((word >> shift) & 0x3FF) / 511.0 - 1.0 for shift in (0, 10, 20))
 
 
 def _encode_scmp3n(x, y, z):
@@ -946,7 +942,7 @@ def _build_weights(bl_obj, weights_per_bone):
             vg.add((vertex_index,), weight_value, "ADD")
 
 
-def build_blender_armature(app_id, mod, armature_name, bbox_data):
+def build_blender_armature(app_id, mod, armature_name):
     armature = bpy.data.armatures.new(armature_name)
     armature_ob = bpy.data.objects.new(armature_name, armature)
     armature_ob.show_in_front = True
@@ -963,7 +959,7 @@ def build_blender_armature(app_id, mod, armature_name, bbox_data):
     blender_bones = []
     # Head and rest rotation both come from the joint's own local matrix
     # (JOINT_INFO.offset for the position, mLmat's rotation part for the frame).
-    poses = _bone_poses_in_blender_space(app_id, mod, bbox_data)
+    poses = _bone_poses_in_blender_space(mod)
     # TODO: do it at blender level
     # non_deform_bone_indices = get_non_deform_bone_indices(mod)
     for i, bone in enumerate(mod.bones_data.bones_hierarchy):
@@ -1002,14 +998,7 @@ def build_blender_armature(app_id, mod, armature_name, bbox_data):
     return armature_ob
 
 
-AXIS_SWAP = Matrix((
-    (1.0, 0.0, 0.0),
-    (0.0, 0.0, -1.0),
-    (0.0, 1.0, 0.0),
-))
-
-
-def _bone_poses_in_blender_space(app_id, mod, bbox_data):
+def _bone_poses_in_blender_space(mod):
     """Every bone's head and rest rotation in Blender space.
 
     The joint's own transform is `mLmat` (the ksy's `parent_space_matrices`):
@@ -1024,13 +1013,9 @@ def _bone_poses_in_blender_space(app_id, mod, bbox_data):
     Returns [(head, rotation)], both in Blender space, rotation as a 3x3.
     """
     bones = mod.bones_data.bones_hierarchy
-    local_matrices = getattr(mod.bones_data, "parent_space_matrices", None)
-    if not local_matrices or len(local_matrices) < len(bones):
-        # A struct with no local matrices keeps the inverse-bind walk.
-        heads = _bone_heads_in_file_space(app_id, mod, bbox_data)
-        return [([head[0] * 0.01, -head[2] * 0.01, head[1] * 0.01],
-                 AXIS_SWAP @ Matrix.Identity(3) @ AXIS_SWAP.transposed())
-                for head in heads]
+    # Every mod struct albam reads (153, 156 and the 21x family) repeats this
+    # array once per bone - there is no version without it.
+    local_matrices = mod.bones_data.parent_space_matrices
 
     # DirectX stores row vectors, so transposing turns the matrix around the right
     # way; the axis swap then takes the file's Y-up frame to Blender's Z-up one.
@@ -1058,87 +1043,16 @@ def _bone_poses_in_blender_space(app_id, mod, bbox_data):
         if world is None:
             continue
         translation = world.to_translation()
-        rotation = AXIS_SWAP @ world.to_3x3() @ AXIS_SWAP.transposed()
+        rotation = AXIS_FILE_TO_BLENDER @ world.to_3x3() @ AXIS_FILE_TO_BLENDER.transposed()
         # the swap leaves a unit rotation orthonormal; guard against float drift
         poses[index] = ([translation[0] * 0.01, -translation[2] * 0.01,
                          translation[1] * 0.01], rotation)
     return poses
 
 
-def _bone_heads_in_file_space(app_id, mod, bbox_data):
-    """Every bone's head, in the file's own units - only for structs without mLmat.
-
-    Kept for the .mod versions whose bone data has no local matrix array; the
-    version 21x structs all go through `_bone_poses_in_blender_space` instead.
-    """
-    bones = mod.bones_data.bones_hierarchy
-    if app_id == "umvc3":
-        # umvc3's inverse bind matrices don't survive the bbox transform every
-        # other version-21x app needs: past the first two bones the positions they
-        # produce drift off the skeleton entirely, while walking the parent-space
-        # matrices down the hierarchy lands every bone where the mesh expects it.
-        return [_transform_parent_matrix(mod, index) for index in range(len(bones))]
-
-    matrix_heads = [_transform_inverse_bind_matrix(mod, matrix, bbox_data)
-                    for matrix in mod.bones_data.inverse_bind_matrices]
-    heads = [None] * len(bones)
-    from_matrix = []
-
-    def placeable(index, bone):
-        """Whether this bone's own offset can place it from an already placed parent."""
-        offset = (bone.location.x, bone.location.y, bone.location.z)
-        length = sum(value * value for value in offset) ** 0.5
-        stored = bone.parent_distance
-        return abs(length - stored) <= 0.01 * stored + 1e-3
-
-    # A root bone's offset is its absolute position; a child's is relative to its
-    # parent. Parents come first in every model seen so far, but an out-of-order
-    # file still resolves in a couple of passes.
-    for _pass in range(4):
-        pending = False
-        for index, bone in enumerate(bones):
-            if heads[index] is not None:
-                continue
-            parent_index = bone.idx_parent
-            if parent_index >= 255:
-                if placeable(index, bone):
-                    heads[index] = [bone.location.x, bone.location.y, bone.location.z]
-                else:
-                    heads[index] = matrix_heads[index]
-                    from_matrix.append(index)
-                continue
-            if parent_index >= len(bones) or heads[parent_index] is None:
-                pending = True
-                continue
-            if not placeable(index, bone):
-                heads[index] = matrix_heads[index]
-                from_matrix.append(index)
-                continue
-            parent_head = heads[parent_index]
-            heads[index] = [parent_head[axis] + (bone.location.x, bone.location.y,
-                                                 bone.location.z)[axis]
-                            for axis in range(3)]
-        if not pending:
-            break
-    for index, head in enumerate(heads):
-        if head is None:
-            heads[index] = matrix_heads[index]
-            from_matrix.append(index)
-    if from_matrix:
-        print(f"[armature] {len(from_matrix)} bone position(s) taken from their bind "
-              f"matrices, the rest from the file's own offsets: "
-              f"{sorted(from_matrix)[:8]}{'...' if len(from_matrix) > 8 else ''}")
-    return heads
-
-
 def _to_file_matrix(matrix):
     """A Blender-axis matrix in the file's axes (rotation and translation)."""
-    basis = Matrix((
-        (1.0, 0.0, 0.0, 0.0),
-        (0.0, 0.0, 1.0, 0.0),
-        (0.0, -1.0, 0.0, 0.0),
-        (0.0, 0.0, 0.0, 1.0),
-    ))
+    basis = AXIS_FILE_TO_BLENDER.to_4x4().transposed()
     return basis @ matrix @ basis.transposed()
 
 
@@ -1151,57 +1065,6 @@ def _to_bl_matrix(m):
     )).transposed()  # directx to opengl style
 
     return bl_matrix
-
-
-def _transform_parent_matrix(mod, bone_index):
-    bone = mod.bones_data.bones_hierarchy[bone_index]
-    parents = _get_parents(mod, bone)
-    local_matrices = [mod.bones_data.parent_space_matrices[pi] for pi in parents]
-    local_matrices.append(mod.bones_data.parent_space_matrices[bone_index])
-    local_matrices = [_to_bl_matrix(m) for m in local_matrices]
-
-    world_matrix = reduce(lambda m1, m2: m1 @ m2, local_matrices)
-    return world_matrix.to_translation()
-
-
-def _get_parents(mod, bone):
-    parents = []
-    current_parent_id = bone.idx_parent
-
-    while current_parent_id != 255:
-        parent = mod.bones_data.bones_hierarchy[current_parent_id]
-        parents.append(current_parent_id)
-        current_parent_id = parent.idx_parent
-    parents.reverse()
-    return parents
-
-
-def _transform_inverse_bind_matrix(mod, matrix, bbox_data):
-    m = matrix
-    bl_matrix = Matrix((
-        (m.row_1.x, m.row_1.y, m.row_1.z, m.row_1.w),
-        (m.row_2.x, m.row_2.y, m.row_2.z, m.row_2.w),
-        (m.row_3.x, m.row_3.y, m.row_3.z, m.row_3.w),
-        (m.row_4.x, m.row_4.y, m.row_4.z, m.row_4.w),
-    )).transposed()  # directx to opengl style
-
-    if mod.header.version in VERSIONS_BONES_BBOX_AFFECTED:
-        # bbox-space to global-space
-        scale_matrix = Matrix.Scale(bbox_data.dimension, 4)
-        # create a translation matrix that doesn't affect scale component
-        translation_matrix = (
-            Matrix.Translation((bbox_data.min_x, bbox_data.min_y, bbox_data.min_z)) - Matrix.Scale(1, 4)
-        )
-        rot_x, rot_y, rot_z = bl_matrix.to_euler("XYZ")
-        rotation_matrix = (
-            Matrix.Rotation(rot_x, 4, "X")
-            @ Matrix.Rotation(rot_y, 4, "Y")
-            @ Matrix.Rotation(rot_z, 4, "Z")
-        )
-
-        bl_matrix = ((bl_matrix @ scale_matrix.inverted()) @ rotation_matrix.inverted()) - translation_matrix
-
-    return bl_matrix.inverted().to_translation()
 
 
 def _create_bbox_data(mod):

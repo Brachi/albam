@@ -8,8 +8,9 @@ import math
 from io import BytesIO
 
 from kaitaistruct import KaitaiStream
-from mathutils import Matrix, Quaternion, Vector
+from mathutils import Quaternion, Vector
 
+from ..axes import AXIS_FILE_TO_BLENDER as _AXIS_FILE_TO_BLENDER
 from ..structs.lmt import Lmt
 
 
@@ -563,14 +564,14 @@ def quaternion_from_mt_float4(value):
     return Quaternion((value[3], value[0], value[1], value[2]))
 
 
-# File space is Y up, Blender's armature is Z up. The mod import turns bone
-# matrices with this same swap (AXIS_SWAP in mesh.py), and a stored *joint
-# rotation* has to be carried across too: with it, DMC4SE's pl000_01.lmt block 0
-# stands at a 5 degree spine tilt instead of 34, and pl000_04.lmt's at 3.5
-# instead of 46 - i.e. the character is upright in the poses the file says are
-# upright. A rotation about the file's own up axis becomes a rotation about
-# Blender's, and nothing else changes.
-AXIS_FILE_TO_BLENDER = Matrix(((1.0, 0.0, 0.0), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0))).to_quaternion()
+# File space is Y up, Blender's armature is Z up. The swap matrix itself is
+# shared with the mod import (mtfw/axes.py); a stored *joint rotation* has to be
+# carried across too: with it, DMC4SE's pl000_01.lmt block 0 stands at a 5 degree
+# spine tilt instead of 34, and pl000_04.lmt's at 3.5 instead of 46 - i.e. the
+# character is upright in the poses the file says are upright. A rotation about
+# the file's own up axis becomes a rotation about Blender's, and nothing else
+# changes.
+AXIS_FILE_TO_BLENDER = _AXIS_FILE_TO_BLENDER.to_quaternion()
 
 # Both versions store the joint's local rotation in the file's Y-up axes.
 # Version 51 got away with not conjugating while the bones were all the same

@@ -15,7 +15,7 @@ from ..lib.blender import group_socket_names_of
 from ..lib.dds import DDSHeader
 from ..lib.blender import is_blimage_dds
 from ..engines.mtfw.bone import get_anim_retarget, get_mirror, guess_mirrors, set_mirror
-from ..engines.mtfw.texture import TEX_COMPRESSION
+from ..engines.mtfw.texture import TEX_COMPRESSION, TEX_VERSION
 from ..lib.bone_names import (
     BONE_COLLECTION_COLORS,
     BONE_COLLECTIONS,
@@ -1777,13 +1777,13 @@ def set_image_albam_attr(blender_material, app_id, local_path):
     # that disagreed with the enum's own spelling ("0x9E" vs "0x9e") used to raise
     # on assignment.
     VERSION = {
-        "re0": "0x9d",
-        "re1": "0x9d",
-        "rev1": "0x9d",
-        "rev2": "0x9d",
-        "re6": "0x9a",
-        "dd": "0x99",
-        "dmc4se": "0x9e",
+        "re0": 157,
+        "re1": 157,
+        "rev1": 157,
+        "rev2": 157,
+        "re6": 154,
+        "dd": 153,
+        "dmc4se": 158,
     }
 
     UNK = {
@@ -1845,7 +1845,12 @@ def set_image_albam_attr(blender_material, app_id, local_path):
         if app_id in UNK:
             tex_props.unk = UNK.get(app_id)
         if app_id in VERSION:
-            tex_props.version = VERSION.get(app_id)
+            # the property is an enum keyed by TEX_VERSION's own spelling
+            # ("0x9e", lowercase); the key is derived from the number so the
+            # two cannot disagree again (a literal "0x9E" raised on assignment)
+            version_key = f"0x{VERSION[app_id]:02x}"
+            if version_key in TEX_VERSION:
+                tex_props.version = version_key
 
 
 def rename_bones(armature_ob, app_id, body_type):
