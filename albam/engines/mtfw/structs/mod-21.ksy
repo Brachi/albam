@@ -194,48 +194,52 @@ types:
         repeat: expr
         repeat-expr: num_vertices
         type:
-          switch-on: vertex_format
+          # The id is (input-layout hash << 12) | its index in the game's own
+          # mfx list. Switching on the hash keys the declaration, so a game
+          # whose list order differs still parses: DMC4SE's list carries one
+          # extra input layout, which moves all of them one index later.
+          switch-on: vertex_format >> 12
           cases:
-            0x4325a03e: vertex_4325 # IANonSkinTBN_4M
-            0x2f55c03d: vertex_2f55 # IASkinOTB_4WT_4M
-            0xa14e003c: vertex_a14e # IANonSkinBCA
-            0x2082f03b: vertex_2082 # IANonSkinBLA
-            0xc66fa03a: vertex_c66f # IANonSkinBA
-            0xd1a47038: vertex_d1a4 # IANonSkinBL
-            0x207d6037: vertex_207d # IANonSkinBC
-            0xa7d7d036: vertex_a7d7 # IANonSkinB
-            0x37a4e035: vertex_37a4 # IANonSkinTBNLA
-            0xb6681034: vertex_b668 # IANonSkinTBNCA
-            0x9399c033: vertex_9399 # IANonSkinTBCA
-            0x12553032: vertex_1255 # IANonSkinTBLA
-            0x747d1031: vertex_747d # IANonSkinTBNA
-            0x63b6c02f: vertex_63b6 # IANonSkinTBNL
-            0x926fd02e: vertex_926f # IANonSkinTBNC
-            0xafa6302d: vertex_afa6 # IANonSkinTBA
-            0x5e7f202c: vertex_5e7f # IANonSkinTBN
-            0xb86de02a: vertex_b86d # IANonSkinTBL
-            0x49b4f029: vertex_49b4 # IANonSkinTBC
-            0xd8297028: vertex_8297 # IANonSkinTB
-            0xcbcf7027: vertex_cbcf # IASkinTBNLA8wt
-            0xd84e3026: vertex_d84e # IASkinTBC8wt
-            0x75c3e025: vertex_75c3 # IASkinTBN8wt
-            0xbb424024: vertex_bb42 # IASkinTB8wt
-            0x64593023: vertex_6459 # IASkinTBNLA4wt
-            0x77d87022: vertex_77d8 # IASkinTBC4wt
-            0xdA55a021: vertex_da55 # IASkinTBN4wt
-            0x14d40020: vertex_14d4 # IASkinTB4wt
-            0xb392101f: vertex_b392 # IASkinTBNLA2wt
-            0xa013501e: vertex_a013 # IASkinTBC2wt
-            0xd9e801d:  vertex_d9e8 # IASkinTBN2wt
-            0xc31f201c: vertex_c31f # IASkinTB2wt
-            0xd877801b: vertex_d877 # IASkinTBNLA1wt
-            0xcbf6c01a: vertex_cbf6 # IASkinTBC1wt
-            0x667b1019: vertex_667b # IASkinTBN1wt
-            0xa8fab018: vertex_a8fa # IASkinTB1wt
-            0xa320c016: vertex_a320 # IASkinBridge8wt
-            0xcb68015: vertex_cb68  # IASkinBridge4wt
-            0xdb7da014: vertex_db7d # IASkinBridge2wt
-            0xb0983013: vertex_b098 # IASkinBridge1wt
+            0x4325a: vertex_4325 # IANonSkinTBN_4M
+            0x2f55c: vertex_2f55 # IASkinOTB_4WT_4M
+            0xa14e0: vertex_a14e # IANonSkinBCA
+            0x2082f: vertex_2082 # IANonSkinBLA
+            0xc66fa: vertex_c66f # IANonSkinBA
+            0xd1a47: vertex_d1a4 # IANonSkinBL
+            0x207d6: vertex_207d # IANonSkinBC
+            0xa7d7d: vertex_a7d7 # IANonSkinB
+            0x37a4e: vertex_37a4 # IANonSkinTBNLA
+            0xb6681: vertex_b668 # IANonSkinTBNCA
+            0x9399c: vertex_9399 # IANonSkinTBCA
+            0x12553: vertex_1255 # IANonSkinTBLA
+            0x747d1: vertex_747d # IANonSkinTBNA
+            0x63b6c: vertex_63b6 # IANonSkinTBNL
+            0x926fd: vertex_926f # IANonSkinTBNC
+            0xafa63: vertex_afa6 # IANonSkinTBA
+            0x5e7f2: vertex_5e7f # IANonSkinTBN
+            0xb86de: vertex_b86d # IANonSkinTBL
+            0x49b4f: vertex_49b4 # IANonSkinTBC
+            0xd8297: vertex_8297 # IANonSkinTB
+            0xcbcf7: vertex_cbcf # IASkinTBNLA8wt
+            0xd84e3: vertex_d84e # IASkinTBC8wt
+            0x75c3e: vertex_75c3 # IASkinTBN8wt
+            0xbb424: vertex_bb42 # IASkinTB8wt
+            0x64593: vertex_6459 # IASkinTBNLA4wt
+            0x77d87: vertex_77d8 # IASkinTBC4wt
+            0xda55a: vertex_da55 # IASkinTBN4wt
+            0x14d40: vertex_14d4 # IASkinTB4wt
+            0xb3921: vertex_b392 # IASkinTBNLA2wt
+            0xa0135: vertex_a013 # IASkinTBC2wt
+            0xd9e8: vertex_d9e8 # IASkinTBN2wt
+            0xc31f2: vertex_c31f # IASkinTB2wt
+            0xd8778: vertex_d877 # IASkinTBNLA1wt
+            0xcbf6c: vertex_cbf6 # IASkinTBC1wt
+            0x667b1: vertex_667b # IASkinTBN1wt
+            0xa8fab: vertex_a8fa # IASkinTB1wt
+            0xa320c: vertex_a320 # IASkinBridge8wt
+            0xcb68: vertex_cb68  # IASkinBridge4wt
+            0xdb7da: vertex_db7d # IASkinBridge2wt
+            0xb0983: vertex_b098 # IASkinBridge1wt
 
   vertex_4325: # 64 IANonSkinTBN_4M untested rev1 md000f mesh1 
     seq:

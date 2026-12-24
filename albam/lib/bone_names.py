@@ -735,6 +735,9 @@ NAME_FIXES_BODY = {
     "re6": BODY_NAMES_FIX_REV6,
     "dd": BODY_NAMES_FIX_DD,
     "dmc4": BODY_NAMES_FIX_DMC4,
+    # SE's models share that anim-id space (fingers 100-131, props/holsters
+    # 150-155, twist/knee 200-215), so the same table names them.
+    "dmc4se": BODY_NAMES_FIX_DMC4,
 }
 
 NAME_FIXES = {

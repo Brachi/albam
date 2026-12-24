@@ -11,10 +11,11 @@ from gpu_extras.batch import batch_for_shader
 
 
 from ..registry import blender_registry
+from ..lib.blender import group_socket_names_of
 from ..lib.dds import DDSHeader
 from ..lib.blender import is_blimage_dds
 from ..engines.mtfw.bone import get_anim_retarget, get_mirror, guess_mirrors, set_mirror
-from ..engines.mtfw.texture import TEX_COMPRESSION
+from ..engines.mtfw.texture import TEX_COMPRESSION, TEX_VERSION
 from ..lib.bone_names import (
     BONE_COLLECTION_COLORS,
     BONE_COLLECTIONS,
@@ -1670,9 +1671,8 @@ def blender_texture_to_texture_code(blender_texture_image_node):
     '''
     texture_code = None
     color_out = blender_texture_image_node.outputs['Color']
-    try:
-        socket_name = color_out.links[0].to_socket.name
-    except IndexError:
+    socket_names = group_socket_names_of(color_out)
+    if not socket_names:
         print("The texture node {} has no connections".format(blender_texture_image_node))
         return None
 
@@ -1686,7 +1686,8 @@ def blender_texture_to_texture_code(blender_texture_image_node):
         'Detail DNM': 7
     }
 
-    texture_code = tex_codes_mapper.get(socket_name)
+    texture_code = next((tex_codes_mapper[name] for name in socket_names
+                         if name in tex_codes_mapper), None)
     if texture_code is None:
         return None
 
@@ -1730,8 +1731,8 @@ def _image_slot_suffixes():
         for node in mat.node_tree.nodes:
             if node.type != "TEX_IMAGE" or not node.image:
                 continue
-            for link in node.outputs["Color"].links:
-                suffixes.setdefault(node.image, set()).add(texture_slot_suffix(link.to_socket.name))
+            for socket_name in group_socket_names_of(node.outputs["Color"]):
+                suffixes.setdefault(node.image, set()).add(texture_slot_suffix(socket_name))
     return suffixes
 
 
@@ -1770,13 +1771,19 @@ def set_image_albam_attr(blender_material, app_id, local_path):
     # Autosetter and export's own non-DDS-texture encoding
     # (check_dds_textures), so the two can't quietly disagree on a game's
     # Specular/Diffuse compression_format code.
+    # The .tex format version per app, as the number itself: the property is an
+    # enum whose items are TEX_VERSION's keys ("0x9d" and so on), so the key is
+    # derived from the number here instead of being spelled out twice - a value
+    # that disagreed with the enum's own spelling ("0x9E" vs "0x9e") used to raise
+    # on assignment.
     VERSION = {
-        "re0": "0x9d",
-        "re1": "0x9d",
-        "rev1": "0x9d",
-        "rev2": "0x9d",
-        "re6": "0x9a",
-        "dd": "0x99",
+        "re0": 157,
+        "re1": 157,
+        "rev1": 157,
+        "rev2": 157,
+        "re6": 154,
+        "dd": 153,
+        "dmc4se": 158,
     }
 
     UNK = {
@@ -1785,6 +1792,7 @@ def set_image_albam_attr(blender_material, app_id, local_path):
         "rev1": 160,
         "rev2": 32,
         "re6": 0,
+        "dmc4se": 128,
     }
     overwrite_tex_path = bpy.context.scene.albam.tools_settings.asettr_overwrite_tex_path
     if not blender_material or not blender_material.node_tree:
@@ -1837,7 +1845,12 @@ def set_image_albam_attr(blender_material, app_id, local_path):
         if app_id in UNK:
             tex_props.unk = UNK.get(app_id)
         if app_id in VERSION:
-            tex_props.version = VERSION.get(app_id)
+            # the property is an enum keyed by TEX_VERSION's own spelling
+            # ("0x9e", lowercase); the key is derived from the number so the
+            # two cannot disagree again (a literal "0x9E" raised on assignment)
+            version_key = f"0x{VERSION[app_id]:02x}"
+            if version_key in TEX_VERSION:
+                tex_props.version = version_key
 
 
 def rename_bones(armature_ob, app_id, body_type):

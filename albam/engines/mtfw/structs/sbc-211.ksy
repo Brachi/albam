@@ -31,13 +31,25 @@ types:
      - {id: bounding_box, type: bbox4}
     instances:
       size_:
-        value: 84
+        doc: |
+          4 + 4 + 4 + 4 (id, version, two space division types) + 2 + 2
+          (object, stage counts) + 4 + 4 + 4 (pair, face, vertex totals)
+          + 16 (nulls) + 32 (aabb) = 80. Unlike sbc21, this version has no
+          trailing bb_size (collision.py's SBC_HEADER_SIZE["re6"] is 80).
+        value: 80
     
   info:
     seq:
       - {id: bounding_box, type: bbox4}
-      - {id: unk_01, type: u4}
-      - {id: nulls_01, type: u4, repeat: expr, repeat-expr: 2}
+      - id: p_bvh
+        type: u4
+        doc: pBvh - the part's own BVH tree (rCollision::PartsInfo, same struct as sbc21)
+      - id: p_grid
+        type: u4
+        doc: pGrid - only meaningful for the grid layout, which this version has no separate 'grco' block for
+      - id: p_grid_regist_info
+        type: u4
+        doc: pGridRegistInfo
       - {id: start_pairs, type: u4}
       - {id: num_pairs, type: u4}
       - {id: start_faces, type: u4}
@@ -45,7 +57,11 @@ types:
       - {id: start_vertices, type: u4}
       - {id: num_vertices, type: u4}
       - {id: index_id, type: u4}
-      - {id: nulls_02, type: u4, repeat: expr, repeat-expr: 2}
+      - id: padding
+        type: u4
+        repeat: expr
+        repeat-expr: 2
+        doc: padding - PartsInfo is 80 bytes
     instances:
       size_:
         value: 80

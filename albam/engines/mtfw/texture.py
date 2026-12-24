@@ -3,17 +3,21 @@ import io
 import functools
 from pathlib import PureWindowsPath
 import math
+import struct
+import zlib
 
 import bpy
 from kaitaistruct import KaitaiStream
 
 from ...exceptions import AlbamCheckFailure
 from ...lib.blender import (
+    group_socket_names_of,
     get_bl_teximage_nodes,
     get_bl_materials,
     image_to_dds,
     is_blimage_dds,
 )
+from ...lib import bcn
 from ...lib.dds import DDSHeader
 from ...lib.kaitai_utils import check_recursive, parse
 from ...registry import blender_registry
@@ -27,6 +31,7 @@ from .structs.mrl import Mrl
 
 
 APP_USES_64BIT_OFS = {"umvc3"}
+NORMAL_IMAGE_LAYOUT = "_albam_normal_layout"
 
 
 class TextureType(Enum):  # TODO: TextureTypeSlot
@@ -60,6 +65,10 @@ class TextureType(Enum):  # TODO: TextureTypeSlot
     TOON_REVERSE = 24
     INDIRECT_USER = 25
     SHININESS = 26
+    # DMC4SE's tThinMap: the translucency / back-scatter map whose
+    # fThinMapColor and fThinScattering live in $Globals. Named from the
+    # game's mfx (role hash 0x5F2A), 2810 texture slots in retail data.
+    THIN_MAP = 27
 
 
 TEX_TYPE_MAP_2 = {
@@ -91,11 +100,13 @@ TEX_TYPE_MAP_2 = {
     "tocclusionmap": TextureType.OCCLUSION,
     "tspheremap": TextureType.SPHERE,
     "tindirectmap": TextureType.INDIRECT,
+    "tshadowmap": TextureType.UNK_01,  # DMC4SE (mfx tShadowMap)
     "tspecularblendmap": TextureType.SPECULAR_BLEND,
     "ttoonmap": TextureType.TOON,
     "ttoonrevmap": TextureType.TOON_REVERSE,
     "tindirectmapuser": TextureType.INDIRECT_USER,
     "tshininessmap": TextureType.SHININESS,
+    "tthinmap": TextureType.THIN_MAP,
 }
 
 
@@ -120,18 +131,23 @@ NODE_NAMES_TO_TYPES = {
     'Toon Ramp Reverse': TextureType.TOON_REVERSE,
     'Indirect User': TextureType.INDIRECT_USER,
     'Shininess Map': TextureType.SHININESS,
+    'Thin Map': TextureType.THIN_MAP,
 }
 
 
 TEX_FORMAT_MAPPER = {
     2: b"DXT1",  # FIXME: unchecked
+    # DMC4SE writes its uncompressed 32-bit textures as 7 - 548 of 4437 retail
+    # .tex, with payloads that are exact RGBA8 mip chains. 14 is the code albam
+    # derives for an uncompressed Tex157 itself, and is not what SE uses.
+    7: b"",
     14: b"",  # uncompressed
     19: b"DXT1",  # BM/Diffuse without alpha
     20: b"DXT1",  # ? env cubemap in RE1, env spheremap in RE0
     21: b"DXT5",  # BM/Diffuse, effect textures
     23: b"DXT5",  # BM/Diffuse with alpha
     24: b"DXT5",  # BM/Diffuse (UI?)
-    25: b"DXT1",  # MM/Specular
+    25: b"DXT1",  # MM/Specular (DMC4SE overrides this to BC4 below)
     30: b"DXT1",  # DM/Damage
     31: b"DXT5",  # NM/Normal
     32: b"DXT5",
@@ -148,6 +164,31 @@ TEX_FORMAT_MAPPER = {
     '\x15\x00\x00\x00': b"",
 }
 
+# DMC4SE's format codes come from its own nDraw::FORMAT_TYPE enum (PDB), and
+# two of them are not the DXT family albam used to assume:
+#
+#   25 = BCX_GRAYSCALE, one BC4 channel (specular MM / thin TM textures)
+#   31 = BCX_NM2, two BC4 channels (normal maps)
+#
+# Verified against the data: 25 carries 8 bytes per block and the values of a
+# single-channel mask; 31 carries 16 and is exactly BC5, x and y in 0..127
+# around a 63.5 neutral. The other codes this game uses (7 RGBA8, 19 BC1,
+# 23 BC3, 30 BCX_NM1, 32 BCX_RGBI, 37 BCX_NH, 42 BCX_YCCA) already sit in a
+# matching block family. The enum is engine-wide, but only DMC4SE's own files
+# have been checked against it, so the override stays per app.
+TEX_FORMAT_MAPPER_BY_APP = {
+    "dmc4se": {25: b"ATI1", 31: b"ATI2"},
+}
+
+
+def tex_fourcc(app_id, compression_format):
+    """The DDS fourCC for one of a game's compression_format codes."""
+    override = TEX_FORMAT_MAPPER_BY_APP.get(app_id, {})
+    if compression_format in override:
+        return override[compression_format]
+    return TEX_FORMAT_MAPPER[compression_format]
+
+
 # The Tex157 code written for an uncompressed 32-bit DDS whose
 # compression_format property isn't one of the uncompressed codes.
 UNCOMPRESSED_COMPRESSION_FORMAT = 14
@@ -161,6 +202,7 @@ APPID_SERIALIZE_MAPPER = {
     "rev2": lambda: _serialize_texture_21,
     "dd": lambda: _serialize_texture_21,
     "dmc4": lambda: _serialize_texture_156,
+    "dmc4se": lambda: _serialize_texture_21,
     "umvc3": lambda: _serialize_texture_21,
 }
 
@@ -173,6 +215,9 @@ APPID_TEXCLS_MAP = {
     "rev2": Tex157,
     "dd": Tex157,
     "dmc4": Tex112,
+    # SE is 158/159: the 157 header byte for byte (4437 .tex and 46 .rtex
+    # checked, mipmap offsets and payload sizes all consistent).
+    "dmc4se": Tex157,
     "umvc3": Tex157,
 }
 
@@ -185,6 +230,7 @@ APPID_RTEXCLS_MAP = {
     "rev2": Rtex157,
     "dd": Rtex157,
     "dmc4": Rtex112,
+    "dmc4se": Rtex157,
     "umvc3": Rtex157,
 }
 
@@ -357,7 +403,7 @@ def import_texture(vfile: VirtualFile, context: bpy.types.Context) -> bpy.types.
 
 
 def convert_tex_to_dds(tex: [Tex112, Tex157]) -> bytes:
-    compression_fmt = TEX_FORMAT_MAPPER[tex.compression_format]
+    compression_fmt = tex_fourcc(tex.app_id, tex.compression_format)
     dds_header = DDSHeader(
         dwHeight=tex.height,
         dwWidth=tex.width,
@@ -373,6 +419,53 @@ def convert_tex_to_dds(tex: [Tex112, Tex157]) -> bytes:
     dds = bytes(dds_header) + dds_header.data_in_dds_spec_layout()
 
     return dds
+
+
+def _new_dmc4se_normal_image(name, dds, width, height, compression_format):
+    """Build a regular DirectX RGBA normal image from DMC4SE compression data."""
+    if compression_format == 31:
+        rgba = bcn.decode_dmc4se_normal(dds, width, height)
+    else:
+        # The three observed code-30 normal maps use BCX_NM1/BC1 and already
+        # carry a standard RGB normal vector; only decode their BC1 blocks.
+        rgba = bcn.decode_level(b"DXT1", dds[128:], width, height)
+    png_bytes = _encode_rgba_png(width, height, rgba.tobytes())
+    bl_image = bpy.data.images.new(name, width, height, alpha=True)
+    bl_image.source = "FILE"
+    bl_image.pack(data=png_bytes, data_len=len(png_bytes))
+    bl_image.colorspace_settings.name = "Non-Color"
+    # Layout 1 is a standard red/green normal map; the shader still flips Y
+    # for the DirectX convention used by MT Framework.
+    bl_image[NORMAL_IMAGE_LAYOUT] = 1
+    return bl_image
+
+
+def _new_dmc4se_grayscale_image(name, dds, width, height):
+    """Decode a DMC4SE BC4/ATI1 texture to a grayscale PNG image."""
+    rgba = bcn.decode_level(b"ATI1", dds[128:], width, height)
+    png_bytes = _encode_rgba_png(width, height, rgba.tobytes())
+    bl_image = bpy.data.images.new(name, width, height, alpha=True)
+    bl_image.source = "FILE"
+    bl_image.pack(data=png_bytes, data_len=len(png_bytes))
+    bl_image.colorspace_settings.name = "Non-Color"
+    return bl_image
+
+
+def _encode_rgba_png(width, height, rgba_bytes):
+    """Encode top-down RGBA8 pixels as an in-memory PNG for Blender to pack."""
+    row_stride = width * 4
+    scanlines = b"".join(
+        b"\x00" + rgba_bytes[y * row_stride:(y + 1) * row_stride]
+        for y in range(height)
+    )
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data +
+                struct.pack(">I", zlib.crc32(kind + data)))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) +
+            chunk(b"IDAT", zlib.compress(scanlines, 1)) + chunk(b"IEND", b""))
 
 
 def build_blender_textures(app_id, context, parsed_mod, mrl=None, *, root_id):
@@ -393,9 +486,12 @@ def build_blender_textures(app_id, context, parsed_mod, mrl=None, *, root_id):
             is_rtex = True
             ext = ".rtex"
         # Candidate extensions for the same logical texture, in preference
-        # order: re5/dmc4 (Rtex112) store it as either ".tex" or ".rtex".
+        # order: re5/dmc4 (Rtex112) store it as either ".tex" or ".rtex", and so
+        # does DMC4SE - its .mrl marks every slot as a plain rTexture even where
+        # the file on disk is an .rtex (only 3 of its 41261 slots carry the
+        # render-target hash the branch above keys on).
         candidates = [(ext, is_rtex)]
-        if RtexCls == Rtex112:
+        if RtexCls == Rtex112 or app_id == "dmc4se":
             candidates.append((".rtex", True))
         # Two passes, strict first, mirroring _infer_mrl: root_id prefers
         # the model's own mounted root, but a tolerant lookup on the
@@ -441,6 +537,8 @@ def build_blender_textures(app_id, context, parsed_mod, mrl=None, *, root_id):
                 continue
 
         tex_name = PureWindowsPath(texture_path).name
+        is_dmc4se_grayscale = not is_rtex and app_id == "dmc4se" and tex.compression_format == 25
+        is_dmc4se_normal = not is_rtex and app_id == "dmc4se" and tex.compression_format in (30, 31)
         if is_rtex:
             bl_image = bpy.data.images.new(f"{tex_name}.rtex", tex.width, tex.height)
             bl_image.generated_type = 'UV_GRID'
@@ -448,9 +546,16 @@ def build_blender_textures(app_id, context, parsed_mod, mrl=None, *, root_id):
             bl_image.albam_asset.relative_path = texture_path + ".rtex"
             bl_image.albam_asset.extension = "rtex"
         else:
-            bl_image = bpy.data.images.new(f"{tex_name}.dds", tex.width, tex.height)
-            bl_image.source = "FILE"
-            bl_image.pack(data=dds, data_len=len(dds))
+            if is_dmc4se_grayscale:
+                bl_image = _new_dmc4se_grayscale_image(
+                    f"{tex_name}.png", dds, tex.width, tex.height)
+            elif is_dmc4se_normal:
+                bl_image = _new_dmc4se_normal_image(
+                    f"{tex_name}.png", dds, tex.width, tex.height, tex.compression_format)
+            else:
+                bl_image = bpy.data.images.new(f"{tex_name}.dds", tex.width, tex.height)
+                bl_image.source = "FILE"
+                bl_image.pack(data=dds, data_len=len(dds))
 
             bl_image.albam_asset.original_bytes = tex_bytes
             bl_image.albam_asset.app_id = app_id
@@ -586,6 +691,30 @@ def _link_detail_factor_driver(mapping_node, blender_material, data_path):
         driver.driver.expression = variable.name
 
 
+def _normal_layout_of(blender_texture_node):
+    """Return one shader layout: 0 alpha-X, 1 standard RGB, or 2 legacy BC5."""
+    image = blender_texture_node.image
+    if image is None:
+        return 0
+    if NORMAL_IMAGE_LAYOUT in image:
+        return int(image[NORMAL_IMAGE_LAYOUT])
+    data = image.packed_file.data if image is not None and image.packed_file else None
+    if not data or data[:4] != b"DDS " or len(data) < 128:
+        return 0
+    fourcc = data[84:88]
+    if fourcc == b"ATI2":
+        return 2
+    if fourcc in (b"DXT1", b"BC1"):
+        return 1
+    return 0
+
+
+def _set_normal_layout(blender_texture_node, shader_node_grp):
+    """Set the shader group's single normal layout switch for this image."""
+    if "Normal Layout" in shader_node_grp.inputs:
+        shader_node_grp.inputs["Normal Layout"].default_value = _normal_layout_of(blender_texture_node)
+
+
 def texture_code_to_blender_texture(texture_code, blender_texture_node, blender_material,
                                     link_albedo_alpha=True, detail_scale=None):
     """
@@ -610,8 +739,11 @@ def texture_code_to_blender_texture(texture_code, blender_texture_node, blender_
     elif texture_code == 2:
         # Normal _NM
         blender_texture_node.location = (-300, 0)
-        link(blender_texture_node.outputs["Color"], shader_node_grp.inputs["Normal NM"])
-        link(blender_texture_node.outputs["Alpha"], shader_node_grp.inputs["Alpha NM"])
+        link(blender_texture_node.outputs["Color"],
+             shader_node_grp.inputs["Normal NM"])
+        link(blender_texture_node.outputs["Alpha"],
+             shader_node_grp.inputs["Alpha NM"])
+        _set_normal_layout(blender_texture_node, shader_node_grp)
 
     elif texture_code == 3:
         # Specular _MM
@@ -654,8 +786,11 @@ def texture_code_to_blender_texture(texture_code, blender_texture_node, blender_
 
         link(tex_coord_node.outputs[2], mapping_node.inputs[0])
         link(mapping_node.outputs[0], blender_texture_node.inputs[0])
-        link(blender_texture_node.outputs["Color"], shader_node_grp.inputs["Detail DNM"])
-        link(blender_texture_node.outputs["Alpha"], shader_node_grp.inputs["Alpha DNM"])
+        link(blender_texture_node.outputs["Color"],
+             shader_node_grp.inputs["Detail DNM"])
+        link(blender_texture_node.outputs["Alpha"],
+             shader_node_grp.inputs["Alpha DNM"])
+        _set_normal_layout(blender_texture_node, shader_node_grp)
 
         shader_node_grp.inputs["Use Detail Map"].default_value = 1
         if detail_scale:
@@ -712,6 +847,12 @@ def texture_code_to_blender_texture(texture_code, blender_texture_node, blender_
     elif texture_code == 26:
         link(blender_texture_node.outputs["Color"], shader_node_grp.inputs["Shininess Map"])
         blender_texture_node.location = (-600, -2150)
+
+    elif texture_code == 27:
+        # Thin map: held, not wired into the BSDF - the preview shader does
+        # not model back-scattering, same as the toon ramps.
+        link(blender_texture_node.outputs["Color"], shader_node_grp.inputs["Thin Map"])
+        blender_texture_node.location = (-600, -2200)
 
     else:
         print("texture_code not supported", texture_code)
@@ -890,6 +1031,29 @@ def _serialize_texture_156(app_id, dict_tex):
     return vf
 
 
+def _retarget_dds_for_app(app_id, dds_header, custom_properties):
+    """Re-encode a DDS into BC4/BC5 when the game's compression code needs one.
+
+    DMC4SE stores normal maps as BC5 (BCX_NM2, code 31) and specular/thin maps as
+    BC4 (BCX_GRAYSCALE, code 25), and Blender's image encoder does not write
+    those formats. An image that is already ATI1/ATI2 is returned untouched;
+    edited standard normal images are decoded per level and encoded here.
+
+    A normal map that is not already ATI2 is read as a standard tangent-space one:
+    x in red, y in green, 0.5 meaning zero. The game's stored value is
+    (n + 1) * 255/4, so each component is shifted to the game's 63.5 midpoint
+    and its range is halved on the way out - see bcn.py.
+    """
+    code = custom_properties.compression_format
+    try:
+        target = tex_fourcc(app_id, code)
+    except KeyError:
+        return dds_header
+    if target not in (b"ATI1", b"ATI2") or dds_header.pixelfmt_dwFourCC == target:
+        return dds_header
+    return bcn.reencode_dds(dds_header, target)
+
+
 def _serialize_texture_21(app_id, dict_tex):
     bl_im = dict_tex["image"]
     custom_properties = bl_im.albam_custom_properties.get_custom_properties_for_appid(app_id)
@@ -903,6 +1067,7 @@ def _serialize_texture_21(app_id, dict_tex):
         dds_data_size = 0
     else:
         dds_header = DDSHeader.from_bl_image(bl_im)
+        dds_header = _retarget_dds_for_app(app_id, dds_header, custom_properties)
         tex = Tex157(app_id)
         tex.id_magic = b"TEX\x00"
 
@@ -925,6 +1090,21 @@ def _serialize_texture_21(app_id, dict_tex):
         dds_data_size = len(tex.dds_data)
 
     custom_properties.set_to_dest(tex)
+    # A texture with no .tex of its own has no header, and the version (plus the
+    # byte after it, which is that field's high byte) is supplied by the image's
+    # albam custom properties - the Autoset texture params tool fills them for the
+    # selected app. Refusing here is deliberate: filling the value per app in the
+    # exporter would duplicate that table and quietly hide a texture whose header
+    # nobody set.
+    if not getattr(tex, "version", None):
+        raise AlbamCheckFailure(
+            message="The texture header has no version",
+            details=("Nothing in the scene supplies a .tex version for this image, "
+                     "which a texture created in Blender does not carry."),
+            solution=("Select the model and run Tools > Autoset texture params, "
+                      "which sets the version (and the byte after it) for the "
+                      "selected app, then export again."),
+        )
     if not is_rtex:
         tex.compression_format, warning = _resolve_compression_format_21(
             app_id, dict_tex, custom_properties.compression_format, dds_header)
@@ -951,7 +1131,11 @@ def _resolve_compression_format_21(app_id, dict_tex, prop_format, dds_header):
     derived from the header and the texture slot instead.
     """
     fourcc = dds_header.pixelfmt_dwFourCC
-    if TEX_FORMAT_MAPPER.get(prop_format) == fourcc:
+    try:
+        prop_fourcc = tex_fourcc(app_id, prop_format)
+    except KeyError:
+        prop_fourcc = None
+    if prop_fourcc == fourcc:
         return prop_format, None
 
     bl_im = dict_tex["image"]
@@ -972,6 +1156,13 @@ def _resolve_compression_format_21(app_id, dict_tex, prop_format, dds_header):
 
 def _derive_compression_format_21(app_id, dict_tex, dds_header):
     fourcc = dds_header.pixelfmt_dwFourCC
+    if fourcc in (b"ATI1", b"ATI2"):
+        # one/two-channel block format: only an app whose table knows it can
+        # name the code, and then it is the code that fourCC maps to there
+        for code, mapped in TEX_FORMAT_MAPPER_BY_APP.get(app_id, {}).items():
+            if mapped == fourcc:
+                return code
+        return None
     if fourcc in (b"DXT1", b"DXT5"):
         texture_slot = _texture_slot_for_image(dict_tex)
         return _choose_export_compression_format(app_id, texture_slot, has_alpha=fourcc == b"DXT5")
@@ -1105,13 +1296,15 @@ TEX_VERSION = {
     "0x9b": 155,
     "0x9d": 157,
     "0x9e": 158,
+    "0x9f": 159,  # DMC4SE .rtex
 }
 
 tex_version_enum_items = [(key, str(label), "", idx) for idx, (key, label) in enumerate(TEX_VERSION.items())]
 
 
 @blender_registry.register_custom_properties_image("tex_157",
-                                                   ("re0", "re1", "re6", "rev1", "rev2", "dd", "umvc3"))
+                                                   ("re0", "re1", "re6", "rev1", "rev2", "dd",
+                                                    "umvc3", "dmc4se"))
 @blender_registry.register_blender_prop
 class Tex157CustomProperties(bpy.types.PropertyGroup):  # noqa: F821
     unk: bpy.props.IntProperty(  # noqa: F821
@@ -1209,6 +1402,9 @@ TEX_COMPRESSION = {
     "rev2": (24, 20, 25, 31),
     "re6": (24, 20, 25, 31),
     "dd": (24, 20, 25, 31),
+    # Measured on retail DMC4SE .mrl: diffuse with alpha 23, without 19,
+    # specular 25, normal 31 - the same set as rev1.
+    "dmc4se": (23, 19, 25, 31),
 }
 
 # TEX_COMPRESSION has no entry for every Tex157 app_id - umvc3 is Tex157
@@ -1233,7 +1429,9 @@ def _texture_slot_for_image(bl_im_dict):
     no per-material override for how a given image gets exported.
     """
     _bl_mat, node = next(iter(bl_im_dict["materials"].values()))
-    socket_name = node.outputs["Color"].links[0].to_socket.name
+    socket_names = group_socket_names_of(node.outputs["Color"])
+    socket_name = next(name for name in socket_names
+                       if name in NODE_NAMES_TO_TYPES)
     return NODE_NAMES_TO_TYPES[socket_name]
 
 
@@ -1254,7 +1452,7 @@ def _choose_export_dds_fourcc(texture_slot, has_alpha):
     """
     if texture_slot in (TextureType.NORMAL, TextureType.NORMAL_DETAIL, TextureType.NORMAL_DETAIL_2):
         return "DXT5"
-    if texture_slot == TextureType.SPECULAR:
+    if texture_slot in (TextureType.SPECULAR, TextureType.THIN_MAP):
         return "DXT1"
     return "DXT5" if has_alpha else "DXT1"
 
@@ -1269,7 +1467,7 @@ def _choose_export_compression_format(app_id, texture_slot, has_alpha):
     bm_alpha, bm_no_alpha, mm, nm = TEX_COMPRESSION.get(app_id, DEFAULT_TEX_COMPRESSION)
     if texture_slot in (TextureType.NORMAL, TextureType.NORMAL_DETAIL, TextureType.NORMAL_DETAIL_2):
         return nm
-    if texture_slot == TextureType.SPECULAR:
+    if texture_slot in (TextureType.SPECULAR, TextureType.THIN_MAP):
         return mm
     return bm_alpha if has_alpha else bm_no_alpha
 
@@ -1286,9 +1484,18 @@ def _plan_non_dds_image_encode(bl_im_dict):
     app_id = bl_im.albam_asset.app_id
     texture_slot = _texture_slot_for_image(bl_im_dict)
     has_alpha = bl_im.depth in (32, 64, 128)
-    dds_fourcc = _choose_export_dds_fourcc(texture_slot, has_alpha)
+    custom_properties = bl_im.albam_custom_properties.get_custom_properties_for_appid(app_id)
+    source_compression_format = getattr(custom_properties, "compression_format", 0)
+    if app_id == "dmc4se" and source_compression_format in (25, 30, 31):
+        # BCX_GRAYSCALE is BC4, BCX_NM1 is DXT1, and BCX_NM2 is BC5,
+        # even though the input encoder only writes the standard DXT family;
+        # BC4/BC5 are produced by retargeting in _serialize_texture_21.
+        dds_fourcc = "DXT1" if source_compression_format in (25, 30) else "DXT5"
+        compression_format = source_compression_format
+    else:
+        dds_fourcc = _choose_export_dds_fourcc(texture_slot, has_alpha)
+        compression_format = _choose_export_compression_format(app_id, texture_slot, has_alpha)
     dds_bytes = image_to_dds(bl_im, fourcc=dds_fourcc)
-    compression_format = _choose_export_compression_format(app_id, texture_slot, has_alpha)
     return dds_bytes, compression_format
 
 

@@ -69,6 +69,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fprimitive2dvirtualscreenletterbox = 15191
         ia_filter0 = 15302
         sbtexcoordtoposition = 15360
+        ps_bloom = 16218
         fgrasscossinfromangle = 16455
         vs_materialdummyedge = 16512
         fguicalcuvclamp = 16628
@@ -91,6 +92,7 @@ class Mrl(ReadWriteKaitaiStruct):
         tcubemap = 23103
         fuvdetailnormalmap = 23733
         vs_gpuparticle2 = 23803
+        cbnoisefog = 23845
         fdebugviewpixeltangentnormalmap = 23969
         calctexcoord = 24125
         tthinmap = 24362
@@ -128,6 +130,7 @@ class Mrl(ReadWriteKaitaiStruct):
         treflectiveshadowmap = 34288
         dynamicedit_output = 34655
         tprocedural2d2 = 35364
+        ps_exposure10100 = 35378
         fblendfogprimalpha = 35487
         fskinning8weightbranch = 35989
         ps_deferredlighting_gbufferreduction = 36533
@@ -149,6 +152,7 @@ class Mrl(ReadWriteKaitaiStruct):
         rsmeshbias8 = 39599
         ps_tangentfilter_blur8 = 39691
         fxaafilter = 40287
+        ps_exposure00100 = 41858
         vs_textureblend = 42312
         fprocedural1d4e1 = 42976
         tambientmaskmap = 43040
@@ -189,6 +193,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fshaderattributesvtf = 49152
         getatmospheredepth = 50330
         fddmaterialbumpsand = 50433
+        ps_exposure01111 = 50480
         ffilteredgeantialiasinggetdepth = 50967
         fskinningpf8weight = 51192
         fcalcrimlightnone = 51706
@@ -209,6 +214,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fdiffusethin = 55623
         iaskintbn2wt = 55784
         fuvshininessblendmap = 56252
+        ps_downscale2x2threshold = 56459
         ftoonlightrevcalchalf = 56570
         fprocedural2d4e1 = 56624
         fdynamiceditmapscalingenable = 56658
@@ -225,6 +231,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fgodraysdirection = 58227
         foutputencodesrgbrcrgb = 59941
         bsshadowrecvsolidgroup0 = 60114
+        ps_exposure11111 = 60544
         tspecularmap = 60699
         cbdynamiclighting1 = 60750
         cblightscattering = 61293
@@ -235,6 +242,7 @@ class Mrl(ReadWriteKaitaiStruct):
         water_ripple_output = 62802
         twatercaustics = 62858
         ia_instancing = 62968
+        vs_output_8 = 63770
         fburncalceditblendcolor = 63896
         fvertexdisplacementdirv = 64190
         swing_input = 64299
@@ -268,10 +276,13 @@ class Mrl(ReadWriteKaitaiStruct):
         cbshadowcastoption = 71877
         fbokehcalculation = 72045
         cbcolormodifieropticalcamouflage = 72328
+        vs_passthru_2 = 72575
         ssclamplinear = 73134
         dsdeferredlightingstencilwritedepthfail = 73279
+        tfiltertonemaptest = 73475
         cbprimitiveparallaxtess = 73938
         easein = 73954
+        ps_input_1 = 74040
         ps_deferredlighting_indirectlighting = 74734
         fworldcoordinatefromtexture = 74743
         ianonskintbla = 75091
@@ -317,6 +328,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fskymapbeginendrayleigh = 84183
         calcwaveheight = 85176
         iaskintb4wt = 85312
+        ps_merge_3 = 86555
         freconstructworldposition = 86574
         tvertextangentmap = 86578
         iagrassoutsourcingf32 = 86843
@@ -337,6 +349,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fwaterbubbletexturecoordinate = 91475
         vs_ambientshadow = 91491
         bssubbwrite = 91612
+        tfilterpoint3 = 91924
         gs_gpuparticle = 92283
         ps_bhdbgwrite = 92485
         cbmaterialsssblend = 92535
@@ -355,6 +368,7 @@ class Mrl(ReadWriteKaitaiStruct):
         ffiltergodrayso2p = 95016
         cbprimitivemodeldistortion = 95103
         ffixedcoordinate = 95400
+        ps_brighttftt = 95525
         foutputencodenone = 95756
         fprojectiontexturecolorb = 96143
         cbsoftbodyquad = 96171
@@ -377,11 +391,14 @@ class Mrl(ReadWriteKaitaiStruct):
         fchromaticaberrationfilterdownsample = 99455
         tnormalmaskmap = 100343
         fambientmask = 100520
+        ps_glarefinal001 = 100939
+        ps_tmfinal10110 = 100988
         fprimitivemodelsmoothalphavertexnormalinverse = 101281
         fdissolvepatterntexture = 102314
         ldnormalunpackf32 = 102694
         fgpuparticlecalcposlineparticle = 103088
         fdamagealbedomapburnmap = 103516
+        cbhsvfilter = 103519
         ffilterhazedepth = 104037
         fcuboidlightd = 104086
         fshadowreceiveattndistancefade = 104717
@@ -397,10 +414,12 @@ class Mrl(ReadWriteKaitaiStruct):
         fdithering = 107181
         vs_deferredlighting_lightvolume = 107205
         fmaterialstdreflectiontypeextend2 = 107351
+        ps_tmfinal00110 = 107468
         ffresnel = 107649
         fradialbluralphaocclusion = 108024
         iaswing = 108193
         fskyfinalcombiner = 108517
+        timageplanefilter_custom = 108534
         toonshadowmaskdisable = 108737
         fprocedural2d3e3 = 109209
         ia_deferred_lighting_light_volume = 110073
@@ -422,8 +441,10 @@ class Mrl(ReadWriteKaitaiStruct):
         ps_dummypicker3 = 113805
         finfparticlevsalphaclip = 114661
         ia_softbody_quad = 114958
+        fdiffusethinsh_custom = 115060
         ia_grass_lowest = 115904
         dsdeferredlightingzteststenciltest = 115999
+        ps_tmfinal01101 = 116094
         ps_heatdepth = 116298
         adhesion_output = 116450
         cbmiplevel = 116586
@@ -442,11 +463,13 @@ class Mrl(ReadWriteKaitaiStruct):
         vs_skystarryskycolor = 119826
         fblendfoguber = 120933
         cbcolorcorrectfilter = 121343
+        vs_ghost = 121703
         setuplightbalance = 122184
         vs_dof_input = 122829
         ps_deferredlighting_lightvolume_nolighting = 123234
         vs_fxaa3 = 123358
         tocclusionmap = 123937
+        tfilterlinear1 = 123977
         flightingdeferredlighting = 124264
         rsmeshbias5 = 124434
         ps_grassdummy = 124738
@@ -454,6 +477,8 @@ class Mrl(ReadWriteKaitaiStruct):
         vs_bloomconeblur = 125655
         fmaterialstdspecularmaskexvertexcolorg = 125999
         cbhermitecurve = 126015
+        ps_tmfinal11101 = 126158
+        fdiffuselightmapemission = 126985
         fgrassillumination = 127087
         cbspecularblend = 127174
         sb_psmrtout3 = 127212
@@ -600,8 +625,11 @@ class Mrl(ReadWriteKaitaiStruct):
         iaprimitivent = 164229
         sspoint = 164559
         tvertexnormalmap = 164585
+        fdiffuselightmapocclusion_custom = 165152
         mrtoutput = 165397
+        ps_exposure11011 = 165559
         vs_systemdownsample16 = 166284
+        fvertexalpha = 166519
         bsrgbwrite = 166858
         fdiffusecolorcorectbone = 166971
         occlusion_query_vs_output = 167064
@@ -633,11 +661,13 @@ class Mrl(ReadWriteKaitaiStruct):
         tssaonarrowmap = 175023
         foutputencodercrgb = 175408
         cbgpuparticlelvcorrection = 175669
+        ps_exposure01011 = 175879
         fsystemconverthightmaptoparallaxmap = 176021
         finfparticlecalctexcoordpattern = 176319
         fmaterialstdreflectiontypeextend = 176912
         ssenvmaplodbias5 = 177035
         ffiltermotionblur8median = 177059
+        rgbtohsv = 177097
         ps_gui_blend = 177577
         flddeformer = 177697
         flddeformerwithprev = 178711
@@ -645,12 +675,16 @@ class Mrl(ReadWriteKaitaiStruct):
         fsimwatersimpletexvs = 179763
         fappoutlineadd = 179840
         fcuboidlight = 180499
+        ps_star = 180547
+        tfilterpoint5 = 180769
         ffogvtfdistancecolortable = 180797
         fburncalcblendcolor = 180972
+        tfilterborder = 181210
         ps_materialstdest = 181669
         fwrinkledetailnormalmap = 182363
         maskoutlinegeometry = 182461
         foutlinecomposite = 182628
+        ps_exposure00000 = 182709
         ffrontfacenormaltwosidedlh = 183077
         fguicalccoloralphamask = 184162
         fsamplecount27 = 184185
@@ -673,6 +707,7 @@ class Mrl(ReadWriteKaitaiStruct):
         ps_gsdoffilter = 187329
         vs_out_gui = 187412
         ps_materialconstantlite = 188177
+        ps_exposure10000 = 188421
         fdevelopdecode_rgby = 188624
         fcolormodifier = 188656
         fambientshadowdecayuniform = 189206
@@ -698,6 +733,8 @@ class Mrl(ReadWriteKaitaiStruct):
         iaskinotb_4wt_4m = 193884
         forennayarrgbmodel = 194097
         fgrassuvswitchdisable = 194169
+        ps_merge_5 = 194350
+        ps_sampleavgloglum = 194665
         ps_proceduraltextureunorm = 195646
         bsblendrevsub = 195722
         fdynamiclightdl4 = 195923
@@ -705,11 +742,13 @@ class Mrl(ReadWriteKaitaiStruct):
         sbapplyworldoffsetps = 196090
         ps_ssaomakenormal = 196756
         vs_mirror = 196873
+        ps_brighttttt = 197179
         fdegamma = 197395
         fmaterialnop = 197480
         fcalcuvrotation = 197608
         hs_primitivetessellate = 197610
         dszteststencilwrite = 197905
+        fdistortionfreezeblur = 198070
         ps_skymoonbody = 198216
         tguialphamap = 198567
         fprimitivesamplebasemap = 199103
@@ -718,6 +757,7 @@ class Mrl(ReadWriteKaitaiStruct):
         iafilter0 = 199995
         fgpuparticlefogvs = 200559
         ffogdistancecolortableest = 201044
+        fdiffuseshfreeze = 201437
         fshadowreceivespotvsm = 201657
         fgpuparticlecalcdepthblendnone = 201800
         fuseralbedomapindirect = 202048
@@ -731,6 +771,7 @@ class Mrl(ReadWriteKaitaiStruct):
         ffiltercolorcorrectvolumesrgb = 203475
         fmaterialstdreflectiontypeproc2mask = 203789
         material_output = 204133
+        bsblendlegacycola = 204467
         vs_variancefilter = 204854
         ps_shadowreceive = 204922
         tdistortionmap = 205061
@@ -770,6 +811,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fgpuparticlefogpsdefault = 216377
         fgpuparticlevsalphaclip = 216581
         sblodtransps_xbox = 216692
+        ps_downscale2x2 = 216785
         fquaternioninverse = 217243
         sbnormalunpackf32 = 217706
         fdiffusecolorcorect = 217955
@@ -786,6 +828,7 @@ class Mrl(ReadWriteKaitaiStruct):
         doadhesioneachlighting = 221057
         fshadowreceivefaceattn = 221409
         fshininessmapblend = 221563
+        fvertexalphafreeze = 222135
         fprimitivecalceyedefault = 222162
         fjointmatrixpf = 222377
         bsnvmodelblendalpha = 223032
@@ -810,11 +853,13 @@ class Mrl(ReadWriteKaitaiStruct):
         bsshadowrecvmultisolidgroup1 = 229368
         ps_imageplanefiltercube = 230207
         fprimitivecalcfresnel = 230557
+        ps_tmfinal11001 = 231161
         fmaterialstdalbedoextendblendvertexalpha = 231237
         ffogvtf = 231522
         ia_skin_tb_2wt = 231881
         vs_materialnull = 232240
         cbcolorcorrectgamma = 232248
+        ps_merge_8 = 232339
         ia_nonskin_bl = 233051
         rsm_param = 233787
         fprimitivecloudcolor = 234347
@@ -839,6 +884,7 @@ class Mrl(ReadWriteKaitaiStruct):
         calcscatter = 240666
         fcanormalmap = 240891
         finfparticlesamplealbedo = 240946
+        ps_tmfinal01001 = 241481
         tdisplacementmap = 242832
         cbmultishadow = 242967
         fprimitivetessellate = 243567
@@ -860,6 +906,7 @@ class Mrl(ReadWriteKaitaiStruct):
         ttablemap = 247168
         tshadowmapcombine1 = 247731
         fbuildersample = 248091
+        ps_tmfinal00010 = 248315
         bsaddmrt = 248468
         fblurmaskcopycolor = 249636
         fdepthtovariance = 250562
@@ -877,6 +924,8 @@ class Mrl(ReadWriteKaitaiStruct):
         ssfilter = 252945
         bsblendaddcolorrgb = 253082
         ldidxtotexcoord = 253760
+        ps_tmfinal10010 = 254027
+        ps_glarefinal101 = 254076
         fdynamiclight4 = 254210
         bsaddalphargb = 254341
         bsblendinvalpha = 254491
@@ -896,6 +945,7 @@ class Mrl(ReadWriteKaitaiStruct):
         focclusionambientmap = 260402
         fradialfiltermaskdisable = 260636
         foutputencodevariance = 261769
+        ps_tonemapfinal = 261886
         twaterrefraction = 262122
         fmaterialstdfresnelenable = 262298
         iawater = 263457
@@ -934,6 +984,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fprimitivetransparency = 273410
         fsamplecount = 273547
         ds_materialpn = 273558
+        tlevelcorrect = 273672
         cbworld = 273752
         fdeferredlightingsamplinglightdiscontinuityfiltering = 274352
         bsalphatocoverage = 274671
@@ -953,12 +1004,14 @@ class Mrl(ReadWriteKaitaiStruct):
         ps_materialdummy = 278668
         ffiltercopycolormono = 279474
         cbdynamiclightingdl5 = 279647
+        ffilternoisefog = 280183
         fcolormasktransparencymap = 280304
         fwaterbubblenormal = 280497
         falphatestequal = 280920
         ssshadowvariance = 281127
         bsblendcolor = 281132
         material_velocity_output = 281169
+        fdiffusevertexcolorwhiteocclusion = 281771
         fprimitivecalcfresneldefault = 282084
         tmaterialui = 282267
         fambientshadowdecay = 282290
@@ -1019,6 +1072,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fsamplecount7 = 301963
         falphatocoverage = 302268
         vs_materialdebug = 302320
+        ps_tmfinal01000 = 303071
         fheightfog = 303324
         finfinitelightd = 303355
         fjointmatrix = 303362
@@ -1037,6 +1091,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fdepthtest = 307684
         fmaterialstdspecularcolortypeextend = 307917
         fshadowreceivecascadessm = 307924
+        ps_tmfinal11000 = 308847
         fprimitivecalcntbpolygon = 309075
         fguicalcpositiondev2d = 309965
         iagrasspoint = 310165
@@ -1054,6 +1109,8 @@ class Mrl(ReadWriteKaitaiStruct):
         fdistancefogtable = 314841
         ps_avgloginit = 314872
         fshadowbias = 315570
+        ps_tmfinal10011 = 315613
+        ps_glarefinal100 = 315626
         iasoftbodyvertexnovtf = 315782
         fdynamiclight5 = 315796
         fshadowisoutofrange = 316029
@@ -1073,6 +1130,7 @@ class Mrl(ReadWriteKaitaiStruct):
         cbjointmatrix = 321525
         fblendfogmodulate = 322187
         updatedepth = 322326
+        ps_staradd = 322330
         tmaterialstdlite = 322953
         fdynamiceditmapcoordinate = 323289
         fluminance = 323309
@@ -1086,13 +1144,16 @@ class Mrl(ReadWriteKaitaiStruct):
         fimageblenddifference = 325350
         tshadowmapcombine0 = 325413
         finstancingstreamsourcematrix = 325600
+        ps_tmfinal00011 = 325997
         cbswingbillboard = 326017
+        expose = 327150
         sbtriangleconstraint = 327382
         decoderippleheight = 327517
         iacubemapfilter = 328215
         fcapsulelight = 328217
         fldtexturesampler3wprev = 328575
         fprocedural1d1e3 = 328743
+        ps_brighttfft = 329206
         fguicalccolorscaling = 329614
         iaambientshadow = 329700
         mirage_filter_ps_input = 329786
@@ -1105,6 +1166,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fprimitive2dcalctexcoordnormalize = 331256
         fspecular = 331450
         fdeferredlightinglightvolumelightmasksolid1 = 331773
+        vs_output_2 = 331780
         fshadowfilter = 331862
         fssaointensitydisable = 332479
         fspotlights = 332731
@@ -1124,6 +1186,7 @@ class Mrl(ReadWriteKaitaiStruct):
         foutlineblendadd = 334327
         fappclip = 334970
         ffresnelschlickrgb = 336182
+        ffiltervolumenoiseblend = 336703
         iatvnoiseprimitivevcolor = 336759
         bsnowrite = 337176
         fimageblendscreen = 337365
@@ -1166,6 +1229,7 @@ class Mrl(ReadWriteKaitaiStruct):
         bloom_filter_output = 349123
         getclouddepth = 349606
         fprimitiveparallax = 350041
+        ps_systemcopycolor = 350379
         morph_input = 350886
         iaprimitivepolyline = 351458
         doadhesiondynamiclighting = 351482
@@ -1221,6 +1285,7 @@ class Mrl(ReadWriteKaitaiStruct):
         freflectcubemapshadowlight = 367507
         ffilterdistortioncolor = 368153
         ffilteroutlinesamplecomposite = 368288
+        ps_exposure01010 = 368529
         bsguiaddinvcolor = 368533
         fshadowreceivecascadevssmrt = 368669
         fshadowreceivecascadevlsmrt = 368718
@@ -1232,11 +1297,13 @@ class Mrl(ReadWriteKaitaiStruct):
         dsdeferredlightingzteststencilwritedepthpass = 371859
         ffilteranaglyphedgegrayscale = 372053
         ia_cubemap_filter = 372177
+        ps_gaussianblur5x5linearwithafterimage = 372675
         fgrassglobalwind = 372683
         fshadowfilter2 = 372817
         cbmorph = 373517
         fbrdffur = 373737
         sbpsskinningaddposps = 374148
+        ps_exposure11010 = 374305
         cbindirectuser = 375655
         fswing1weight = 375707
         ia_primitive_polygon = 375751
@@ -1251,10 +1318,12 @@ class Mrl(ReadWriteKaitaiStruct):
         deferred_lighting_result = 377679
         fgaussianfilterv = 377873
         fradialfiltermask = 377902
+        ps_merge_4 = 378808
         fdeferredlightingsamplinglight = 380048
         fdynamiclightdl5 = 380357
         fburnemission = 380557
         fwaterdetailcoodinate = 380918
+        ps_exposure10001 = 381075
         fshadowreceivecascadevssm = 381119
         ffoguber = 381505
         ps_materialstd = 382027
@@ -1282,18 +1351,22 @@ class Mrl(ReadWriteKaitaiStruct):
         ia_skin_tbn_4wt = 387878
         fvariancefilterh = 388275
         fprimitivemaskmap = 388718
+        cbfogcustom = 388767
         fldlatticedeformer = 389008
         fdevelopdecode_rgbi = 389300
         fdamagesimplealbedomapburnmap = 389792
+        tfilterpoint4 = 389815
         ffilteroutlineblur2h = 390111
         tgpuparticle = 390176
         ps_materialdebug = 390420
         fvduvextend = 390445
         fprimitivelevelcorrectionalphapos = 390819
+        ps_exposure00001 = 391459
         ia_instancing_color = 391922
         fblendshininessmap = 392906
         fsamplecount26 = 393199
         ssshadowvariance2 = 393377
+        vs_input_2 = 393413
         bsrevsubblendcolor = 393620
         fradialfiltersamplecolorscale = 393888
         hs_pn_constant = 394064
@@ -1346,6 +1419,7 @@ class Mrl(ReadWriteKaitaiStruct):
         tmiedepthmap = 406172
         tprocedural1d2 = 406653
         vs_primitivetessellate = 406827
+        cbvolumenoise = 406869
         ianonskintbnl = 408428
         ps_adhesion = 408510
         ps_dynamicedit = 408921
@@ -1366,14 +1440,17 @@ class Mrl(ReadWriteKaitaiStruct):
         fswingdisable = 413466
         bsambientmaskalphagroup0 = 414574
         ps_transitiondynamicedit = 415284
+        tfilterpoint2 = 415618
         fwaterunitprotfrommodel = 415865
         fmirageclamp = 415941
+        filtertonemap = 416246
         ps_skysunbody = 416383
         fsamplecount20 = 416474
         cbvertexdisplacementranduv = 416679
         bsfogblend = 416786
         shadowcast_input = 417124
         fuvtransformextend = 417639
+        ps_merge_2 = 418445
         ttangentfilter = 419035
         tlightshaft = 419447
         iaskintbn1wt = 419761
@@ -1412,9 +1489,11 @@ class Mrl(ReadWriteKaitaiStruct):
         fbokehantibleedinginversemaskvalue = 428402
         ps_dummypicker2 = 429083
         fdeveloptexture = 429269
+        vs_ghost8 = 429502
         fgpuparticlecalcdepthblenddefault = 430310
         fdeferredlightinggetlightparam = 430423
         fshadowreceiveattn2 = 430522
+        ps_tmfinal00111 = 430938
         fdynamiceditmapcoordinateenable = 431032
         vs_materialstgsimple = 431105
         fswingbillboard = 431704
@@ -1431,6 +1510,7 @@ class Mrl(ReadWriteKaitaiStruct):
         vs_blendingweightcalculation = 435019
         bsrevsub = 435587
         deferred_lighting_light_volume_vs_output = 436246
+        ps_sampleavglum = 436321
         vs_fxaa = 436708
         fcalcprimarycolorconstantlitedefault = 436732
         fprimitiveocclusionsphere = 437021
@@ -1438,6 +1518,7 @@ class Mrl(ReadWriteKaitaiStruct):
         tindirectmap = 437118
         fdegammadesable = 437393
         fjointmatrixfromcbuf = 437730
+        ps_resampleavglumexpt = 437756
         flightmaskshadowmultirt0 = 437821
         cbshadowreceive3 = 438184
         fmaterialstdspecularmaskdefault = 438429
@@ -1446,6 +1527,8 @@ class Mrl(ReadWriteKaitaiStruct):
         primitive_vs_input = 440561
         tvolumeblendmap = 440669
         vs_dummy = 440825
+        ps_glarefinal000 = 441053
+        ps_tmfinal10111 = 441066
         fskinningpf4weightbranch = 441255
         sbpsskinningps = 441366
         fgrassconstraintbillboard = 441976
@@ -1462,12 +1545,14 @@ class Mrl(ReadWriteKaitaiStruct):
         bsazero = 446145
         tfrontparaboloidmap = 446464
         projection_input = 447162
+        tfilterlinear0 = 447711
         cbviewfrustum = 447830
         iabuilder = 447957
         rsmeshbias4 = 448132
         ps_tangentfilter_blur4 = 448288
         cbburncommon = 448552
         sbisccalcbk = 449158
+        ps_tmfinal11100 = 449624
         falphatestnotequal = 449894
         fworldcoordinateswing = 450015
         cbgrasschain = 450075
@@ -1484,9 +1569,11 @@ class Mrl(ReadWriteKaitaiStruct):
         tsoftbodytexsphere = 454025
         trayleighscattermap = 454073
         fpointlightsr = 454386
+        levelcorrect = 454658
         cbcolormask = 454678
         tmaterialcharalpha = 455619
         tsimwatersimpletex = 455839
+        ps_tmfinal01100 = 456168
         calcpmax = 456218
         ps_normalizedseparation = 456987
         fprimitivecalcposcloudbillboard = 457383
@@ -1554,6 +1641,7 @@ class Mrl(ReadWriteKaitaiStruct):
         sampleweight = 477211
         colorlerp = 477328
         ffiltersimplehatching = 477961
+        filtercommon = 478723
         fcollisionsimplevs = 478953
         fdamagespecularmap = 479956
         fvariancemakemiplevel = 480173
@@ -1581,12 +1669,14 @@ class Mrl(ReadWriteKaitaiStruct):
         tmaterialvelocity = 486145
         tangent_filter_out = 486247
         falbedomapblendcoloronly = 486645
+        ps_gaussblurlow = 487322
         ps_primitivetessellate = 487339
         cbpicker = 487389
         fmaterialstdfresneldefault = 487488
         fprimitivecalcvolumeblendps = 487518
         fdeferredlightingshinesslineardecode = 487520
         fdebugviewpixel = 487539
+        ps_brightttft = 488168
         ps_bhddepthwritezfull = 488299
         fspeculardisable = 488441
         cbdistortionfilter = 488591
@@ -1613,6 +1703,7 @@ class Mrl(ReadWriteKaitaiStruct):
         ps_systemdownsample4emphansis = 495859
         getoccludermatrix = 495930
         sbidxtotexuv = 496219
+        ps_exposure00101 = 496404
         tbuilder = 496641
         dsguiztestwritestencilupdate = 496783
         flightmaskenable = 497145
@@ -1659,6 +1750,7 @@ class Mrl(ReadWriteKaitaiStruct):
         vs_ssaomakenormal = 505756
         fbokehbleeding = 505838
         focclusion = 506348
+        ps_exposure10101 = 506532
         tprocedural2d3 = 506546
         ssantiedgebrightnessmask = 506553
         fambientshadowcircularspread = 506947
@@ -1685,8 +1777,10 @@ class Mrl(ReadWriteKaitaiStruct):
         bsaddalphaex = 513083
         frimblend = 514532
         bsshadowrecvsolidgroup1 = 514628
+        ps_exposure11110 = 515094
         tsoftbodytextriangle = 515137
         fbluralphamaskenable = 515216
+        fcolormodifierclipplane = 515217
         fchromaticaberrationfilterhq = 515271
         fintensityweightrgba = 515335
         cbdynamiclighting0 = 515544
@@ -1707,6 +1801,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fcolormodifieropticalcamouflage = 521162
         fwatertransform = 521189
         ps_bloomdownsample4 = 521627
+        ps_exposure01110 = 521638
         ps_deferredlighting_bilateralupsampling = 522805
         iasystemclear = 522869
         fgrasschainuv = 523062
@@ -1719,6 +1814,7 @@ class Mrl(ReadWriteKaitaiStruct):
         bsmrtwrite0011 = 525349
         ssspecularmap = 525374
         bsrevsubblendcolorrgb = 525403
+        ps_brighttftf = 525421
         fheightfogworldy = 525606
         bsblendaddalpha = 525680
         fdynamiclightdl1 = 526812
@@ -1728,6 +1824,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fdeferredlightingdecodeinputexponent = 528054
         tvirtualcubeshadowfaceselection = 528803
         sbsolveconstiscps = 528867
+        fdiffusevertexcolorwhiteocclusionsh = 529448
         iaprimitivepolygon = 529594
         ftattoouv = 529649
         bsblendrevsubblendalpha = 529675
@@ -1752,6 +1849,7 @@ class Mrl(ReadWriteKaitaiStruct):
         iagpulineparticle = 537506
         fprimitivesamplebasemapparalaxlin = 537583
         ffilterhazeinverse = 537855
+        tfilterpoint0 = 538286
         ffilteroutlinecompositebloomf = 538735
         tddmaterialnormalmapex = 539407
         fskymapbeginend = 539461
@@ -1765,6 +1863,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fprimitivecalcnormalmapparallax = 542710
         fprimitivecalcshadecolor = 543335
         foutlineblendhdrencode = 543373
+        vs_passthru_1 = 543429
         falphatest = 544529
         cbsbviewprojection = 544530
         tradialblurfilter = 545351
@@ -1795,6 +1894,7 @@ class Mrl(ReadWriteKaitaiStruct):
         mirror_filter = 552786
         fworldmatrix = 552913
         femission = 552983
+        ps_input_2 = 553090
         ia_skin_bridge_4wt_4m = 553338
         fperpixellightingvs = 553581
         filter_input = 553713
@@ -1834,8 +1934,10 @@ class Mrl(ReadWriteKaitaiStruct):
         fvariancefiltercubedirh = 563378
         fcalchemispherelight = 563575
         fmaterialstdalbedoprocalphablend = 563984
+        ps_brightfftf = 564089
         fdistortion = 564642
         dsdeferredlightingstenciltestg1 = 564709
+        ps_tmfinal01011 = 564744
         fdevelopdecode_a = 565063
         ffilteroutlineblur1h = 565276
         tmaterialdummyedge = 565315
@@ -1853,9 +1955,11 @@ class Mrl(ReadWriteKaitaiStruct):
         fsamplecount16 = 568364
         vs_materialconstantlite = 568683
         cbgpuparticletex = 570494
+        tfilterlinear2 = 570867
         mirage_heat_vs_input = 571085
         cbblurmaskintermediate = 571204
         rsmeshbias6 = 571304
+        ps_tmfinal11011 = 571320
         sb_output = 571543
         fbokehnearfilter = 571976
         fmaterialnopv4 = 572017
@@ -1872,16 +1976,20 @@ class Mrl(ReadWriteKaitaiStruct):
         calcparticleratio = 575828
         cbshadowreceive1 = 577156
         cbddmaterialparamoptcamo = 577388
+        ps_tmfinal10000 = 577802
+        ps_glarefinal111 = 577853
         ia_primitive_nt = 577875
         fcombinefilterimageplane = 578603
         ia_skin_bridge_1wt = 579791
         fdebugviewpixeltangent = 581483
+        freflectcubemap_envpower = 581649
         ftransparencyalpha = 582986
         cbprimitivemetadataocclusion = 583157
         vs_primitive2d = 583275
         finfparticlerandomizeposdefault = 584184
         triangle_output = 584682
         ps_dummypicker0 = 585015
+        ps_bright = 585266
         fdecodersmparameter = 585600
         freflectcubemap = 585729
         fshadowreceiveattn0 = 585878
@@ -1890,6 +1998,7 @@ class Mrl(ReadWriteKaitaiStruct):
         sbnormalunpackf16 = 586993
         fwaterrefractionsimplescene = 587373
         lattice_deform_input = 587894
+        ps_tmfinal00000 = 587962
         cbprimitivemetadatalvcorrection = 587996
         fprocedural2d3e0 = 588579
         vs_primitive = 588618
@@ -1940,7 +2049,9 @@ class Mrl(ReadWriteKaitaiStruct):
         fuvprimaryrotation = 601925
         ffeedbackblurfilter = 602453
         tfiltertempmap1 = 602551
+        cbcustomocclusion = 602618
         getclouddepth2 = 602632
+        tshadowmap = 602939
         sbpassthroughvs = 602960
         ffiltergodrayscopy = 603880
         hsv2rgb = 604419
@@ -1951,6 +2062,7 @@ class Mrl(ReadWriteKaitaiStruct):
         tddmaterialalphamapex = 605498
         ia_texture_blend = 606431
         ffiltergodraysscale = 606658
+        flinearcolorone = 607015
         tvariancefilter = 607109
         cbscreen = 607341
         tmotionblurfilter = 607525
@@ -1958,6 +2070,7 @@ class Mrl(ReadWriteKaitaiStruct):
         bsaddinvalpha = 607805
         dsguizwritestencilupdate = 608261
         dsprimztestwritestenciltesteq = 608432
+        ssshadowmap = 608557
         ps_textureblendcube = 609014
         lightshaft_output = 609048
         fshadowreceiveattnfade = 609112
@@ -1991,6 +2104,7 @@ class Mrl(ReadWriteKaitaiStruct):
         cbprimitivemodel = 615537
         fimageblendhardlight = 616039
         ffiltergodraysiteratorsc = 616138
+        ia_filter3 = 617084
         ps_ssaomakeocclusionmap = 617359
         fprimitivecalccolorintdefault = 617841
         ia_bokeh = 618046
@@ -2034,6 +2148,7 @@ class Mrl(ReadWriteKaitaiStruct):
         tddmaterialenvmapex = 629223
         ffiltermotionblurreductionblend = 629583
         fcalcprimarycolorstdlitealphadefault = 629663
+        ps_exposure01001 = 630342
         sswrapanisotoropic = 630367
         fswingjointsupport = 630491
         getintensitybothfaces = 630626
@@ -2042,7 +2157,9 @@ class Mrl(ReadWriteKaitaiStruct):
         fappclipplane = 630951
         ffiltercopyalpha = 631335
         fsssfillmarginv = 631764
+        tfiltertonemapsub = 631771
         fcombinefilterbloomenable = 631836
+        encodergbi = 631921
         fwaterbubbledepth = 632002
         fguicalccolorattribute = 632023
         grass_outsourcing_input = 632194
@@ -2062,6 +2179,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fdispersionmap = 636278
         ia_tetra_deform2 = 636331
         fgrassperpixelshading = 636702
+        ps_exposure11001 = 636918
         ia_softbody_vertex_ps3 = 637464
         ps_deferredlighting_gbufferpass = 637545
         foutlinefadedepth = 637686
@@ -2081,6 +2199,7 @@ class Mrl(ReadWriteKaitaiStruct):
         ps_grass_deferred = 642048
         ps_imageplanefilterbase = 642278
         ps_developedgefont = 643077
+        ps_exposure10010 = 643396
         fmiragerefractdefault = 643546
         vs_grassshadowreceive = 644291
         cbbhddepthmap = 644664
@@ -2090,6 +2209,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fprimitivecalcintensitydefault = 645778
         tprocedural2d1 = 646046
         calczoffset = 646192
+        ps_levelcorrect = 646586
         fspecularmasktoon = 646615
         fmirrorfilter = 647107
         fmorph = 647202
@@ -2110,6 +2230,7 @@ class Mrl(ReadWriteKaitaiStruct):
         tmaterialstdpn = 652565
         fprocedural1d4e2 = 652890
         tsoftbodytexdepthnorm4 = 653321
+        ps_exposure00010 = 653556
         fadhesionalbedo = 654899
         fprimitivetransparencyvolume = 655121
         combine_filter_out = 655178
@@ -2154,6 +2275,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fdiffusevertexcolorsh = 668275
         fdiffusereflectancemodel = 668407
         fskinning4weightbranch = 669038
+        ps_glarefinal = 670314
         fchannelg = 670432
         flocalwinddirection = 670810
         ps_filter = 670932
@@ -2162,8 +2284,10 @@ class Mrl(ReadWriteKaitaiStruct):
         fwatercausticsfilter = 671461
         tmirage = 671772
         foutlinecompositeadd = 671888
+        fvertexalphaignore = 672079
         fprimitivemodelsmoothalphainverse = 672397
         cbgpuparticleex = 672658
+        hsvtorgb = 672756
         tspecularburnmap = 673342
         ffogvtfnone = 673511
         ffilterantiedgebrightnessdetectionsub = 673899
@@ -2174,18 +2298,23 @@ class Mrl(ReadWriteKaitaiStruct):
         tmaterialstdph = 675872
         bsblendrevsubblendalphargb = 676032
         tbackparaboloidmap = 676583
+        ffiltervolumenoise = 676783
         tluttoon = 677203
         vs_tattoo = 677420
         ssprocedural = 677724
         tsystem = 677947
         fsamplecount31 = 678669
+        iafilter3 = 679041
         ffiltergodraysthreshold3dbound = 679053
+        ffresnelschlick_custom = 679104
         tsoftbodytexdepthnorm2 = 679228
         fuvextend = 679242
         vs_cloudprimitive = 679265
+        ps_gaussblurhigh = 679403
         ps_materialconstant = 680576
         iagrasshicomp = 681041
         fimageblenddodge = 681827
+        fsystemcopycolor = 681862
         fchannelblend = 681941
         cbtonemapfilter = 683266
         bsmrtwrite0111 = 683538
@@ -2196,6 +2325,7 @@ class Mrl(ReadWriteKaitaiStruct):
         ps_textureblend = 684474
         cbprimitivemetadatashade = 684674
         fmaterialstdvertexocclusionenable = 684677
+        ps_brighttttf = 684915
         fshadowfilterpointpcf2x2 = 685072
         ttestmap = 685100
         fcalcshadowmapuv = 685534
@@ -2226,6 +2356,7 @@ class Mrl(ReadWriteKaitaiStruct):
         cbwatercaustics = 692652
         fshadowreceivefaceattn1 = 692660
         sampledepthcomp = 692785
+        ps_tmfinal00100 = 692877
         fdebugviewvertex = 692878
         tindirectmapuser = 693041
         fprimitivecalcposvolumeblenddepthvolume = 693149
@@ -2243,6 +2374,7 @@ class Mrl(ReadWriteKaitaiStruct):
         falphatestalways = 697011
         tlightmap = 698096
         dsdeferredlightingstencilupdate = 698578
+        cbfresnelschlick = 698626
         fkelemenszirmaymodel = 698905
         fprimitivelevelcorrectionneg = 699241
         bsshadowrecvmultitransparentgroup1 = 699301
@@ -2252,12 +2384,15 @@ class Mrl(ReadWriteKaitaiStruct):
         fdynamiclight7 = 700600
         material_context_lite = 701377
         ia_skin_otb_4wt_4m = 701589
+        vs_output_v = 701765
         fwatershadowreceive = 701808
         fprimitivepsocclusion = 702277
         fmiragecalcoutputnoise = 702304
         ffiltergodrays8samplesiterator = 702557
         fheightfogmodelsimple = 702801
         cbskinning = 702818
+        ps_glarefinal011 = 703242
+        ps_tmfinal10100 = 703293
         fburncalcblendrate = 703994
         iasimwaterforviewinput = 704150
         iasystemcopy = 704229
@@ -2267,6 +2402,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fdebugviewpixelprelight = 705851
         ps_tattoonormalblend2d = 705916
         fworldcoordinatefromtexturecalctangnet = 706505
+        gethdr = 706793
         cbhalflambert = 706819
         ffilteroutlineblur2v = 708284
         fguicalccolorfinal = 708594
@@ -2275,11 +2411,13 @@ class Mrl(ReadWriteKaitaiStruct):
         cbhatchingfilter = 709873
         cbchromaticaberration = 710191
         ftransparencydodgemap = 710329
+        fuvnormalmapfreeze = 710907
         falbedomapblendtransparencymap = 711042
         fshadowreceivert = 711265
         waterwindeffect = 711297
         fthresholdreactionemissionmapclipping = 711395
         finfparticlecolor = 711802
+        ps_tmfinal11111 = 712079
         cbinstanceid = 712089
         ssinfparticlepoint = 712108
         fmaterialvelocitywposnmlsoftbody = 712125
@@ -2298,6 +2436,7 @@ class Mrl(ReadWriteKaitaiStruct):
         cbbalphaclip = 716343
         ffiltergodraysbegin = 717139
         fprimitivecalcpos = 717208
+        ps_tmfinal01111 = 717887
         fprimitivecalcshadecolorratio = 718159
         fprimitivecalcfogalpha = 718404
         fssaoapplyindirectbounce = 718677
@@ -2326,8 +2465,10 @@ class Mrl(ReadWriteKaitaiStruct):
         ssmvc3lightmap = 724340
         ffinalcombinernofog = 724402
         getshdiffuse = 724587
+        tfilterlinear4 = 725190
         fmaterialstdalbedoprocadd = 725365
         vs_tvnoisefilter = 725587
+        ps_gaussianblur5x5 = 725611
         fmaterialstdreflectiontypeproc2 = 727163
         fmaterialstdspecularmaskexvertexcolorb = 727200
         fdeferredlightinglightvolumelightmaskrtsolid1 = 727220
@@ -2397,6 +2538,7 @@ class Mrl(ReadWriteKaitaiStruct):
         sky_starry_sky_out = 749680
         fhairsh = 751036
         sbidxtoposition = 751576
+        fblendfog_custom = 751581
         fdeferredlightingdecodelineardepth = 751830
         fdeferredlightinglightvolumelightmasktransparent01 = 752587
         fprimitivecalcvolumeblendpsvolume = 753231
@@ -2417,8 +2559,10 @@ class Mrl(ReadWriteKaitaiStruct):
         ambient_shadow_out = 757394
         fprimitivecalceye = 757893
         fgrassxzrotate = 758407
+        ps_exposure00110 = 758467
         fdeferredlightingshinesslinearencode = 758484
         cbviewprojection = 758587
+        tfilterpoint6 = 758683
         foutputencodesrgbrgbi = 758793
         tenvmap2 = 759782
         ps_dddeferredlighting_gbufferpassmrt = 759788
@@ -2432,6 +2576,7 @@ class Mrl(ReadWriteKaitaiStruct):
         ia_swing2_high_precision = 762912
         ps_dummydynamicpicker = 763127
         sbsolveedgeconst2ps_xbox = 763173
+        ps_merge_6 = 763540
         radial_blur_output = 763996
         ffisheye = 764061
         ps_lightshaft = 764368
@@ -2450,6 +2595,7 @@ class Mrl(ReadWriteKaitaiStruct):
         tattoo_blend2d_output = 768523
         foutputencodedepth24 = 768738
         vs_bloomgaussblur = 768770
+        ps_exposure10110 = 768883
         fshadowfilterpoint2 = 769369
         ftexsintan = 769799
         fperpixellightingtoonlmtvs = 769800
@@ -2476,6 +2622,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fdynamiclocalwind6 = 777427
         ps_systemps3zcullreload = 777458
         fradialfiltersamplecolorscalefade = 777516
+        ps_exposure11101 = 777665
         fpointlightr = 777780
         fcalcuvtransformrotation = 777983
         calcpcf2x2 = 778398
@@ -2492,6 +2639,7 @@ class Mrl(ReadWriteKaitaiStruct):
         createddmaterialcontext = 782778
         flocalwindloopdirection = 782870
         adhesion_input = 783371
+        ps_exposure01101 = 783473
         flocalwindloopslot0 = 783822
         fshadowfiltermulti = 783843
         ia_grass_outsourcing_f32 = 784119
@@ -2499,6 +2647,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fprimitivecalcfog = 784935
         fdeferredlightinglightvolumelightmasksolid01 = 785109
         bsblendmaxalpha = 785784
+        ffilterhsv = 785969
         ffilterantiedgebrightness = 786632
         frayleighdepthmap = 786748
         ps_gui_polygon = 786881
@@ -2553,6 +2702,7 @@ class Mrl(ReadWriteKaitaiStruct):
         tdetailnormalblendmap = 802295
         bsrevsubalpha = 802916
         ftoonshaderuroko = 803036
+        vs_output_1 = 803262
         iawaterripple = 804412
         fgrassuseposition = 804545
         cbdistortionrefract = 805111
@@ -2589,6 +2739,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fblurmaskfilter = 815787
         ps_deferredlighting_bilateralblurh_size12 = 815876
         tmaterialstdcld = 815958
+        ps_brighttfff = 816318
         iabhddepthwrite = 816329
         fdepthboundstestenable = 816489
         inf_particle_ps_input = 817516
@@ -2601,15 +2752,18 @@ class Mrl(ReadWriteKaitaiStruct):
         ia_system_clear = 820252
         iagrassspu = 820997
         fprimitivecalcfogcolor = 821191
+        fdiffusevertexcolorocclusion_customsh = 821256
         fprimitivecalcntbtessparticle = 821373
         ftoonlightcalcnone = 821850
         sbtolocalspaceps_xbox = 822143
+        ps_exposure10111 = 822245
         calcscreenuvtoviewdepth = 822689
         fshadowfilterpoint3 = 822735
         flightmaskshadowmultirt = 822768
         fcalcuvsecondarydefault = 824044
         ia_nonskin_bc = 824266
         cbguicolorattribute = 824648
+        ps_merge_7 = 824834
         fpervertexshadowfilter8x8 = 825047
         deferred_lighting_light_volume_mrt_ps_output = 825791
         iadevelopprim3d = 826043
@@ -2618,7 +2772,10 @@ class Mrl(ReadWriteKaitaiStruct):
         twatersurfacemap = 827266
         foutlineblendalpha = 827421
         filter_out = 827829
+        ps_exposure00111 = 827989
+        tfilterpoint7 = 828173
         ssinfparticle = 828263
+        ps_resampleavglum = 829502
         ffilteroutlinecomposite = 829580
         fgrassconstraint = 829762
         ssalbedomap = 830073
@@ -2639,6 +2796,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fdeveloptexcuberefrect = 833221
         ia_swing_high_precision = 833329
         dsdeferredlightingstenciltestwriteg0 = 834225
+        vs_passthru_tmap = 834615
         iaskintbnla8wt = 834807
         fwaternormal = 834844
         fintensityweightrgb = 834882
@@ -2650,10 +2808,12 @@ class Mrl(ReadWriteKaitaiStruct):
         fcalcrimlightdefault = 836463
         fquaternionmultiplay = 836613
         fshadowfilterpointvsm = 836625
+        ps_exposure01100 = 836839
         flocalwindloopslot1 = 836952
         convrot = 837001
         smaasearchyup = 837107
         cbddmaterialparam = 837259
+        encodehdr = 837337
         cbguifontfilter = 837486
         fwatershadowdisable = 837904
         ia_nonskin_tbnc = 837955
@@ -2689,8 +2849,10 @@ class Mrl(ReadWriteKaitaiStruct):
         fgrassxzrotateenable = 845937
         fdeferredlightingcompareequallightgroupdisable = 846243
         cbvertexdisplacementwave = 846607
+        ps_brightffff = 846762
         ffiltergodrayssourcegraycolor = 846874
         fdynamiclocalwind7 = 846917
+        ps_exposure11100 = 847191
         dsdeferredlightingstenciltest = 847306
         fpointlights = 847522
         fdamagealbedomap = 847673
@@ -2700,6 +2862,7 @@ class Mrl(ReadWriteKaitaiStruct):
         ftoonlightrevcalc = 848788
         getangularattenuation = 848900
         ps_materialchar = 848914
+        ps_ghost8 = 848948
         bssubgwrite = 849007
         cbgrasspointshadow = 849167
         cbshininessblend = 849703
@@ -2720,6 +2883,7 @@ class Mrl(ReadWriteKaitaiStruct):
         twaterdetail = 852720
         ps_ambientshadowalpha = 852905
         fyuvdecoder = 853760
+        ps_bloomwithafterimage = 853878
         ffilteredgeantialiasingoutputweight = 853913
         ps_dualparaboloid = 853952
         cbdisplacement = 855035
@@ -2736,8 +2900,10 @@ class Mrl(ReadWriteKaitaiStruct):
         fblurdistancemaskenable = 858156
         fwindline = 858438
         ianonskinbl = 858695
+        ps_samplehdrlum = 858844
         ffiltercolorfogheight = 859091
         ia_miragefilter = 859294
+        ps_resampleavglumexp = 859703
         fuvdisolvemap = 859932
         fcubemapvariancefilterdir = 860318
         fshadowisoutofrangeenable = 860537
@@ -2821,9 +2987,12 @@ class Mrl(ReadWriteKaitaiStruct):
         prim_ntb_out = 886832
         ffrontfacenormal = 886964
         fprojectiontexture = 887674
+        ps_glarefinal010 = 887708
+        ps_tmfinal10101 = 887723
         gs_infparticle = 887954
         tshadowmapcombine = 888251
         feditsimplealbedomapalphamap = 888275
+        ps_gaussianblur5x5withafterimage = 888354
         fssaofilterlineardepthdownscale = 888365
         bsgwrite = 888510
         ps_materialcharalpha = 888533
@@ -2834,6 +3003,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fbrdfcray = 889298
         foutlinedetectordepthwrap = 889503
         vs_materialoutline = 889508
+        ps_input_8 = 891292
         primitive_ds_output = 891483
         ps_systemdepthtoalphaaa = 891545
         bsshadowrecvmultitransparentgroup0 = 891699
@@ -2844,6 +3014,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fswing2weight = 893190
         fshadowreceivefaceattn0 = 893218
         fprocedural2d2e1 = 893314
+        ps_tmfinal00101 = 893467
         fimageblendburn = 893528
         foutputencodesrgb = 894221
         iaskintbn4wt = 894298
@@ -2859,6 +3030,7 @@ class Mrl(ReadWriteKaitaiStruct):
         flocalwindloopline = 898112
         iaskinbridge2wt = 899034
         vs_edgedetection = 899713
+        flightingnone = 899764
         system_depthout = 899774
         tyuvdecodery = 900300
         fusersimplefinalcombiner = 900633
@@ -2868,9 +3040,11 @@ class Mrl(ReadWriteKaitaiStruct):
         ps_materialsss = 901921
         fbuildersamplebasemap = 902127
         ps_simplewater = 902176
+        ps_tmfinal01110 = 902313
         falbedomapblendmaxalpha = 902319
         fgrassperpixellightmask = 903010
         fsamplecount4 = 903729
+        decodehdr = 904908
         tsmaa = 905332
         cbskyastralbody = 905546
         fsamplecount28 = 905960
@@ -2896,6 +3070,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fprimitivemodelsmoothalphadefault = 912306
         fmarkdisable = 912427
         samplelevelvariance = 912541
+        ps_tmfinal11110 = 912665
         fdamagecalcblendrate = 913016
         cbwaterripple = 914154
         sbintegrateps_xbox = 914470
@@ -2911,12 +3086,15 @@ class Mrl(ReadWriteKaitaiStruct):
         twatershadow = 917326
         vs_materialvelocityedge = 917513
         foutlinecompositemultimodulate = 918061
+        fdiffuselightmapocclusion_customns = 918250
+        ps_brightttff = 918432
         ftransparencyalphaclip = 918494
         fworldcoordinatesimple = 918858
         fheightfogdistance = 919027
         tmatrixmap = 919274
         fmaterialstdcldfinalcombiner = 920549
         fintensityweightgrayscale = 921017
+        fcolormodifier_custom = 921342
         hs_dm_constant = 921370
         cbtessellation = 921521
         cbinfparticlecontext = 921877
@@ -2930,6 +3108,8 @@ class Mrl(ReadWriteKaitaiStruct):
         fvertexdisplacementwaverandom = 925409
         ps_skymap = 925958
         ffrontfacereversenormaltwosidedlh = 926003
+        fdiffuseconstant_custom = 926171
+        tfiltertonemap = 926261
         fdynamiclight0 = 927003
         cbgrassbillboard = 927557
         fwaterbubblecoordinate = 927740
@@ -2956,12 +3136,15 @@ class Mrl(ReadWriteKaitaiStruct):
         vs_gui_polygon = 936567
         fdebugviewpixelnormal = 937127
         fcooktorrancemodel = 937750
+        decodergbi = 938386
         tsky = 938763
+        ps_input_tmap = 939286
         fshadowreceivecascadelsm = 939673
         ps_water = 939675
         sb_ic_output = 939824
         fdebugviewpixelworldnormalmap = 940065
         getscaleoffset = 940373
+        decodedepth = 940420
         ia_filter2 = 940778
         fnvmodelvignetteblend = 941319
         fburnsimplealbedomapburnmap = 941443
@@ -2999,6 +3182,7 @@ class Mrl(ReadWriteKaitaiStruct):
         setuplight = 951344
         cbbruteforcelightingparam = 951444
         ps_systemtonemap = 952026
+        ps_exposure11000 = 952160
         textendmap = 952550
         ps_adhesionpv = 952785
         fsystemmakemiplevel = 952852
@@ -3010,6 +3194,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fprimitivecalcntb = 954592
         deferred_lighting_gbuffer_pass_vs_output = 954604
         ffinalcombiner = 955050
+        fdiffusevertexcolorocclusion_custom = 955497
         ps_cubicblur = 955608
         hs_materialpn = 955757
         fprimitive2dcalcposlensflare = 956270
@@ -3029,8 +3214,10 @@ class Mrl(ReadWriteKaitaiStruct):
         fvertexdisplacementdirexplosionplus = 960904
         dsdefault = 961346
         fprimitiveocclusionfactordefault = 961494
+        vs_imageplanefilter_custom = 961884
         fprimitivemodelscenesamplerrefractalpha = 961945
         foutlinefade = 962043
+        ps_exposure01000 = 962256
         bsinvcomposite = 962574
         cbmiragecommon = 962615
         ttextureblendmap = 962661
@@ -3057,6 +3244,7 @@ class Mrl(ReadWriteKaitaiStruct):
         ps_systemdepthdownsample = 968335
         fprocedural1d4e3 = 968396
         tvertexprevpositionmap = 968779
+        ps_exposure00011 = 968802
         tsoftbodytexdepthnorm5 = 968863
         fddmaterialalbedooil = 968987
         ftonemapreinhard = 969480
@@ -3068,6 +3256,7 @@ class Mrl(ReadWriteKaitaiStruct):
         iaprimitivecloud = 970793
         fshadowreceivesmoothcascadessmlite = 971268
         bsblendblendadddestalphargb = 971348
+        ps_ghost = 971488
         bsoutlineblend = 971849
         fdeferredlightinggetclearcolorlightbuffer = 972257
         tnormalblendmap = 972478
@@ -3082,9 +3271,11 @@ class Mrl(ReadWriteKaitaiStruct):
         dsoutlinezteststenciltest = 973676
         fbumpdetailmasknormalu_vmap = 973821
         fshadowreceiveattnspot = 973963
+        ps_exposure10011 = 975314
         tsoftbody = 975578
         ps_systemcopy = 975657
         falbedomap2 = 975684
+        ps_manualexposure = 976168
         bsguialphamaskupdate = 976427
         tfogtable = 976467
         fprimitiveocclusionlensflare = 976950
@@ -3098,6 +3289,7 @@ class Mrl(ReadWriteKaitaiStruct):
         tdepthbiasmap = 977873
         ia_skin_tbc_1wt = 978300
         fblendspecularmap = 978429
+        ps_tonemaptest = 979058
         fbumpparallax = 979831
         fgrassuvswitch = 980022
         sbsolveconstiscps_xbox = 980047
@@ -3122,11 +3314,13 @@ class Mrl(ReadWriteKaitaiStruct):
         fdamagebumpdetailnormalmap = 984287
         fskinning8weight = 984426
         frotationnormalfromquaternion = 984623
+        tfilterpoint1 = 984632
         ffilteredgeantialiasing = 984992
         fwaterdetailworldcoodinate = 985364
         fsamplecount23 = 985952
         tbuilderbasemap = 986046
         ps_bloomgaussblur = 986122
+        ffilterlightscattering_custom = 986371
         vs_gui_blend = 987209
         cbssaoffilterlineardepth = 987322
         tsoftbodysrctex5 = 987382
@@ -3155,6 +3349,8 @@ class Mrl(ReadWriteKaitaiStruct):
         fburnalbedomapburnmap = 996025
         fuvtransformrotation3 = 996102
         water_output = 996120
+        falbedomapblendfreeze = 996137
+        ps_merge_1 = 996151
         bsmrtwrite0010 = 996531
         ttvnoisefilter = 996583
         fshadowreceivecascadevlsm = 996594
@@ -3182,6 +3378,7 @@ class Mrl(ReadWriteKaitaiStruct):
         light_output = 1003412
         dsguizwritestencilapplyreverse = 1003714
         ssshadowvariance1 = 1003803
+        vs_input_1 = 1003903
         bsmrtwrite1001 = 1004033
         fshininessmapadd = 1004758
         creatematerialcontextex = 1004994
@@ -3193,9 +3390,11 @@ class Mrl(ReadWriteKaitaiStruct):
         ffiltergodraysalpha = 1006892
         tpointlighttexture3 = 1007328
         fuvextendmapprimary = 1008078
+        fheightfog_custom = 1008363
         ia_nonskin_tbl = 1008645
         tprocedural1d1 = 1009095
         fshadowattenuation = 1009172
+        ps_downsamplehdrtorgbi = 1009562
         ps_systemdownsample4 = 1009811
         fpointlightd = 1010533
         fdistancefogexp2 = 1011335
@@ -3208,6 +3407,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fuvscreen = 1013078
         fradialbluralpha = 1013599
         ssenvmaplodbias1 = 1013650
+        fdiffusesh_custom = 1013706
         ps_nvdownsample4 = 1013826
         fprimitiveuvclamp = 1014629
         fintegratedoutlineonecolor = 1015494
@@ -3217,12 +3417,15 @@ class Mrl(ReadWriteKaitaiStruct):
         fnvmodeldiscard = 1016162
         toonvertexcolordisable = 1016644
         ffilterfogtable = 1016866
+        tfilterlinear3 = 1017189
+        ps_tmfinal11010 = 1017646
         rsmeshbias7 = 1017662
         foutputencodezero = 1017681
         fwatervolumeblend = 1017855
         fmaterialstdalbedoprocmodulate = 1018272
         ia_water_vcolor = 1018452
         fguicalcpositiondev3d = 1018764
+        filtersampling = 1018799
         ps_systemdownsample16 = 1018954
         fdepthboundstest = 1019205
         fambientshadowimage = 1019211
@@ -3234,7 +3437,9 @@ class Mrl(ReadWriteKaitaiStruct):
         fdirectionalwind = 1020656
         ps_systemminidepthcopy = 1020900
         deconstructvelocity = 1020978
+        vs_input = 1021093
         fdistancefoglinear = 1021097
+        ps_calculateadaptedlum = 1021202
         fgpuparticlecalcdepthblend = 1021218
         ps_vertexoutput = 1021530
         sbsphereconstraint = 1022028
@@ -3253,6 +3458,7 @@ class Mrl(ReadWriteKaitaiStruct):
         cbfrozenuser = 1027286
         sblodtransps = 1027391
         dsdeferredlightingstenciltestg0 = 1027443
+        ps_tmfinal01010 = 1027742
         fbrdfdeferredlighting = 1028062
         fprimitivecalcdepthblend = 1028293
         fprocedural1d3e1 = 1028453
@@ -3273,6 +3479,7 @@ class Mrl(ReadWriteKaitaiStruct):
         foutlinedetector = 1033940
         iagui = 1033954
         iacollisioninput = 1034238
+        ps_tmfinal00001 = 1034284
         tvnoise_filter_output = 1034683
         finfparticlecolorconstantblend = 1034947
         fprocedural2d3e1 = 1035189
@@ -3286,6 +3493,7 @@ class Mrl(ReadWriteKaitaiStruct):
         fskymapbeginendcloud = 1036600
         ffiltercopycolor = 1037220
         vs_grass = 1037365
+        freflectglobalcubemap_envpower = 1037567
         fprimitiveclipdefault = 1037802
         cbmaterialconstant = 1037815
         ssgui = 1038037
@@ -3293,11 +3501,14 @@ class Mrl(ReadWriteKaitaiStruct):
         fguicalccolorscalingon = 1038470
         fmaterialstdalbedoextendalphablend = 1039200
         fdiffuse = 1039215
+        ps_resampleavglumexpf = 1039540
         fbilateralfilterh = 1039736
         ps_dummypicker1 = 1039777
         cbfursell = 1040066
         cbdoffilter = 1040353
         fprimitivevsalphaclip = 1040784
+        ps_tmfinal10001 = 1040796
+        ps_glarefinal110 = 1040811
         fjointmatrixpffromcbuf = 1041265
         shadowreceive_output = 1041323
         getdepthcolumn8 = 1041728
@@ -6173,6 +6384,151 @@ class Mrl(ReadWriteKaitaiStruct):
             self._dirty = False
 
 
+    class CbFresnelSchlick(ReadWriteKaitaiStruct):
+        def __init__(self, _io=None, _parent=None, _root=None):
+            super(Mrl.CbFresnelSchlick, self).__init__(_io)
+            self._parent = _parent
+            self._root = _root
+            self._should_write_app_specific = False
+            self.app_specific__enabled = True
+
+        def _read(self):
+            pass
+            self._dirty = False
+
+
+        def _fetch_instances(self):
+            pass
+            _ = self.app_specific
+            if hasattr(self, '_m_app_specific'):
+                pass
+                _on = self._root.app_id
+                if _on == u"dmc4se":
+                    pass
+                    self._m_app_specific._fetch_instances()
+                else:
+                    pass
+                    self._m_app_specific._fetch_instances()
+
+
+
+        def _write__seq(self, io=None):
+            super(Mrl.CbFresnelSchlick, self)._write__seq(io)
+            self._should_write_app_specific = self.app_specific__enabled
+
+
+        def _check(self):
+            if self.app_specific__enabled:
+                pass
+                _on = self._root.app_id
+                if _on == u"dmc4se":
+                    pass
+                    if self._m_app_specific._root != self._root:
+                        raise kaitaistruct.ConsistencyError(u"app_specific", self._root, self._m_app_specific._root)
+                    if self._m_app_specific._parent != self:
+                        raise kaitaistruct.ConsistencyError(u"app_specific", self, self._m_app_specific._parent)
+                else:
+                    pass
+                    if self._m_app_specific._root != self._root:
+                        raise kaitaistruct.ConsistencyError(u"app_specific", self._root, self._m_app_specific._root)
+                    if self._m_app_specific._parent != self:
+                        raise kaitaistruct.ConsistencyError(u"app_specific", self, self._m_app_specific._parent)
+
+            self._dirty = False
+
+        @property
+        def app_specific(self):
+            if self._should_write_app_specific:
+                self._write_app_specific()
+            if hasattr(self, '_m_app_specific'):
+                return self._m_app_specific
+
+            if not self.app_specific__enabled:
+                return None
+
+            _pos = self._io.pos()
+            self._io.seek(self._parent._parent.ofs_cmd + self._parent.value_cmd.ofs_float_buff)
+            _on = self._root.app_id
+            if _on == u"dmc4se":
+                pass
+                self._m_app_specific = Mrl.CbFresnelSchlick1(self._io, self, self._root)
+                self._m_app_specific._read()
+            else:
+                pass
+                self._m_app_specific = Mrl.CbFresnelSchlick1(self._io, self, self._root)
+                self._m_app_specific._read()
+            self._io.seek(_pos)
+            return getattr(self, '_m_app_specific', None)
+
+        @app_specific.setter
+        def app_specific(self, v):
+            self._dirty = True
+            self._m_app_specific = v
+
+        def _write_app_specific(self):
+            self._should_write_app_specific = False
+            _pos = self._io.pos()
+            self._io.seek(self._parent._parent.ofs_cmd + self._parent.value_cmd.ofs_float_buff)
+            _on = self._root.app_id
+            if _on == u"dmc4se":
+                pass
+                self._m_app_specific._write__seq(self._io)
+            else:
+                pass
+                self._m_app_specific._write__seq(self._io)
+            self._io.seek(_pos)
+
+
+    class CbFresnelSchlick1(ReadWriteKaitaiStruct):
+        def __init__(self, _io=None, _parent=None, _root=None):
+            super(Mrl.CbFresnelSchlick1, self).__init__(_io)
+            self._parent = _parent
+            self._root = _root
+
+        def _read(self):
+            self.f_fresnel_bias = self._io.read_f4le()
+            self.padding_1 = []
+            for i in range(3):
+                self.padding_1.append(self._io.read_f4le())
+
+            self._dirty = False
+
+
+        def _fetch_instances(self):
+            pass
+            for i in range(len(self.padding_1)):
+                pass
+
+
+
+        def _write__seq(self, io=None):
+            super(Mrl.CbFresnelSchlick1, self)._write__seq(io)
+            self._io.write_f4le(self.f_fresnel_bias)
+            for i in range(len(self.padding_1)):
+                pass
+                self._io.write_f4le(self.padding_1[i])
+
+
+
+        def _check(self):
+            if len(self.padding_1) != 3:
+                raise kaitaistruct.ConsistencyError(u"padding_1", 3, len(self.padding_1))
+            for i in range(len(self.padding_1)):
+                pass
+
+            self._dirty = False
+
+        @property
+        def size_(self):
+            if hasattr(self, '_m_size_'):
+                return self._m_size_
+
+            self._m_size_ = 16
+            return getattr(self, '_m_size_', None)
+
+        def _invalidate_size_(self):
+            del self._m_size_
+
     class CbGlobals(ReadWriteKaitaiStruct):
         def __init__(self, _io=None, _parent=None, _root=None):
             super(Mrl.CbGlobals, self).__init__(_io)
@@ -6193,6 +6549,9 @@ class Mrl(ReadWriteKaitaiStruct):
                 pass
                 _on = self._root.app_id
                 if _on == u"dd":
+                    pass
+                    self._m_app_specific._fetch_instances()
+                elif _on == u"dmc4se":
                     pass
                     self._m_app_specific._fetch_instances()
                 elif _on == u"re0":
@@ -6229,6 +6588,12 @@ class Mrl(ReadWriteKaitaiStruct):
                 pass
                 _on = self._root.app_id
                 if _on == u"dd":
+                    pass
+                    if self._m_app_specific._root != self._root:
+                        raise kaitaistruct.ConsistencyError(u"app_specific", self._root, self._m_app_specific._root)
+                    if self._m_app_specific._parent != self:
+                        raise kaitaistruct.ConsistencyError(u"app_specific", self, self._m_app_specific._parent)
+                elif _on == u"dmc4se":
                     pass
                     if self._m_app_specific._root != self._root:
                         raise kaitaistruct.ConsistencyError(u"app_specific", self._root, self._m_app_specific._root)
@@ -6296,6 +6661,10 @@ class Mrl(ReadWriteKaitaiStruct):
                 pass
                 self._m_app_specific = Mrl.CbGlobals4(self._io, self, self._root)
                 self._m_app_specific._read()
+            elif _on == u"dmc4se":
+                pass
+                self._m_app_specific = Mrl.CbGlobalsDmc4se(self._io, self, self._root)
+                self._m_app_specific._read()
             elif _on == u"re0":
                 pass
                 self._m_app_specific = Mrl.CbGlobals1(self._io, self, self._root)
@@ -6338,6 +6707,9 @@ class Mrl(ReadWriteKaitaiStruct):
             self._io.seek(self._parent._parent.ofs_cmd + self._parent.value_cmd.ofs_float_buff)
             _on = self._root.app_id
             if _on == u"dd":
+                pass
+                self._m_app_specific._write__seq(self._io)
+            elif _on == u"dmc4se":
                 pass
                 self._m_app_specific._write__seq(self._io)
             elif _on == u"re0":
@@ -8418,6 +8790,448 @@ class Mrl(ReadWriteKaitaiStruct):
         def _invalidate_size_(self):
             del self._m_size_
 
+    class CbGlobalsDmc4se(ReadWriteKaitaiStruct):
+        def __init__(self, _io=None, _parent=None, _root=None):
+            super(Mrl.CbGlobalsDmc4se, self).__init__(_io)
+            self._parent = _parent
+            self._root = _root
+
+        def _read(self):
+            self.f_spherical_sectioning_center = []
+            for i in range(4):
+                self.f_spherical_sectioning_center.append(self._io.read_f4le())
+
+            self.f_spherical_sectioning_radius = []
+            for i in range(4):
+                self.f_spherical_sectioning_radius.append(self._io.read_f4le())
+
+            self.f_normal_bias = self._io.read_f4le()
+            self.f_normal_wrap = self._io.read_f4le()
+            self.f_alpha_clip_threshold = self._io.read_f4le()
+            self.padding_1 = self._io.read_f4le()
+            self.f_albedo_color = []
+            for i in range(3):
+                self.f_albedo_color.append(self._io.read_f4le())
+
+            self.padding_2 = self._io.read_f4le()
+            self.f_albedo_blend_color = []
+            for i in range(4):
+                self.f_albedo_blend_color.append(self._io.read_f4le())
+
+            self.f_normal_map_flip = self._io.read_f4le()
+            self.f_detail_normal_power = self._io.read_f4le()
+            self.f_detail_normal_uv_scale = self._io.read_f4le()
+            self.f_detail_normal2_power = self._io.read_f4le()
+            self.f_detail_normal2_uv_scale = self._io.read_f4le()
+            self.f_primary_shift = self._io.read_f4le()
+            self.f_secondary_shift = self._io.read_f4le()
+            self.f_parallax_factor = self._io.read_f4le()
+            self.f_parallax_self_occlusion = self._io.read_f4le()
+            self.f_parallax_min_sample = self._io.read_f4le()
+            self.f_parallax_max_sample = self._io.read_f4le()
+            self.padding_3 = self._io.read_f4le()
+            self.f_light_map_color = []
+            for i in range(3):
+                self.f_light_map_color.append(self._io.read_f4le())
+
+            self.padding_4 = self._io.read_f4le()
+            self.f_thin_map_color = []
+            for i in range(3):
+                self.f_thin_map_color.append(self._io.read_f4le())
+
+            self.f_thin_scattering = self._io.read_f4le()
+            self.f_screen_uv_scale = []
+            for i in range(2):
+                self.f_screen_uv_scale.append(self._io.read_f4le())
+
+            self.f_screen_uv_offset = []
+            for i in range(2):
+                self.f_screen_uv_offset.append(self._io.read_f4le())
+
+            self.f_indirect_offset = []
+            for i in range(2):
+                self.f_indirect_offset.append(self._io.read_f4le())
+
+            self.f_indirect_scale = []
+            for i in range(2):
+                self.f_indirect_scale.append(self._io.read_f4le())
+
+            self.f_fresnel_schlick = self._io.read_f4le()
+            self.f_fresnel_schlick_rgb = []
+            for i in range(3):
+                self.f_fresnel_schlick_rgb.append(self._io.read_f4le())
+
+            self.f_specular_color = []
+            for i in range(3):
+                self.f_specular_color.append(self._io.read_f4le())
+
+            self.f_shininess = self._io.read_f4le()
+            self.f_emission_color = []
+            for i in range(3):
+                self.f_emission_color.append(self._io.read_f4le())
+
+            self.padding_5 = self._io.read_f4le()
+            self.f_shadow_color = []
+            for i in range(4):
+                self.f_shadow_color.append(self._io.read_f4le())
+
+            self.f_constant_color = []
+            for i in range(4):
+                self.f_constant_color.append(self._io.read_f4le())
+
+            self.f_roughness = self._io.read_f4le()
+            self.f_roughness_rgb = []
+            for i in range(3):
+                self.f_roughness_rgb.append(self._io.read_f4le())
+
+            self.f_anisotoropic_direction = []
+            for i in range(3):
+                self.f_anisotoropic_direction.append(self._io.read_f4le())
+
+            self.f_smoothness = self._io.read_f4le()
+            self.f_anistropic_uv = []
+            for i in range(2):
+                self.f_anistropic_uv.append(self._io.read_f4le())
+
+            self.f_primary_expo = self._io.read_f4le()
+            self.f_secondary_expo = self._io.read_f4le()
+            self.f_primary_color = []
+            for i in range(3):
+                self.f_primary_color.append(self._io.read_f4le())
+
+            self.padding_6 = self._io.read_f4le()
+            self.f_secondary_color = []
+            for i in range(3):
+                self.f_secondary_color.append(self._io.read_f4le())
+
+            self.padding_7 = self._io.read_f4le()
+            self.f_light_map_scale = []
+            for i in range(4):
+                self.f_light_map_scale.append(self._io.read_f4le())
+
+            self.f_shadow_map_scale = self._io.read_f4le()
+            self.padding_8 = []
+            for i in range(3):
+                self.padding_8.append(self._io.read_f4le())
+
+            self._dirty = False
+
+
+        def _fetch_instances(self):
+            pass
+            for i in range(len(self.f_spherical_sectioning_center)):
+                pass
+
+            for i in range(len(self.f_spherical_sectioning_radius)):
+                pass
+
+            for i in range(len(self.f_albedo_color)):
+                pass
+
+            for i in range(len(self.f_albedo_blend_color)):
+                pass
+
+            for i in range(len(self.f_light_map_color)):
+                pass
+
+            for i in range(len(self.f_thin_map_color)):
+                pass
+
+            for i in range(len(self.f_screen_uv_scale)):
+                pass
+
+            for i in range(len(self.f_screen_uv_offset)):
+                pass
+
+            for i in range(len(self.f_indirect_offset)):
+                pass
+
+            for i in range(len(self.f_indirect_scale)):
+                pass
+
+            for i in range(len(self.f_fresnel_schlick_rgb)):
+                pass
+
+            for i in range(len(self.f_specular_color)):
+                pass
+
+            for i in range(len(self.f_emission_color)):
+                pass
+
+            for i in range(len(self.f_shadow_color)):
+                pass
+
+            for i in range(len(self.f_constant_color)):
+                pass
+
+            for i in range(len(self.f_roughness_rgb)):
+                pass
+
+            for i in range(len(self.f_anisotoropic_direction)):
+                pass
+
+            for i in range(len(self.f_anistropic_uv)):
+                pass
+
+            for i in range(len(self.f_primary_color)):
+                pass
+
+            for i in range(len(self.f_secondary_color)):
+                pass
+
+            for i in range(len(self.f_light_map_scale)):
+                pass
+
+            for i in range(len(self.padding_8)):
+                pass
+
+
+
+        def _write__seq(self, io=None):
+            super(Mrl.CbGlobalsDmc4se, self)._write__seq(io)
+            for i in range(len(self.f_spherical_sectioning_center)):
+                pass
+                self._io.write_f4le(self.f_spherical_sectioning_center[i])
+
+            for i in range(len(self.f_spherical_sectioning_radius)):
+                pass
+                self._io.write_f4le(self.f_spherical_sectioning_radius[i])
+
+            self._io.write_f4le(self.f_normal_bias)
+            self._io.write_f4le(self.f_normal_wrap)
+            self._io.write_f4le(self.f_alpha_clip_threshold)
+            self._io.write_f4le(self.padding_1)
+            for i in range(len(self.f_albedo_color)):
+                pass
+                self._io.write_f4le(self.f_albedo_color[i])
+
+            self._io.write_f4le(self.padding_2)
+            for i in range(len(self.f_albedo_blend_color)):
+                pass
+                self._io.write_f4le(self.f_albedo_blend_color[i])
+
+            self._io.write_f4le(self.f_normal_map_flip)
+            self._io.write_f4le(self.f_detail_normal_power)
+            self._io.write_f4le(self.f_detail_normal_uv_scale)
+            self._io.write_f4le(self.f_detail_normal2_power)
+            self._io.write_f4le(self.f_detail_normal2_uv_scale)
+            self._io.write_f4le(self.f_primary_shift)
+            self._io.write_f4le(self.f_secondary_shift)
+            self._io.write_f4le(self.f_parallax_factor)
+            self._io.write_f4le(self.f_parallax_self_occlusion)
+            self._io.write_f4le(self.f_parallax_min_sample)
+            self._io.write_f4le(self.f_parallax_max_sample)
+            self._io.write_f4le(self.padding_3)
+            for i in range(len(self.f_light_map_color)):
+                pass
+                self._io.write_f4le(self.f_light_map_color[i])
+
+            self._io.write_f4le(self.padding_4)
+            for i in range(len(self.f_thin_map_color)):
+                pass
+                self._io.write_f4le(self.f_thin_map_color[i])
+
+            self._io.write_f4le(self.f_thin_scattering)
+            for i in range(len(self.f_screen_uv_scale)):
+                pass
+                self._io.write_f4le(self.f_screen_uv_scale[i])
+
+            for i in range(len(self.f_screen_uv_offset)):
+                pass
+                self._io.write_f4le(self.f_screen_uv_offset[i])
+
+            for i in range(len(self.f_indirect_offset)):
+                pass
+                self._io.write_f4le(self.f_indirect_offset[i])
+
+            for i in range(len(self.f_indirect_scale)):
+                pass
+                self._io.write_f4le(self.f_indirect_scale[i])
+
+            self._io.write_f4le(self.f_fresnel_schlick)
+            for i in range(len(self.f_fresnel_schlick_rgb)):
+                pass
+                self._io.write_f4le(self.f_fresnel_schlick_rgb[i])
+
+            for i in range(len(self.f_specular_color)):
+                pass
+                self._io.write_f4le(self.f_specular_color[i])
+
+            self._io.write_f4le(self.f_shininess)
+            for i in range(len(self.f_emission_color)):
+                pass
+                self._io.write_f4le(self.f_emission_color[i])
+
+            self._io.write_f4le(self.padding_5)
+            for i in range(len(self.f_shadow_color)):
+                pass
+                self._io.write_f4le(self.f_shadow_color[i])
+
+            for i in range(len(self.f_constant_color)):
+                pass
+                self._io.write_f4le(self.f_constant_color[i])
+
+            self._io.write_f4le(self.f_roughness)
+            for i in range(len(self.f_roughness_rgb)):
+                pass
+                self._io.write_f4le(self.f_roughness_rgb[i])
+
+            for i in range(len(self.f_anisotoropic_direction)):
+                pass
+                self._io.write_f4le(self.f_anisotoropic_direction[i])
+
+            self._io.write_f4le(self.f_smoothness)
+            for i in range(len(self.f_anistropic_uv)):
+                pass
+                self._io.write_f4le(self.f_anistropic_uv[i])
+
+            self._io.write_f4le(self.f_primary_expo)
+            self._io.write_f4le(self.f_secondary_expo)
+            for i in range(len(self.f_primary_color)):
+                pass
+                self._io.write_f4le(self.f_primary_color[i])
+
+            self._io.write_f4le(self.padding_6)
+            for i in range(len(self.f_secondary_color)):
+                pass
+                self._io.write_f4le(self.f_secondary_color[i])
+
+            self._io.write_f4le(self.padding_7)
+            for i in range(len(self.f_light_map_scale)):
+                pass
+                self._io.write_f4le(self.f_light_map_scale[i])
+
+            self._io.write_f4le(self.f_shadow_map_scale)
+            for i in range(len(self.padding_8)):
+                pass
+                self._io.write_f4le(self.padding_8[i])
+
+
+
+        def _check(self):
+            if len(self.f_spherical_sectioning_center) != 4:
+                raise kaitaistruct.ConsistencyError(u"f_spherical_sectioning_center", 4, len(self.f_spherical_sectioning_center))
+            for i in range(len(self.f_spherical_sectioning_center)):
+                pass
+
+            if len(self.f_spherical_sectioning_radius) != 4:
+                raise kaitaistruct.ConsistencyError(u"f_spherical_sectioning_radius", 4, len(self.f_spherical_sectioning_radius))
+            for i in range(len(self.f_spherical_sectioning_radius)):
+                pass
+
+            if len(self.f_albedo_color) != 3:
+                raise kaitaistruct.ConsistencyError(u"f_albedo_color", 3, len(self.f_albedo_color))
+            for i in range(len(self.f_albedo_color)):
+                pass
+
+            if len(self.f_albedo_blend_color) != 4:
+                raise kaitaistruct.ConsistencyError(u"f_albedo_blend_color", 4, len(self.f_albedo_blend_color))
+            for i in range(len(self.f_albedo_blend_color)):
+                pass
+
+            if len(self.f_light_map_color) != 3:
+                raise kaitaistruct.ConsistencyError(u"f_light_map_color", 3, len(self.f_light_map_color))
+            for i in range(len(self.f_light_map_color)):
+                pass
+
+            if len(self.f_thin_map_color) != 3:
+                raise kaitaistruct.ConsistencyError(u"f_thin_map_color", 3, len(self.f_thin_map_color))
+            for i in range(len(self.f_thin_map_color)):
+                pass
+
+            if len(self.f_screen_uv_scale) != 2:
+                raise kaitaistruct.ConsistencyError(u"f_screen_uv_scale", 2, len(self.f_screen_uv_scale))
+            for i in range(len(self.f_screen_uv_scale)):
+                pass
+
+            if len(self.f_screen_uv_offset) != 2:
+                raise kaitaistruct.ConsistencyError(u"f_screen_uv_offset", 2, len(self.f_screen_uv_offset))
+            for i in range(len(self.f_screen_uv_offset)):
+                pass
+
+            if len(self.f_indirect_offset) != 2:
+                raise kaitaistruct.ConsistencyError(u"f_indirect_offset", 2, len(self.f_indirect_offset))
+            for i in range(len(self.f_indirect_offset)):
+                pass
+
+            if len(self.f_indirect_scale) != 2:
+                raise kaitaistruct.ConsistencyError(u"f_indirect_scale", 2, len(self.f_indirect_scale))
+            for i in range(len(self.f_indirect_scale)):
+                pass
+
+            if len(self.f_fresnel_schlick_rgb) != 3:
+                raise kaitaistruct.ConsistencyError(u"f_fresnel_schlick_rgb", 3, len(self.f_fresnel_schlick_rgb))
+            for i in range(len(self.f_fresnel_schlick_rgb)):
+                pass
+
+            if len(self.f_specular_color) != 3:
+                raise kaitaistruct.ConsistencyError(u"f_specular_color", 3, len(self.f_specular_color))
+            for i in range(len(self.f_specular_color)):
+                pass
+
+            if len(self.f_emission_color) != 3:
+                raise kaitaistruct.ConsistencyError(u"f_emission_color", 3, len(self.f_emission_color))
+            for i in range(len(self.f_emission_color)):
+                pass
+
+            if len(self.f_shadow_color) != 4:
+                raise kaitaistruct.ConsistencyError(u"f_shadow_color", 4, len(self.f_shadow_color))
+            for i in range(len(self.f_shadow_color)):
+                pass
+
+            if len(self.f_constant_color) != 4:
+                raise kaitaistruct.ConsistencyError(u"f_constant_color", 4, len(self.f_constant_color))
+            for i in range(len(self.f_constant_color)):
+                pass
+
+            if len(self.f_roughness_rgb) != 3:
+                raise kaitaistruct.ConsistencyError(u"f_roughness_rgb", 3, len(self.f_roughness_rgb))
+            for i in range(len(self.f_roughness_rgb)):
+                pass
+
+            if len(self.f_anisotoropic_direction) != 3:
+                raise kaitaistruct.ConsistencyError(u"f_anisotoropic_direction", 3, len(self.f_anisotoropic_direction))
+            for i in range(len(self.f_anisotoropic_direction)):
+                pass
+
+            if len(self.f_anistropic_uv) != 2:
+                raise kaitaistruct.ConsistencyError(u"f_anistropic_uv", 2, len(self.f_anistropic_uv))
+            for i in range(len(self.f_anistropic_uv)):
+                pass
+
+            if len(self.f_primary_color) != 3:
+                raise kaitaistruct.ConsistencyError(u"f_primary_color", 3, len(self.f_primary_color))
+            for i in range(len(self.f_primary_color)):
+                pass
+
+            if len(self.f_secondary_color) != 3:
+                raise kaitaistruct.ConsistencyError(u"f_secondary_color", 3, len(self.f_secondary_color))
+            for i in range(len(self.f_secondary_color)):
+                pass
+
+            if len(self.f_light_map_scale) != 4:
+                raise kaitaistruct.ConsistencyError(u"f_light_map_scale", 4, len(self.f_light_map_scale))
+            for i in range(len(self.f_light_map_scale)):
+                pass
+
+            if len(self.padding_8) != 3:
+                raise kaitaistruct.ConsistencyError(u"padding_8", 3, len(self.padding_8))
+            for i in range(len(self.padding_8)):
+                pass
+
+            self._dirty = False
+
+        @property
+        def size_(self):
+            if hasattr(self, '_m_size_'):
+                return self._m_size_
+
+            self._m_size_ = 384
+            return getattr(self, '_m_size_', None)
+
+        def _invalidate_size_(self):
+            del self._m_size_
+
     class CbMaterial(ReadWriteKaitaiStruct):
         def __init__(self, _io=None, _parent=None, _root=None):
             super(Mrl.CbMaterial, self).__init__(_io)
@@ -10205,6 +11019,9 @@ class Mrl(ReadWriteKaitaiStruct):
                 elif _on == Mrl.ShaderObjectHash.cbdistortion:
                     pass
                     self._m_float_buffer._fetch_instances()
+                elif _on == Mrl.ShaderObjectHash.cbfresnelschlick:
+                    pass
+                    self._m_float_buffer._fetch_instances()
                 elif _on == Mrl.ShaderObjectHash.cbmaterial:
                     pass
                     self._m_float_buffer._fetch_instances()
@@ -10368,6 +11185,12 @@ class Mrl(ReadWriteKaitaiStruct):
                             raise kaitaistruct.ConsistencyError(u"float_buffer", self._root, self._m_float_buffer._root)
                         if self._m_float_buffer._parent != self:
                             raise kaitaistruct.ConsistencyError(u"float_buffer", self, self._m_float_buffer._parent)
+                    elif _on == Mrl.ShaderObjectHash.cbfresnelschlick:
+                        pass
+                        if self._m_float_buffer._root != self._root:
+                            raise kaitaistruct.ConsistencyError(u"float_buffer", self._root, self._m_float_buffer._root)
+                        if self._m_float_buffer._parent != self:
+                            raise kaitaistruct.ConsistencyError(u"float_buffer", self, self._m_float_buffer._parent)
                     elif _on == Mrl.ShaderObjectHash.cbmaterial:
                         pass
                         if self._m_float_buffer._root != self._root:
@@ -10465,6 +11288,10 @@ class Mrl(ReadWriteKaitaiStruct):
                     pass
                     self._m_float_buffer = Mrl.CbDistortion(self._io, self, self._root)
                     self._m_float_buffer._read()
+                elif _on == Mrl.ShaderObjectHash.cbfresnelschlick:
+                    pass
+                    self._m_float_buffer = Mrl.CbFresnelSchlick(self._io, self, self._root)
+                    self._m_float_buffer._read()
                 elif _on == Mrl.ShaderObjectHash.cbmaterial:
                     pass
                     self._m_float_buffer = Mrl.CbMaterial(self._io, self, self._root)
@@ -10534,6 +11361,9 @@ class Mrl(ReadWriteKaitaiStruct):
                     pass
                     self._m_float_buffer._write__seq(self._io)
                 elif _on == Mrl.ShaderObjectHash.cbdistortion:
+                    pass
+                    self._m_float_buffer._write__seq(self._io)
+                elif _on == Mrl.ShaderObjectHash.cbfresnelschlick:
                     pass
                     self._m_float_buffer._write__seq(self._io)
                 elif _on == Mrl.ShaderObjectHash.cbmaterial:

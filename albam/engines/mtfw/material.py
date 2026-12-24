@@ -7,7 +7,8 @@ import bpy
 from kaitaistruct import KaitaiStream
 
 from ...exceptions import AlbamCheckFailure
-from ...lib.blender import ensure_material_nodes, get_bl_materials, ShaderGroupCompat
+from ...lib.blender import (ensure_material_nodes, get_bl_materials,
+                            ShaderGroupCompat, group_socket_names_of)
 from ...lib.kaitai_utils import check_recursive, parse
 from ...registry import blender_registry
 from ...vfs import VirtualFileData
@@ -23,6 +24,11 @@ from .texture import (
 )
 
 MTFW_SHADER_NODEGROUP_NAME = "MT Framework shader"
+
+# Bumped whenever the group's own wiring changes, so a group left in a .blend by
+# an older albam is rebuilt in place (see _create_mtfw_shader).
+SHADER_GROUP_VERSION = 3
+NORMAL_DECODE_NODEGROUP_NAME = "MT Framework normal decode"
 
 MAPPER_SERIALIZE_FUNCS = {
     153: lambda: _serialize_materials_data_156,
@@ -42,6 +48,7 @@ MRL_DEFAULT_VERSION = {
     "rev2": 34,
     "dd": 32,
     "umvc3": 34,
+    "dmc4se": 34,
 }
 MRL_FILLER = 0xDCDC
 MRL_PAD = 16
@@ -53,6 +60,9 @@ MRL_SHADER_VERSION = {
     "rev2": 0x478ed2d7,
     "dd": 0xb46006d5,
     "umvc3": 0xe588940a,
+    # Measured on all 6269 retail DMC4SE .mrl; it is a per-game stamp, so
+    # writing any other one would name a different shader set.
+    "dmc4se": 0xe11e1e22,
 }
 
 MRL_CBGLOBALS_MAP = {
@@ -63,6 +73,7 @@ MRL_CBGLOBALS_MAP = {
     "rev2": Mrl.CbGlobals2,
     "dd": Mrl.CbGlobals4,
     "umvc3": Mrl.CbGlobals5,
+    "dmc4se": Mrl.CbGlobalsDmc4se,
 }
 MRL_MATERIAL_TYPE_STR = {
     # 0x315ECCA9: "TYPE_nDraw__MaterialNull",
@@ -277,12 +288,17 @@ def _copy_resources_to_bl_mat(app_id, material, blender_material):
                     if r.shader_object_hash == getattr(Mrl.ShaderObjectHash, shader_object_enum, None)]
         if resource:
             try:
-                resource[0].value_cmd.name_hash.name
                 param = resource[0].value_cmd.name_hash.name
                 param = [k for k, v in shader_objects.items() if v["friendly_name"] == param][0]
                 setattr(features, custom_prop_name, param)
             except AttributeError:
+                # a set_flag whose shader object the enum does not name at all
                 print(resource[0].value_cmd.name_hash)
+            except TypeError:
+                # named in the mfx, but this property's item list has no entry for
+                # that variant - a newer engine's own flag. The rest of the model
+                # must still import.
+                print(f"[{custom_prop_name}] {param!r} is not offered by the property")
         if enabler and not resource:
             setattr(features, enabler, False)
         elif enabler and resource:
@@ -339,6 +355,7 @@ def _copy_resources_to_bl_mat(app_id, material, blender_material):
     copy_float_buffer("cbappclipplane", "cb_app_clip_plane")
     copy_float_buffer("cbspecularblend", "cb_specular_blend")
     copy_float_buffer("cbappreflect", "cb_app_reflect")
+    copy_float_buffer("cbfresnelschlick", "cb_fresnel")
     copy_float_buffer("cbappreflectshadowlight", "cb_app_refl_sh_lt")
     copy_float_buffer("cboutlineex", "cb_outline_ex")
     copy_float_buffer("cbddmaterialparam", "cb_dd_mat_param")
@@ -572,6 +589,15 @@ def _insert_constant_buffers(resources, app_id, mrl_mat, custom_props):
         "freflectcubemapshadowlight"
     }
 
+    # DMC4SE's reflection and fresnel constant buffers travel with the flags that
+    # read them: over 150 retail .mrl (825 materials) every material with an
+    # freflect* flag has cbappreflect and every one with an ffresnel* flag has
+    # cbfresnelschlick, one to one, and neither CB ever appears without its flag.
+    # Each is inserted after the first flag of its family, which is where the game
+    # puts it. Scoped to dmc4se: the other 21x games keep the behaviour their own
+    # data was checked with.
+    dmc4se_reflect_cbs = app_id == "dmc4se"
+
     # calculate insertion index (1 after the first user)
     # and adjust based on position relative to other constant buffers to be inserted
     current_position = 0
@@ -602,6 +628,22 @@ def _insert_constant_buffers(resources, app_id, mrl_mat, custom_props):
             pos = current_position
             current_position += 1
             cb_used["CBAppReflect"] = [ri + 1, pos]
+        elif (
+            dmc4se_reflect_cbs and
+            resource.value_cmd.name_hash.name.startswith("freflect") and
+            not cb_used.get("CBAppReflect")
+        ):
+            pos = current_position
+            current_position += 1
+            cb_used["CBAppReflect"] = [ri + 1, pos]
+        elif (
+            dmc4se_reflect_cbs and
+            resource.value_cmd.name_hash.name.startswith("ffresnel") and
+            not cb_used.get("CBFresnelSchlick")
+        ):
+            pos = current_position
+            current_position += 1
+            cb_used["CBFresnelSchlick"] = [ri + 1, pos]
 
     for cb_name, (idx, pos) in sorted(cb_used.items(), key=lambda item: item[1][1]):
         resources.insert(idx + pos, set_constant_buffer(cb_name))
@@ -623,6 +665,10 @@ def _create_resources(app_id, tex_types, mrl_mat, custom_props=None, custom_prop
     USES_PARALLAX = features.f_bump_param == "FBumpParallaxOcclusion"
     USES_SHININESS_MAP = features.f_shininess_param == "FShininessMap"
     MF = MRL_PER_MATERIAL_FEATURES.get(mrl_mat.type_hash, [])
+    # DMC4SE writes FAmbient only on the SH diffuse path: of 1003 materials in 120
+    # retail .mrl, all 441 with FDiffuseSH_Custom have it and 245 of the other 249
+    # do not. Scoped to dmc4se, like the reflect CB rules.
+    dmc4se_ambient_rule = app_id == "dmc4se"
 
     r = [
         set_constant_buffer("CBDDMaterialParamInnerCorrect", onlyif="CBDDMaterialParamInnerCorrect" in MF),
@@ -668,6 +714,12 @@ def _create_resources(app_id, tex_types, mrl_mat, custom_props=None, custom_prop
         set_texture("tDetailNormalMap2", onlyif=TT.NORMAL_DETAIL_2 in tt),
         set_flag("FUVDetailNormalMap2", features.f_uv_detail_normal_map_2_param, onlyif=TT.NORMAL_DETAIL_2 in tt),  # noqa: E501
 
+        # DMC4SE's tThinMap (mfx role 0x5F2A). Only the texture command: its
+        # UV source comes from the ordinary FUVTransform*/FUVPrimary flags the
+        # features already emit, and retail materials with a thin map carry no
+        # FUVThinMap, so writing one would be inventing a command.
+        set_texture("tThinMap", onlyif=TT.THIN_MAP in tt),
+
         set_flag("FDDMaterialAlbedo", onlyif="FDDMaterialAlbedo" in MF),
 
         set_flag("FAlbedo", features.f_albedo_param),
@@ -703,7 +755,9 @@ def _create_resources(app_id, tex_types, mrl_mat, custom_props=None, custom_prop
         set_texture("tLightMap", onlyif=TT.LIGHTMAP in tt),
         set_flag("FUVLightMap", "FUVUnique", onlyif=TT.LIGHTMAP in tt),  # same param always
 
-        set_flag("FAmbient", features.f_ambient_param),
+        set_flag("FAmbient", features.f_ambient_param,
+                 onlyif=(not dmc4se_ambient_rule or
+                         features.f_diffuse_param == "FDiffuseSH_Custom")),
         set_flag("FDDMaterialSpecular", onlyif="FDDMaterialSpecular" in MF),
         set_flag("FSpecular", features.f_specular_param),
 
@@ -826,6 +880,7 @@ def _create_cb_resource(app_id, mrl_mat, custom_props, cb_name, onlyif=True):
         "CBVertexDisplacement", "CBVertexDisplacement2",
         "CBBurnCommon", "CBBurnEmission", "CBAppClipPlane", "CBSpecularBlend",
         "CBAppReflect", "CBAppReflectShadowLight", "CBOutlineEx", "CBDDMaterialParam",
+        "CBFresnelSchlick",
         "CBUVRotationOffset", "CBDDMaterialParamInnerCorrect",
 
     }
@@ -908,6 +963,15 @@ def _create_cb_resource(app_id, mrl_mat, custom_props, cb_name, onlyif=True):
         float_buffer_parent.app_specific = float_buffer
         float_buffer_custom_props = custom_props["cb_app_reflect"]
 
+    elif cb_name == "CBFresnelSchlick":
+        float_buffer_parent = Mrl.CbFresnelSchlick(_parent=resource, _root=resource._root)
+        # Its own 16-byte struct (one float + padding), laid out from the
+        # game's mfx like $Globals; always the same for the apps that use it.
+        float_buffer = Mrl.CbFresnelSchlick1(
+            _parent=float_buffer_parent, _root=float_buffer_parent._root)
+        float_buffer_parent.app_specific = float_buffer
+        float_buffer_custom_props = custom_props["cb_fresnel"]
+
     elif cb_name == "CBAppClipPlane":
         float_buffer_parent = Mrl.CbAppClipPlane(_parent=resource, _root=resource._root)
         # Always the same for all apps, no need for map
@@ -952,10 +1016,11 @@ def _gather_tex_types(bl_mat, exported_textures, textures_list, mrl=None, app_id
     tex_types = {}
     image_nodes = [node for node in bl_mat.node_tree.nodes if node.type == "TEX_IMAGE"]
     for im_node in image_nodes:
-        links = im_node.outputs["Color"].links
-        if not links:
+        socket_names = group_socket_names_of(im_node.outputs["Color"])
+        mtfw_shader_link_name = next(
+            (name for name in socket_names if name in NODE_NAMES_TO_TYPES), None)
+        if mtfw_shader_link_name is None:
             continue
-        mtfw_shader_link_name = links[0].to_socket.name
         tex_type = NODE_NAMES_TO_TYPES[mtfw_shader_link_name]
         if not im_node.image:
             # dummy texture, index 0
@@ -996,68 +1061,224 @@ def _gather_tex_types(bl_mat, exported_textures, textures_list, mrl=None, app_id
     return tex_types
 
 
-def _create_mtfw_shader():
-    """Creates shader node group to hide all nodes from users under the hood"""
-    existing = bpy.data.node_groups.get(MTFW_SHADER_NODEGROUP_NAME)
-    if existing:
-        return existing
+def _ensure_socket(sg, name, description="", in_out="INPUT",
+                   socket_type="NodeSocketColor"):
+    """Create a group socket only if the group doesn't have it yet.
 
-    shader_group = bpy.data.node_groups.new(MTFW_SHADER_NODEGROUP_NAME, "ShaderNodeTree")
-    group_inputs = shader_group.nodes.new("NodeGroupInput")
-    group_inputs.location = (-2000, -200)
+    Rebuilding an older group keeps its existing sockets (and the values a user
+    set on them), so the builder has to be able to run over one that already has
+    most of them.
+    """
+    existing = sg.inputs if in_out == "INPUT" else sg.outputs
+    if name in existing:
+        return
+    sg.new_socket(name, description=description, in_out=in_out, socket_type=socket_type)
 
+
+def _remove_socket(sg, name, in_out="INPUT"):
+    """Remove a retired group socket when rebuilding an older shader graph."""
+    sockets = sg.inputs if in_out == "INPUT" else sg.outputs
+    socket = sockets.get(name) if hasattr(sockets, "get") else None
+    if socket is None:
+        try:
+            socket = sockets[name]
+        except (KeyError, TypeError):
+            return
+    if sg.compat == "NEW":
+        sg.shader_group.interface.remove(socket)
+    else:
+        sockets.remove(socket)
+
+
+def _create_normal_decode_group():
+    """The nested group that turns a two-channel normal map into xyz.
+
+    The single layout input selects alpha-X, standard RGB, or the legacy
+    half-range BC5 representation. Output is the (x, y, z) triple the shader's
+    Normal Map node expects, in 0..1.
+    """
     bl_major, _, _ = bpy.app.version
     compat = "OLD" if bl_major <= 3 else "NEW"
 
+    group = bpy.data.node_groups.get(NORMAL_DECODE_NODEGROUP_NAME)
+    if group and group.get("albam_version", 1) >= SHADER_GROUP_VERSION:
+        return group
+    if group:
+        for node in list(group.nodes):
+            group.nodes.remove(node)
+    else:
+        group = bpy.data.node_groups.new(NORMAL_DECODE_NODEGROUP_NAME, "ShaderNodeTree")
+
+    inputs = group.nodes.new("NodeGroupInput")
+    inputs.location = (-800, 0)
+    outputs = group.nodes.new("NodeGroupOutput")
+    outputs.location = (400, 0)
+
+    sg = ShaderGroupCompat(group, compat)
+    _remove_socket(sg, "X in Red")
+    _remove_socket(sg, "Half Range")
+    _ensure_socket(sg, "Normal Map", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Alpha", in_out="INPUT", socket_type="NodeSocketFloat")
+    _ensure_socket(sg, "Layout", description="0: alpha-X, 1: standard RGB, 2: legacy BC5",
+                   in_out="INPUT", socket_type="NodeSocketInt")
+    sg.inputs["Layout"].min_value = 0
+    sg.inputs["Layout"].max_value = 2
+    _ensure_socket(sg, "Color", in_out="OUTPUT", socket_type="NodeSocketColor")
+
+    separate = group.nodes.new("ShaderNodeSeparateColor")
+    separate.name = "separate"
+    separate.location = (-600, 0)
+
+    combine = group.nodes.new("ShaderNodeCombineColor")
+    combine.name = "combine"
+    combine.location = (200, 0)
+
+    link = group.links.new
+    link(inputs.outputs["Normal Map"], separate.inputs[0])
+
+    def layout_switch(name, threshold, location):
+        node = group.nodes.new("ShaderNodeMath")
+        node.name = name
+        node.operation = "GREATER_THAN"
+        node.location = location
+        link(inputs.outputs["Layout"], node.inputs[0])
+        node.inputs[1].default_value = threshold
+        return node.outputs[0]
+
+    x_in_red = layout_switch("layout_x_in_red", 0.5, (-600, 250))
+    half_range = layout_switch("layout_half_range", 1.5, (-600, -250))
+
+    def mix(name, label, blend_type, first, second, factor, location):
+        node = group.nodes.new("ShaderNodeMixRGB")
+        node.name = name
+        node.label = label
+        node.blend_type = blend_type
+        node.location = location
+        if isinstance(first, tuple):
+            node.inputs[1].default_value = first
+        else:
+            link(first, node.inputs[1])
+        if isinstance(second, tuple):
+            node.inputs[2].default_value = second
+        else:
+            link(second, node.inputs[2])
+        link(factor, node.inputs[0])
+        return node
+
+    x_source = mix("x_source", "x: alpha or red", "MIX",
+                   inputs.outputs["Alpha"], separate.outputs["Red"],
+                   x_in_red, (-400, 150))
+    x_scaled = mix("x_scale", "x: half range", "MULTIPLY",
+                   x_source.outputs[0], (2.0, 2.0, 2.0, 1.0),
+                   half_range, (-200, 150))
+    y_scaled = mix("y_scale", "y: half range", "MULTIPLY",
+                   separate.outputs["Green"], (2.0, 2.0, 2.0, 1.0),
+                   half_range, (-200, -50))
+    z_flat = mix("z_flat", "z: blue or 1", "MIX",
+                 separate.outputs["Blue"], (1.0, 1.0, 1.0, 1.0),
+                 half_range, (-200, -250))
+
+    link(x_scaled.outputs[0], combine.inputs[0])
+    link(y_scaled.outputs[0], combine.inputs[1])
+    link(z_flat.outputs[0], combine.inputs[2])
+    link(combine.outputs[0], outputs.inputs["Color"])
+
+    group["albam_version"] = SHADER_GROUP_VERSION
+    return group
+
+
+def _add_decode_instance(shader_group, group_inputs, decode_group, color_socket,
+                         alpha_socket, label):
+    """One nested decode node, wired to the shader group's normal layout."""
+    node = shader_group.nodes.new("ShaderNodeGroup")
+    node.node_tree = decode_group
+    node.name = label.lower().replace(" ", "_")
+    node.label = label
+    link = shader_group.links.new
+    link(group_inputs.outputs[color_socket], node.inputs["Normal Map"])
+    link(group_inputs.outputs[alpha_socket], node.inputs["Alpha"])
+    link(group_inputs.outputs["Normal Layout"], node.inputs["Layout"])
+    return node
+
+
+def _create_mtfw_shader():
+    """Creates shader node group to hide all nodes from users under the hood"""
+    bl_major, _, _ = bpy.app.version
+    compat = "OLD" if bl_major <= 3 else "NEW"
+
+    shader_group = bpy.data.node_groups.get(MTFW_SHADER_NODEGROUP_NAME)
+    if shader_group and shader_group.get("albam_version", 1) >= SHADER_GROUP_VERSION:
+        return shader_group
+
+    if shader_group:
+        # A group from an older albam: rebuild its nodes inside the same
+        # datablock, so every material that already references it keeps
+        # working, and let _ensure_socket add whatever is new.
+        for node in list(shader_group.nodes):
+            shader_group.nodes.remove(node)
+    else:
+        shader_group = bpy.data.node_groups.new(MTFW_SHADER_NODEGROUP_NAME,
+                                                "ShaderNodeTree")
+
+    group_inputs = shader_group.nodes.new("NodeGroupInput")
+    group_inputs.location = (-2000, -200)
+
     sg = ShaderGroupCompat(shader_group, compat)
+    _remove_socket(sg, "Normal X in Red")
+    _remove_socket(sg, "Normal Half Range")
 
     # Create group inputs
-    sg.new_socket("Diffuse BM", in_out="INPUT", socket_type="NodeSocketColor")
-    sg.new_socket("Alpha BM", in_out="INPUT", socket_type="NodeSocketFloat")
+    _ensure_socket(sg, "Diffuse BM", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Alpha BM", in_out="INPUT", socket_type="NodeSocketFloat")
     sg.inputs["Alpha BM"].default_value = 1
-    sg.new_socket("Albedo Blend BM", in_out="INPUT", socket_type="NodeSocketColor")
-    sg.new_socket("Albedo Blend 2 BM", in_out="INPUT", socket_type="NodeSocketColor", )
-    sg.new_socket("Normal NM", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Albedo Blend BM", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Albedo Blend 2 BM", in_out="INPUT", socket_type="NodeSocketColor", )
+    _ensure_socket(sg, "Normal NM", in_out="INPUT", socket_type="NodeSocketColor")
     sg.inputs["Normal NM"].default_value = (1, 0.5, 1, 1)
-    sg.new_socket("Alpha NM", in_out="INPUT", socket_type="NodeSocketFloat", )
+    _ensure_socket(sg, "Alpha NM", in_out="INPUT", socket_type="NodeSocketFloat", )
+    _ensure_socket(sg, "Normal Layout", description="0: alpha-X, 1: standard RGB, 2: legacy BC5",
+                   in_out="INPUT", socket_type="NodeSocketInt")
+    sg.inputs["Normal Layout"].min_value = 0
+    sg.inputs["Normal Layout"].max_value = 2
     sg.inputs["Alpha NM"].default_value = 0.5
-    sg.new_socket("Specular MM", in_out="INPUT", socket_type="NodeSocketColor")
-    sg.new_socket("Lightmap LM", in_out="INPUT", socket_type="NodeSocketColor")
-    sg.new_socket("Use Lightmap", in_out="INPUT", socket_type="NodeSocketInt")
+    _ensure_socket(sg, "Specular MM", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Lightmap LM", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Use Lightmap", in_out="INPUT", socket_type="NodeSocketInt")
     sg.inputs["Use Lightmap"].min_value = 0
     sg.inputs["Use Lightmap"].max_value = 1
-    sg.new_socket("Alpha Mask AM", in_out="INPUT", socket_type="NodeSocketColor")
-    sg.new_socket("Use Alpha Mask", in_out="INPUT", socket_type="NodeSocketInt")
+    _ensure_socket(sg, "Alpha Mask AM", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Use Alpha Mask", in_out="INPUT", socket_type="NodeSocketInt")
     sg.inputs["Use Alpha Mask"].min_value = 0
     sg.inputs["Use Alpha Mask"].max_value = 1
-    sg.new_socket("Environment CM", in_out="INPUT", socket_type="NodeSocketColor")
-    sg.new_socket("Detail DNM", in_out="INPUT", socket_type="NodeSocketColor")
-    sg.new_socket("Detail 2 DNM", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Environment CM", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Detail DNM", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Detail 2 DNM", in_out="INPUT", socket_type="NodeSocketColor")
     sg.inputs["Detail DNM"].default_value = (1, 0.5, 1, 1)
     sg.inputs["Detail 2 DNM"].default_value = (1, 0.5, 1, 1)
-    sg.new_socket("Alpha DNM", in_out="INPUT", socket_type="NodeSocketFloat")
+    _ensure_socket(sg, "Alpha DNM", in_out="INPUT", socket_type="NodeSocketFloat")
     sg.inputs["Alpha DNM"].default_value = 0.5
-    sg.new_socket("Use Detail Map", in_out="INPUT", socket_type="NodeSocketInt")
+    _ensure_socket(sg, "Use Detail Map", in_out="INPUT", socket_type="NodeSocketInt")
     sg.inputs["Use Detail Map"].min_value = 0
     sg.inputs["Use Detail Map"].max_value = 1
-    sg.new_socket("Special Map", in_out="INPUT", socket_type="NodeSocketColor")
-    sg.new_socket("Vertex Displacement", in_out="INPUT", socket_type="NodeSocketColor")
-    sg.new_socket("Vertex Displacement Mask", in_out="INPUT", socket_type="NodeSocketColor")
-    sg.new_socket("Hair Shift", in_out="INPUT", socket_type="NodeSocketColor")
-    sg.new_socket("Height Map", in_out="INPUT", socket_type="NodeSocketColor")
-    sg.new_socket("Emission", in_out="INPUT", socket_type="NodeSocketColor", )
+    _ensure_socket(sg, "Special Map", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Vertex Displacement", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Vertex Displacement Mask", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Hair Shift", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Height Map", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Emission", in_out="INPUT", socket_type="NodeSocketColor", )
     # Held, not wired into the BSDF: these carry data albam preserves for
     # export but the preview shader doesn't model - same as Emission,
     # Height Map and the displacement sockets above.
-    sg.new_socket("Toon Ramp", in_out="INPUT", socket_type="NodeSocketColor")
-    sg.new_socket("Toon Ramp Reverse", in_out="INPUT", socket_type="NodeSocketColor")
-    sg.new_socket("Indirect User", in_out="INPUT", socket_type="NodeSocketColor")
-    sg.new_socket("Shininess Map", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Toon Ramp", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Toon Ramp Reverse", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Indirect User", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Shininess Map", in_out="INPUT", socket_type="NodeSocketColor")
+    _ensure_socket(sg, "Thin Map", in_out="INPUT", socket_type="NodeSocketColor")
 
     # Create group outputs
     group_outputs = shader_group.nodes.new("NodeGroupOutput")
     group_outputs.location = (300, -90)
-    sg.new_socket("Surface", in_out="OUTPUT", socket_type="NodeSocketShader")
+    _ensure_socket(sg, "Surface", in_out="OUTPUT", socket_type="NodeSocketShader")
 
     # Shader node
     bsdf_shader = shader_group.nodes.new("ShaderNodeBsdfPrincipled")
@@ -1071,26 +1292,15 @@ def _create_mtfw_shader():
     multiply_diff_light.inputs[0].default_value = 0.95
     multiply_diff_light.location = (-450, -100)
 
-    # RGB nodes
-    normal_separate = shader_group.nodes.new("ShaderNodeSeparateColor")
-    normal_separate.name = "separate_normal"
-    normal_separate.label = "Separate Normal"
-    normal_separate.location = (-1700, -950)
-
-    normal_combine = shader_group.nodes.new("ShaderNodeCombineColor")
-    normal_combine.name = "combine_normal"
-    normal_combine.label = "Combine Normal"
-    normal_combine.location = (-1500, -900)
-
-    detail_separate = shader_group.nodes.new("ShaderNodeSeparateColor")
-    detail_separate.name = "separate_detail"
-    detail_separate.label = "Separate Detail"
-    detail_separate.location = (-1700, -1100)
-
-    detail_combine = shader_group.nodes.new("ShaderNodeCombineColor")
-    detail_combine.name = "combine_detail"
-    detail_combine.label = "Combine Detail"
-    detail_combine.location = (-1500, -1050)
+    # Normal map decode: one nested group per map, so this graph keeps a single
+    # node each instead of a swizzle chain (see _create_normal_decode_group)
+    decode_group = _create_normal_decode_group()
+    normal_decode = _add_decode_instance(shader_group, group_inputs, decode_group,
+                                         "Normal NM", "Alpha NM", "Normal Decode")
+    normal_decode.location = (-1700, -950)
+    detail_decode = _add_decode_instance(shader_group, group_inputs, decode_group,
+                                         "Detail DNM", "Alpha DNM", "Detail Decode")
+    detail_decode.location = (-1700, -1200)
 
     # Add only the detail map's X/Y offset from neutral to the base normal, so
     # the default (0.5, 0.5) detail leaves the base untouched. The Normal Map
@@ -1152,12 +1362,8 @@ def _create_mtfw_shader():
     link(use_lightmap.outputs[0], bsdf_shader.inputs["Base Color"])
     link(group_inputs.outputs["Alpha BM"], use_alpha_mask.inputs[1])
     link(use_alpha_mask.outputs[0], bsdf_shader.inputs["Alpha"])
-    link(group_inputs.outputs["Normal NM"], normal_separate.inputs[0])
-    link(normal_separate.outputs[1], normal_combine.inputs[1])
-    link(normal_separate.outputs[2], normal_combine.inputs[2])
-    link(group_inputs.outputs["Alpha NM"], normal_combine.inputs[0])
-    link(normal_combine.outputs[0], use_detail_map.inputs[1])
-    link(normal_combine.outputs[0], add_detail.inputs[0])
+    link(normal_decode.outputs["Color"], use_detail_map.inputs[1])
+    link(normal_decode.outputs["Color"], add_detail.inputs[0])
 
     link(group_inputs.outputs["Specular MM"], invert_spec.inputs[1])
     link(invert_spec.outputs[0], bsdf_shader.inputs["Roughness"])
@@ -1166,11 +1372,7 @@ def _create_mtfw_shader():
     link(group_inputs.outputs["Alpha Mask AM"], use_alpha_mask.inputs[2])  # use alpha mask > color 2
     link(group_inputs.outputs["Use Alpha Mask"], use_alpha_mask.inputs[0])  # use alpha mask int
 
-    link(group_inputs.outputs["Detail DNM"], detail_separate.inputs[0])
-    link(group_inputs.outputs["Alpha DNM"], detail_combine.inputs[0])
-    link(detail_separate.outputs[1], detail_combine.inputs[1])
-    link(detail_separate.outputs[2], detail_combine.inputs[2])
-    link(detail_combine.outputs[0], detail_offset.inputs[0])
+    link(detail_decode.outputs["Color"], detail_offset.inputs[0])
     link(detail_offset.outputs[0], add_detail.inputs[1])
     link(add_detail.outputs[0], use_detail_map.inputs[2])
     link(use_detail_map.outputs[0], invert_green.inputs[1])
@@ -1178,6 +1380,7 @@ def _create_mtfw_shader():
     link(normal_map.outputs[0], bsdf_shader.inputs["Normal"])
     link(group_inputs.outputs["Use Detail Map"], use_detail_map.inputs[0])
 
+    shader_group["albam_version"] = SHADER_GROUP_VERSION
     return shader_group
 
 
@@ -1621,7 +1824,8 @@ class Mod153MaterialCustomProperties(bpy.types.PropertyGroup):
 
 
 @blender_registry.register_custom_properties_material("mrl_params",
-                                                      ("re0", "re1", "re6", "rev1", "rev2", "dd", "umvc3"))
+                                                      ("re0", "re1", "re6", "rev1", "rev2", "dd",
+                                                       "umvc3", "dmc4se"))
 @blender_registry.register_blender_prop
 class MrlMaterialCustomProperties(bpy.types.PropertyGroup):  # noqa: F821
     material_type_enum = bpy.props.EnumProperty(
@@ -1749,7 +1953,7 @@ class MrlMaterialCustomProperties(bpy.types.PropertyGroup):  # noqa: F821
 
 
 @blender_registry.register_custom_properties_material(
-    "features", ("re0", "re1", "rev1", "rev2", "re6", "dd", "umvc3"),
+    "features", ("re0", "re1", "rev1", "rev2", "re6", "dd", "umvc3", "dmc4se"),
     is_secondary=True, display_name="Features")
 @blender_registry.register_blender_prop
 class FeaturesMaterialCustomProperties(bpy.types.PropertyGroup):
@@ -2005,6 +2209,16 @@ class FeaturesMaterialCustomProperties(bpy.types.PropertyGroup):
             ("FDiffuseConstantSRGB", "FDiffuseConstantSRGB", "", 11),  # noqa: F821
             ("FUserDiffuseConstantMul", "FUserDiffuseConstantMul", "", 12),  # noqa: F821
             ("FUserDiffuseStageFloor", "FUserDiffuseStageFloor", "", 13),  # noqa: F821
+            ("FDiffuseConstant_Custom", "FDiffuseConstant_Custom", "", 14),  # noqa: F821
+            ("FDiffuseLightMapEmission", "FDiffuseLightMapEmission", "", 15),  # noqa: F821
+            ("FDiffuseLightMapOcclusion_Custom", "FDiffuseLightMapOcclusion_Custom", "", 16),  # noqa: F821
+            ("FDiffuseLightMapOcclusion_CustomNS", "FDiffuseLightMapOcclusion_CustomNS", "", 17),  # noqa: F821, E501
+            ("FDiffuseSH_Custom", "FDiffuseSH_Custom", "", 18),  # noqa: F821
+            ("FDiffuseThinSH_Custom", "FDiffuseThinSH_Custom", "", 19),  # noqa: F821
+            ("FDiffuseVertexColorOcclusion_Custom", "FDiffuseVertexColorOcclusion_Custom", "", 20),  # noqa: F821, E501
+            ("FDiffuseVertexColorOcclusion_CustomSH", "FDiffuseVertexColorOcclusion_CustomSH", "", 21),  # noqa: F821, E501
+            ("FDiffuseVertexColorWhiteOcclusion", "FDiffuseVertexColorWhiteOcclusion", "", 22),  # noqa: F821
+            ("FDiffuseVertexColorWhiteOcclusionSH", "FDiffuseVertexColorWhiteOcclusionSH", "", 23),  # noqa: F821, E501
         ],
         options=set()
     )
@@ -2059,6 +2273,8 @@ class FeaturesMaterialCustomProperties(bpy.types.PropertyGroup):
             ("FReflectGlobalCubeMap", "FReflectGlobalCubeMap", "", 3),  # noqa: F821
             ("FReflectSphereMap", "FReflectSphereMap", "", 4),  # noqa: F821
             ("FReflectCubeMapShadowLight", "FReflectCubeMapShadowLight", "", 5),  # noqa: F821
+            ("FReflectCubeMap_EnvPower", "FReflectCubeMap_EnvPower", "", 6),  # noqa: F821
+            ("FReflectGlobalCubeMap_EnvPower", "FReflectGlobalCubeMap_EnvPower", "", 7),  # noqa: F821
         ],
         options=set()
     )
@@ -2072,6 +2288,7 @@ class FeaturesMaterialCustomProperties(bpy.types.PropertyGroup):
             ("FFresnelSchlickRGB", "FFresnelSchlickRGB", "", 3),  # noqa: F821
             ("FFresnelSchlick2", "FFresnelSchlick2", "", 4),  # noqa: F821
             ("FFresnelLegacy", "FFresnelLegacy", "", 5),  # noqa: F821
+            ("FFresnelSchlick_Custom", "FFresnelSchlick_Custom", "", 6),  # noqa: F821
         ],
         options=set()
     )
@@ -2099,6 +2316,7 @@ class FeaturesMaterialCustomProperties(bpy.types.PropertyGroup):
         items=[
             ("FDistortion", "Default", "", 1),  # noqa: F821
             ("FDistortionRefract", "FDistortionRefract", "", 2),  # noqa: F821
+            ("FDistortionFreezeBlur", "FDistortionFreezeBlur", "", 3),  # noqa: F821
         ],
         options=set()
     )
@@ -2117,7 +2335,7 @@ class FeaturesMaterialCustomProperties(bpy.types.PropertyGroup):
 
 
 @blender_registry.register_custom_properties_material(
-    "cb_material", ("re0", "re1", "rev1", "rev2", "re6", "dd", "umvc3"),
+    "cb_material", ("re0", "re1", "rev1", "rev2", "re6", "dd", "umvc3", "dmc4se"),
     is_secondary=True, display_name="CB Material")
 @blender_registry.register_blender_prop
 class CBMaterialCustomProperties(bpy.types.PropertyGroup):
@@ -2354,8 +2572,34 @@ class CBSpecularBlend(bpy.types.PropertyGroup):
                 print(f"{attr_name} not found on source object {src_obj}")
 
 
+# The id has to stay short: the dynamic subpanel bl_idname is
+# "<...>Secondary" + id.title() + app_id.title() and Blender caps it at 64.
 @blender_registry.register_custom_properties_material(
-    "cb_app_reflect", ("dd",),
+    "cb_fresnel", ("dmc4se",),
+    is_secondary=True, display_name="CB Fresnel Schlick")
+@blender_registry.register_blender_prop
+class CBFresnelSchlickCustomProperties(bpy.types.PropertyGroup):  # noqa: F821
+    f_fresnel_bias: bpy.props.FloatProperty(
+        name="fFresnelBias", default=0, options=set())  # noqa: F821
+
+    padding_1: bpy.props.FloatVectorProperty(size=3, default=(0, 0, 0), options={"HIDDEN"})  # noqa: F821
+
+    # FIXME: dedupe
+    def copy_custom_properties_to(self, dst_obj):
+        for attr_name in self.__annotations__:
+            setattr(dst_obj, attr_name, getattr(self, attr_name))
+
+    # FIXME: dedupe
+    def copy_custom_properties_from(self, src_obj):
+        for attr_name in self.__annotations__:
+            try:
+                setattr(self, attr_name, getattr(src_obj, attr_name))
+            except AttributeError:
+                print(f"{attr_name} not found on source object {src_obj}")
+
+
+@blender_registry.register_custom_properties_material(
+    "cb_app_reflect", ("dd", "dmc4se"),
     is_secondary=True, display_name="CB App Reflect")
 @blender_registry.register_blender_prop
 class CBAppReflect(bpy.types.PropertyGroup):
@@ -2550,6 +2794,124 @@ class CBDDMaterialParamInnerCorrect(bpy.types.PropertyGroup):
     # FIXME: dedupe
     def copy_custom_properties_from(self, src_obj):
         # TODO: warning of missing attributes
+        for attr_name in self.__annotations__:
+            try:
+                setattr(self, attr_name, getattr(src_obj, attr_name))
+            except AttributeError:
+                print(f"{attr_name} not found on source object {src_obj}")
+
+
+# DMC4SE's $Globals is its own layout: 43 named members through float 92,
+# padded to the 96 floats (384 bytes) the .mrl stores. Names, offsets and
+# counts come from the game's AppShaderPackage.mfx - the same source
+# defines/shader-objects.json is generated from (scripts/dump_mfx.py).
+@blender_registry.register_custom_properties_material(
+    "globals", ("dmc4se",), is_secondary=True, display_name="$Globals")
+@blender_registry.register_blender_prop
+class GlobalsCustomPropertiesDmc4Se(bpy.types.PropertyGroup):  # noqa: F821
+    f_spherical_sectioning_center: bpy.props.FloatVectorProperty(
+        name="fSphericalSectioningCenter", size=4, default=(0, 0, 0, 0), options=set())  # noqa: F821
+    f_spherical_sectioning_radius: bpy.props.FloatVectorProperty(
+        name="fSphericalSectioningRadius", size=4, default=(0, 0, 0, 0), options=set())  # noqa: F821
+    f_normal_bias: bpy.props.FloatProperty(
+        name="fNormalBias", default=0, options=set())  # noqa: F821
+    f_normal_wrap: bpy.props.FloatProperty(
+        name="fNormalWrap", default=0, options=set())  # noqa: F821
+    f_alpha_clip_threshold: bpy.props.FloatProperty(
+        name="fAlphaClipThreshold", default=0, options=set())  # noqa: F821
+    f_albedo_color: bpy.props.FloatVectorProperty(
+        name="fAlbedoColor", size=3, default=(1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_albedo_blend_color: bpy.props.FloatVectorProperty(
+        name="fAlbedoBlendColor", size=4, default=(1, 1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_normal_map_flip: bpy.props.FloatProperty(
+        name="fNormalMapFlip", default=0, options=set())  # noqa: F821
+    f_detail_normal_power: bpy.props.FloatProperty(
+        name="fDetailNormalPower", default=0, options=set())  # noqa: F821
+    f_detail_normal_uv_scale: bpy.props.FloatProperty(
+        name="fDetailNormalUVScale", default=0, options=set())  # noqa: F821
+    f_detail_normal2_power: bpy.props.FloatProperty(
+        name="fDetailNormal2Power", default=0, options=set())  # noqa: F821
+    f_detail_normal2_uv_scale: bpy.props.FloatProperty(
+        name="fDetailNormal2UVScale", default=0, options=set())  # noqa: F821
+    f_primary_shift: bpy.props.FloatProperty(
+        name="fPrimaryShift", default=0, options=set())  # noqa: F821
+    f_secondary_shift: bpy.props.FloatProperty(
+        name="fSecondaryShift", default=0, options=set())  # noqa: F821
+    f_parallax_factor: bpy.props.FloatProperty(
+        name="fParallaxFactor", default=0, options=set())  # noqa: F821
+    f_parallax_self_occlusion: bpy.props.FloatProperty(
+        name="fParallaxSelfOcclusion", default=0, options=set())  # noqa: F821
+    f_parallax_min_sample: bpy.props.FloatProperty(
+        name="fParallaxMinSample", default=0, options=set())  # noqa: F821
+    f_parallax_max_sample: bpy.props.FloatProperty(
+        name="fParallaxMaxSample", default=0, options=set())  # noqa: F821
+    f_light_map_color: bpy.props.FloatVectorProperty(
+        name="fLightMapColor", size=3, default=(1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_thin_map_color: bpy.props.FloatVectorProperty(
+        name="fThinMapColor", size=3, default=(1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_thin_scattering: bpy.props.FloatProperty(
+        name="fThinScattering", default=0, options=set())  # noqa: F821
+    f_screen_uv_scale: bpy.props.FloatVectorProperty(
+        name="fScreenUVScale", size=2, default=(0, 0), options=set())  # noqa: F821
+    f_screen_uv_offset: bpy.props.FloatVectorProperty(
+        name="fScreenUVOffset", size=2, default=(0, 0), options=set())  # noqa: F821
+    f_indirect_offset: bpy.props.FloatVectorProperty(
+        name="fIndirectOffset", size=2, default=(0, 0), options=set())  # noqa: F821
+    f_indirect_scale: bpy.props.FloatVectorProperty(
+        name="fIndirectScale", size=2, default=(0, 0), options=set())  # noqa: F821
+    f_fresnel_schlick: bpy.props.FloatProperty(
+        name="fFresnelSchlick", default=0, options=set())  # noqa: F821
+    f_fresnel_schlick_rgb: bpy.props.FloatVectorProperty(
+        name="fFresnelSchlickRGB", size=3, default=(0, 0, 0), options=set())  # noqa: F821
+    f_specular_color: bpy.props.FloatVectorProperty(
+        name="fSpecularColor", size=3, default=(1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_shininess: bpy.props.FloatProperty(
+        name="fShininess", default=0, options=set())  # noqa: F821
+    f_emission_color: bpy.props.FloatVectorProperty(
+        name="fEmissionColor", size=3, default=(1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_shadow_color: bpy.props.FloatVectorProperty(
+        name="fShadowColor", size=4, default=(1, 1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_constant_color: bpy.props.FloatVectorProperty(
+        name="fConstantColor", size=4, default=(1, 1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_roughness: bpy.props.FloatProperty(
+        name="fRoughness", default=0, options=set())  # noqa: F821
+    f_roughness_rgb: bpy.props.FloatVectorProperty(
+        name="fRoughnessRGB", size=3, default=(0, 0, 0), options=set())  # noqa: F821
+    f_anisotoropic_direction: bpy.props.FloatVectorProperty(
+        name="fAnisotoropicDirection", size=3, default=(0, 0, 0), options=set())  # noqa: F821
+    f_smoothness: bpy.props.FloatProperty(
+        name="fSmoothness", default=0, options=set())  # noqa: F821
+    f_anistropic_uv: bpy.props.FloatVectorProperty(
+        name="fAnistropicUV", size=2, default=(0, 0), options=set())  # noqa: F821
+    f_primary_expo: bpy.props.FloatProperty(
+        name="fPrimaryExpo", default=0, options=set())  # noqa: F821
+    f_secondary_expo: bpy.props.FloatProperty(
+        name="fSecondaryExpo", default=0, options=set())  # noqa: F821
+    f_primary_color: bpy.props.FloatVectorProperty(
+        name="fPrimaryColor", size=3, default=(1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_secondary_color: bpy.props.FloatVectorProperty(
+        name="fSecondaryColor", size=3, default=(1, 1, 1), subtype="COLOR", options=set())  # noqa: F821
+    f_light_map_scale: bpy.props.FloatVectorProperty(
+        name="fLightMapScale", size=4, default=(0, 0, 0, 0), options=set())  # noqa: F821
+    f_shadow_map_scale: bpy.props.FloatProperty(
+        name="fShadowMapScale", default=0, options=set())  # noqa: F821
+
+    padding_1: bpy.props.FloatProperty(default=0, options={"HIDDEN"})  # noqa: F821
+    padding_2: bpy.props.FloatProperty(default=0, options={"HIDDEN"})  # noqa: F821
+    padding_3: bpy.props.FloatProperty(default=0, options={"HIDDEN"})  # noqa: F821
+    padding_4: bpy.props.FloatProperty(default=0, options={"HIDDEN"})  # noqa: F821
+    padding_5: bpy.props.FloatProperty(default=0, options={"HIDDEN"})  # noqa: F821
+    padding_6: bpy.props.FloatProperty(default=0, options={"HIDDEN"})  # noqa: F821
+    padding_7: bpy.props.FloatProperty(default=0, options={"HIDDEN"})  # noqa: F821
+    padding_8: bpy.props.FloatVectorProperty(size=3, default=(0, 0, 0), options={"HIDDEN"})  # noqa: F821
+
+    # FIXME: dedupe
+    def copy_custom_properties_to(self, dst_obj):
+        for attr_name in self.__annotations__:
+            setattr(dst_obj, attr_name, getattr(self, attr_name))
+
+    # FIXME: dedupe
+    def copy_custom_properties_from(self, src_obj):
         for attr_name in self.__annotations__:
             try:
                 setattr(self, attr_name, getattr(src_obj, attr_name))

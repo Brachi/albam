@@ -3,5 +3,30 @@
         "app_id": "re5",
         "mod_path_hash": "5d45d4682b062d49",
         "lmt_path_hash": "1cc34f3b754528ea"
+    },
+    {
+        "app_id": "re0",
+        "mod_path_hash": "3a376b3179835f87",
+        "lmt_path_hash": "b9fe3558720cc41d"
+    },
+    {
+        "app_id": "re1",
+        "mod_path_hash": "d7e6d66be56bf3d3",
+        "lmt_path_hash": "b8f8dd2f0d67c679"
+    },
+    {
+        "app_id": "re6",
+        "mod_path_hash": "270ff35f652875c5",
+        "lmt_path_hash": "171b8ba3a6ccc295"
+    },
+    {
+        "app_id": "rev2",
+        "mod_path_hash": "6195beeb32e01745",
+        "lmt_path_hash": "f084f4f4960f0d28"
+    },
+    {
+        "app_id": "dmc4se",
+        "mod_path_hash": "1da38e53f53fb8dd",
+        "lmt_path_hash": "7fa3d94ff5c03421"
     }
 ]

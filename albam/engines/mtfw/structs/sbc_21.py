@@ -22,8 +22,8 @@ class Sbc21(ReadWriteKaitaiStruct):
     
     space division types (rCollision::ESPACE_DIVISION_TYPE):
       0 = BVH_QUAD, 1 = BVH_BINARY, 2 = GRID, 3 = MAX
-    -> header.unk_02 / header.unk_03 hold exactly this enum; the REV1 "grid"
-       files are simply `SpaceDivisionTypeTriangle == GRID`.
+    -> header.space_div_type_part / header.space_div_type_triangle hold exactly
+       this enum; the REV1 "grid" files are simply `space_div_type_triangle == GRID`.
     """
     def __init__(self, _io=None, _parent=None, _root=None):
         super(Sbc21, self).__init__(_io)
@@ -854,11 +854,9 @@ class Sbc21(ReadWriteKaitaiStruct):
         def _read(self):
             self.bounding_box = Sbc21.Bbox4(self._io, self, self._root)
             self.bounding_box._read()
-            self.unk_01 = self._io.read_u4le()
-            self.nulls_01 = []
-            for i in range(2):
-                self.nulls_01.append(self._io.read_u4le())
-
+            self.p_bvh = self._io.read_u4le()
+            self.p_grid = self._io.read_u4le()
+            self.p_grid_regist_info = self._io.read_u4le()
             self.start_pairs = self._io.read_u4le()
             self.num_pairs = self._io.read_u4le()
             self.start_faces = self._io.read_u4le()
@@ -866,9 +864,9 @@ class Sbc21(ReadWriteKaitaiStruct):
             self.start_vertices = self._io.read_u4le()
             self.num_vertices = self._io.read_u4le()
             self.index_id = self._io.read_u4le()
-            self.nulls_02 = []
+            self.padding = []
             for i in range(2):
-                self.nulls_02.append(self._io.read_u4le())
+                self.padding.append(self._io.read_u4le())
 
             self._dirty = False
 
@@ -876,10 +874,7 @@ class Sbc21(ReadWriteKaitaiStruct):
         def _fetch_instances(self):
             pass
             self.bounding_box._fetch_instances()
-            for i in range(len(self.nulls_01)):
-                pass
-
-            for i in range(len(self.nulls_02)):
+            for i in range(len(self.padding)):
                 pass
 
 
@@ -887,11 +882,9 @@ class Sbc21(ReadWriteKaitaiStruct):
         def _write__seq(self, io=None):
             super(Sbc21.Info, self)._write__seq(io)
             self.bounding_box._write__seq(self._io)
-            self._io.write_u4le(self.unk_01)
-            for i in range(len(self.nulls_01)):
-                pass
-                self._io.write_u4le(self.nulls_01[i])
-
+            self._io.write_u4le(self.p_bvh)
+            self._io.write_u4le(self.p_grid)
+            self._io.write_u4le(self.p_grid_regist_info)
             self._io.write_u4le(self.start_pairs)
             self._io.write_u4le(self.num_pairs)
             self._io.write_u4le(self.start_faces)
@@ -899,9 +892,9 @@ class Sbc21(ReadWriteKaitaiStruct):
             self._io.write_u4le(self.start_vertices)
             self._io.write_u4le(self.num_vertices)
             self._io.write_u4le(self.index_id)
-            for i in range(len(self.nulls_02)):
+            for i in range(len(self.padding)):
                 pass
-                self._io.write_u4le(self.nulls_02[i])
+                self._io.write_u4le(self.padding[i])
 
 
 
@@ -910,14 +903,9 @@ class Sbc21(ReadWriteKaitaiStruct):
                 raise kaitaistruct.ConsistencyError(u"bounding_box", self._root, self.bounding_box._root)
             if self.bounding_box._parent != self:
                 raise kaitaistruct.ConsistencyError(u"bounding_box", self, self.bounding_box._parent)
-            if len(self.nulls_01) != 2:
-                raise kaitaistruct.ConsistencyError(u"nulls_01", 2, len(self.nulls_01))
-            for i in range(len(self.nulls_01)):
-                pass
-
-            if len(self.nulls_02) != 2:
-                raise kaitaistruct.ConsistencyError(u"nulls_02", 2, len(self.nulls_02))
-            for i in range(len(self.nulls_02)):
+            if len(self.padding) != 2:
+                raise kaitaistruct.ConsistencyError(u"padding", 2, len(self.padding))
+            for i in range(len(self.padding)):
                 pass
 
             self._dirty = False
