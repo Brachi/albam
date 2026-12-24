@@ -83,11 +83,16 @@ def _local_space_to_parent_translation(frame, pose_bone, app_id):
             + bone.matrix_local.to_translation()
         return Vector((world_blender.x, world_blender.z, -world_blender.y))
 
+    if bone.parent is None:
+        # A parentless bone that is not 0/255/254: the .mod had no such bone,
+        # the importer created it (_create_missing_bones) with no parent and
+        # left its location values as the file wrote them - nothing applied.
+        # Write the same value back; the rest matrix above is only there for
+        # the bones that have a parent.
+        return Vector(frame)
     global_pos = bone.matrix_local @ frame
-    if bone.parent is not None:
-        parent_space = bone.parent.matrix_local.inverted() @ global_pos
-        return Vector((parent_space.x, parent_space.z, -parent_space.y))
-    return global_pos
+    parent_space = bone.parent.matrix_local.inverted() @ global_pos
+    return Vector((parent_space.x, parent_space.z, -parent_space.y))
 
 
 # track type -> usage on an ordinary bone, and on the root motion bone
@@ -191,7 +196,7 @@ def _serialize_lmt_track(armature, tracks, mapping, app_id):
             keyframes.track_type = "rotation_quaternion"
             rotation_sorted = {k: rotation_quaternion[k] for k in sorted(rotation_quaternion)}
             usage = _select_kf_usage(pose_bone, "rotation_quaternion", app_id)
-            if len(rotation_sorted) == 1 and keyframes.version != 51:
+            if len(rotation_sorted) == 1 and keyframes.version not in (49, 51):
                 # see encode_framedata(static=True): v67's single-frame quat
                 # type id is taken by an unrelated vec3 format
                 keyframes.encode_framedata(2, bone_index, rotation_sorted, usage, static=True)
@@ -1068,7 +1073,7 @@ def _calculate_offsets_lmt67(bl_objects, app_id, donors=None):
 
 
 def _calculate_offsets(bl_objects, app_id):
-    if app_id == "re5":
+    if APPID_VERSION_MAPPER[app_id] in (49, 51):
         return _calculate_offsets_lmt51(bl_objects, app_id)
     else:
         return _calculate_offsets_lmt67(bl_objects, app_id,
@@ -1127,7 +1132,6 @@ def _lmt_blocks(bl_obj, app_id):
     return sorted(blocks, key=lambda block: get_block_index(block, app_id))
 
 
-# re5 only, deliberately. Writing a .lmt was built and measured against
 def _fix_last_motion_header_padding(dst_lmt):
     """Give the last version 67 motion header's padding word the body's bytes.
 
@@ -1164,6 +1168,7 @@ def _fix_last_motion_header_padding(dst_lmt):
 @blender_registry.register_export_function(app_id="rev1", extension="lmt")
 @blender_registry.register_export_function(app_id="rev2", extension="lmt")
 @blender_registry.register_export_function(app_id="re5", extension="lmt")
+@blender_registry.register_export_function(app_id="dmc4", extension="lmt")
 @blender_registry.register_export_function(app_id="re6", extension="lmt")
 @blender_registry.register_export_function(app_id="dmc4se", extension="lmt")
 def export_lmt(bl_obj):
@@ -1197,7 +1202,7 @@ def export_lmt(bl_obj):
     lmt_offsets = _calculate_offsets(bl_objects, app_id)
     ofc_block = lmt_offsets["block_offsets"]
     final_size = lmt_offsets["final_size"]
-    if APPID_VERSION_MAPPER[app_id] == 51:
+    if APPID_VERSION_MAPPER[app_id] in (49, 51):
         ofc_frames = lmt_offsets["frame_offsets"]
         ofc_ce = lmt_offsets["collision_attr_offsets"]
         ofc_mse = lmt_offsets["motion_se_attr_offsets"]
@@ -1219,7 +1224,7 @@ def export_lmt(bl_obj):
             if num_frames is None:
                 num_frames = _block_length(custom_props.action, None, custom_props)
             second_props = _block_secondary_properties(bl_obj, app_id)
-            if APPID_VERSION_MAPPER[app_id] == 51:
+            if APPID_VERSION_MAPPER[app_id] in (49, 51):
                 col_events = second_props["col_events"]
                 col_events_attr = getattr(col_events, "attributes")
                 motion_se = second_props["motion_se"]
@@ -1228,7 +1233,7 @@ def export_lmt(bl_obj):
                 seq_infos = getattr(second_props["sequence_infos"], "sequence_info")
                 kf_infos = getattr(second_props["keyframe_infos"], "keyframe_info")
 
-            if APPID_VERSION_MAPPER[app_id] == 51:
+            if APPID_VERSION_MAPPER[app_id] in (49, 51):
                 anim_header = dst_lmt.BlockHeader51(
                     _parent=block_offset, _root=dst_lmt)
                 custom_props.copy_custom_properties_to(anim_header)
@@ -1376,7 +1381,7 @@ def export_lmt(bl_obj):
 
     dst_lmt.block_offsets = block_offsets
 
-    if APPID_VERSION_MAPPER[app_id] != 51:
+    if APPID_VERSION_MAPPER[app_id] not in (49, 51):
         _fix_last_motion_header_padding(dst_lmt)
 
     stream = KaitaiStream(BytesIO(bytearray(final_size)))

@@ -28,7 +28,7 @@ class CustomPropsBase(bpy.types.PropertyGroup):
                 pass
 
 
-@blender_registry.register_custom_properties_object("lmt_51_anim", ("re5",), asset_type="ANIMATION")
+@blender_registry.register_custom_properties_object("lmt_51_anim", ("re5", "dmc4",), asset_type="ANIMATION")
 @blender_registry.register_blender_prop
 class LMT51AnimationCustomProperties(CustomPropsBase):
     generate_new: bpy.props.BoolProperty(
@@ -131,7 +131,7 @@ class LMT51Attribute(CustomPropsBase):
 
 @blender_registry.register_custom_properties_object(
     "col_events",
-    ("re5",), is_secondary=True,
+    ("re5", "dmc4"), is_secondary=True,
     display_name="Collision Events", asset_type="ANIMATION")
 @blender_registry.register_blender_prop
 class ColEventsCustomProperties(CustomPropsBase):
@@ -154,7 +154,7 @@ class ColEventsCustomProperties(CustomPropsBase):
 
 @blender_registry.register_custom_properties_object(
     "motion_se",
-    ("re5",), is_secondary=True,
+    ("re5", "dmc4"), is_secondary=True,
     display_name="Motion Sound Events", asset_type="ANIMATION")
 @blender_registry.register_blender_prop
 class MotionSECustomProperties(CustomPropsBase):
@@ -404,7 +404,7 @@ class LMT67Track(CustomPropsBase):
 
 @blender_registry.register_custom_properties_object(
     "tracks",
-    ("re5",), is_secondary=True,
+    ("re5", "dmc4",), is_secondary=True,
     display_name="Animation Tracks", asset_type="ANIMATION")
 @blender_registry.register_blender_prop
 class AnimTrackCustomProperties(CustomPropsBase):

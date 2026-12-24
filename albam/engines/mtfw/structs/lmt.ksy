@@ -33,6 +33,7 @@ types:
         type:
           switch-on: lmt_ver
           cases:
+            49: block_header51   # DMC4: the same MOTION_INFO / TRACK layout as 51
             51: block_header51
             67: block_header67
         if: is_used

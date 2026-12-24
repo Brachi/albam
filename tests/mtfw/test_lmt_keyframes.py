@@ -283,3 +283,96 @@ def test_an_unknown_track_type_raises_something_catchable():
 
     with pytest.raises(ValueError, match="not_a_track_type"):
         _select_kf_usage({}, "not_a_track_type", "re5")
+
+
+# LMTPolarFrame: buffer type 6 before version 51 (DMC4 is version 49). One
+# 8-byte record from DMC4's pl000_01.lmt block 0, anim 1: x=63581, y=117574,
+# w=103222, flags=7, duration=132. Read as the 14-bit QuatFramev14 of later
+# versions the same bytes give a different rotation (w=-0.245, x=-0.206, ...).
+POLAR_RECORD = bytes.fromhex("5df88c96db4ce684")
+POLAR_SECOND_RECORD = bytes.fromhex("38e8069a834be612")
+
+
+def test_polar_frame_decodes_to_the_scripts_quaternion():
+    from albam.engines.mtfw.animation import LMTKeyFrames
+
+    decoder = LMTKeyFrames()
+    decoder.version = 49
+    decoder.track_type = "rotation_quaternion"
+    decoder.decode_framedata(49, 6, POLAR_RECORD)
+    # one record, duration 132: the value plus its 131 frame slots
+    assert len(decoder.decoded_frames) == 132
+    decoded = decoder.decoded_frames[0]
+    assert decoded.w == pytest.approx(0.961238, abs=1e-5)
+    assert decoded.x == pytest.approx(-0.030656, abs=1e-5)
+    assert decoded.y == pytest.approx(-0.272124, abs=1e-5)
+    assert decoded.z == pytest.approx(-0.032127, abs=1e-5)
+    assert decoded.magnitude == pytest.approx(1.0, abs=1e-4)
+
+
+def test_polar_frame_records_walk_by_their_duration():
+    from albam.engines.mtfw.animation import LMTKeyFrames
+
+    decoder = LMTKeyFrames()
+    decoder.version = 49
+    decoder.track_type = "rotation_quaternion"
+    decoder.decode_framedata(49, 6, POLAR_RECORD + POLAR_SECOND_RECORD)
+    # durations 132 + 18: the same count the file's num_frames-1 gives
+    assert len(decoder.decoded_frames) == 150
+    assert decoder.decoded_frames[0] is not None
+    assert decoder.decoded_frames[131] is None
+    assert decoder.decoded_frames[132] is not None
+
+
+def test_polar_frame_is_only_the_pre_51_type_6():
+    """v51's type 6 is the 14-bit QuatFramev14, not the polar record."""
+    from albam.engines.mtfw.animation import keyframes as kf_mod
+
+    assert kf_mod.KEYFRAME_TYPES[49][6].__name__ == "PolarFrame"
+    assert kf_mod.KEYFRAME_TYPES[51][6].__name__ == "QuatFramev14"
+    assert kf_mod.KEYFRAME_TYPES[49][4] is kf_mod.KEYFRAME_TYPES[51][4]
+
+
+def test_polar_frame_encodes_and_decodes_back():
+    """Encode a rotation as v49's polar key and read it back (same as v51's)."""
+    from albam.engines.mtfw.animation import LMTKeyFrames
+
+    source = Quaternion((0.961238, -0.030656, -0.272124, -0.032127))
+    encoder = LMTKeyFrames()
+    encoder.version = 49
+    encoder.track_type = "rotation_quaternion"
+    encoder.encode_framedata(6, 0, {0.0: source}, usage=0)
+    (track,) = encoder.encoded_frames
+    assert track.buffer_type == 6
+    assert len(track.data) == 8
+
+    decoder = LMTKeyFrames()
+    decoder.version = 49
+    decoder.track_type = "rotation_quaternion"
+    decoder.decode_framedata(49, 6, track.data)
+    decoded = decoder.decoded_frames[0]
+    dot = abs(source.w * decoded.w + source.x * decoded.x +
+              source.y * decoded.y + source.z * decoded.z)
+    assert dot == pytest.approx(1.0, abs=1e-4)
+    # a negative scalar is written negated: the polar w field is always >= 0
+    negated = Quaternion((-source.w, -source.x, -source.y, -source.z))
+    encoder2 = LMTKeyFrames()
+    encoder2.version = 49
+    encoder2.track_type = "rotation_quaternion"
+    encoder2.encode_framedata(6, 0, {0.0: negated}, usage=0)
+    (track2,) = encoder2.encoded_frames
+    assert track2.data == track.data
+
+
+def test_v49_export_picks_quat3_for_single_key_and_polar_for_a_sequence():
+    from albam.engines.mtfw.animation import LMTKeyFrames
+
+    enc = LMTKeyFrames()
+    enc.version = 49
+    enc.track_type = "rotation_quaternion"
+    enc.encode_framedata(4, 0, {0.0: Quaternion((1.0, 0.0, 0.0, 0.0))}, usage=0)
+    two_keys = {0.0: Quaternion((1.0, 0.0, 0.0, 0.0)),
+                3.0: Quaternion((0.0, 1.0, 0.0, 0.0))}
+    enc.encode_framedata(6, 0, two_keys, usage=0)
+    assert len(enc.encoded_frames) == 2
+    assert [len(t.data) for t in enc.encoded_frames] == [12, 16]

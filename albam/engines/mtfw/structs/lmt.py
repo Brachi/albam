@@ -674,7 +674,10 @@ class Lmt(ReadWriteKaitaiStruct):
             if hasattr(self, '_m_block_header'):
                 pass
                 _on = self.lmt_ver
-                if _on == 51:
+                if _on == 49:
+                    pass
+                    self._m_block_header._fetch_instances()
+                elif _on == 51:
                     pass
                     self._m_block_header._fetch_instances()
                 elif _on == 67:
@@ -711,7 +714,13 @@ class Lmt(ReadWriteKaitaiStruct):
                 if self.is_used:
                     pass
                     _on = self.lmt_ver
-                    if _on == 51:
+                    if _on == 49:
+                        pass
+                        if self._m_block_header._root != self._root:
+                            raise kaitaistruct.ConsistencyError(u"block_header", self._root, self._m_block_header._root)
+                        if self._m_block_header._parent != self:
+                            raise kaitaistruct.ConsistencyError(u"block_header", self, self._m_block_header._parent)
+                    elif _on == 51:
                         pass
                         if self._m_block_header._root != self._root:
                             raise kaitaistruct.ConsistencyError(u"block_header", self._root, self._m_block_header._root)
@@ -742,7 +751,11 @@ class Lmt(ReadWriteKaitaiStruct):
                 _pos = self._io.pos()
                 self._io.seek(self.offset)
                 _on = self.lmt_ver
-                if _on == 51:
+                if _on == 49:
+                    pass
+                    self._m_block_header = Lmt.BlockHeader51(self._io, self, self._root)
+                    self._m_block_header._read()
+                elif _on == 51:
                     pass
                     self._m_block_header = Lmt.BlockHeader51(self._io, self, self._root)
                     self._m_block_header._read()
@@ -766,7 +779,10 @@ class Lmt(ReadWriteKaitaiStruct):
                 _pos = self._io.pos()
                 self._io.seek(self.offset)
                 _on = self.lmt_ver
-                if _on == 51:
+                if _on == 49:
+                    pass
+                    self._m_block_header._write__seq(self._io)
+                elif _on == 51:
                     pass
                     self._m_block_header._write__seq(self._io)
                 elif _on == 67:

@@ -145,6 +145,7 @@ def get_block_index(anim_object, app_id):
 @blender_registry.register_import_function(app_id="rev2", extension='lmt', albam_asset_type="ANIMATION")
 @blender_registry.register_import_function(app_id="re5", extension='lmt', albam_asset_type="ANIMATION")
 @blender_registry.register_import_function(app_id="re6", extension='lmt', albam_asset_type="ANIMATION")
+@blender_registry.register_import_function(app_id="dmc4", extension='lmt', albam_asset_type="ANIMATION")
 @blender_registry.register_import_function(app_id="dmc4se", extension='lmt', albam_asset_type="ANIMATION")
 def load_lmt(vfile, context):
     app_id = vfile.app_id

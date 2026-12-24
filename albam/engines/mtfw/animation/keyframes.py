@@ -72,6 +72,7 @@ APPID_VERSION_MAPPER = {
     "rev2": 67,
     "dd": 67,
     "dmc4se": 67,
+    "dmc4": 49,
 }
 
 KEYFRAME_TYPES_51 = {
@@ -99,7 +100,16 @@ KEYFRAME_TYPES_67.update({
     5: Lmt.Quatized8Vec3,   # nMotion::MPARAM_LINEARKEY_8 (T_LINEARKEY_8)
 })
 
+# Versions up to 50 store the type-6 rotation as the older LMTPolarFrame
+# instead of the 14-bit QuatFramev14: two 17-bit angles (x and y), a 19-bit w,
+# three sign bits and an 8-bit duration - still one 8-byte record. DMC4 is
+# version 49 and its files use types 2, 4, 6 and 9; of those only 6 differs
+# from the version-51 table.
+KEYFRAME_TYPES_49 = KEYFRAME_TYPES_51.copy()
+KEYFRAME_TYPES_49[6] = Lmt.PolarFrame
+
 KEYFRAME_TYPES = {
+    49: KEYFRAME_TYPES_49,
     51: KEYFRAME_TYPES_51,
     67: KEYFRAME_TYPES_67
 }
@@ -169,6 +179,9 @@ class LMTKeyFrames:
             if self.track_type == "rotation_quaternion":
                 if key_type == 4:  # Quat3Frame
                     dframe = self.restore_w(frame)
+                elif key_type == 6 and version <= 50:
+                    # LMTPolarFrame, not QuatFramev14 (that one starts at 51)
+                    dframe = self.dequantize_polar(frame)
                 elif key_type in (6, 7, 11, 12, 13, 14, 15):
                     dframe = self.dequantaize(frame, key_type)
                 else:
@@ -221,7 +234,8 @@ class LMTKeyFrames:
         # Track51 and Track67 share every field encode_framedata touches (the
         # extra ofs_bounds/bounds Track67 carries are filled in later by
         # export_lmt, not here), so one code path serializes both.
-        track_cls = Lmt.Track51 if self.version == 51 else Lmt.Track67
+        # 49 (DMC4) is the same 51-family track/header layout
+        track_cls = Lmt.Track51 if self.version in (49, 51) else Lmt.Track67
         dst_track = track_cls(_parent=None, _root=None)
         dst_track.buffer_type = kf_type
         dst_track.usage = usage
@@ -265,22 +279,30 @@ class LMTKeyFrames:
         frames_time = [ft for ft in track.keys()]
         for frame, value in track.items():
             kf = kfcls()
-            if self.track_type == "rotation_quaternion":
-                value = self.canonicalize(value, kf_type)
+            if self.track_type == "rotation_quaternion" and kf_type == 6 and self.version <= 50:
+                # LMTPolarFrame (type 6 before version 51) is stored as angles,
+                # not as quantized quaternion components: its own fields get the
+                # encoder's output instead of the w/x/y/z path below.
                 if not dst_track.reference_data:
                     dst_track.reference_data = [value.x, value.y, value.z, value.w]
-                value = self.quantaize(value, kf_type)
-                kf.w = value.w
-            elif self.track_type == "location":
-                value = value * 100
-                if not dst_track.reference_data:
-                    dst_track.reference_data = [value.x, value.y, value.z, 1.0]
-            elif self.track_type == "scale":
-                if not dst_track.reference_data:
-                    dst_track.reference_data = [value.x, value.y, value.z, 1.0]
-            kf.x = value.x
-            kf.y = value.y
-            kf.z = value.z
+                kf.x, kf.y, kf.w, kf.flags = self.polar_from_quaternion(value)
+            else:
+                if self.track_type == "rotation_quaternion":
+                    value = self.canonicalize(value, kf_type)
+                    if not dst_track.reference_data:
+                        dst_track.reference_data = [value.x, value.y, value.z, value.w]
+                    value = self.quantaize(value, kf_type)
+                    kf.w = value.w
+                elif self.track_type == "location":
+                    value = value * 100
+                    if not dst_track.reference_data:
+                        dst_track.reference_data = [value.x, value.y, value.z, 1.0]
+                elif self.track_type == "scale":
+                    if not dst_track.reference_data:
+                        dst_track.reference_data = [value.x, value.y, value.z, 1.0]
+                kf.x = value.x
+                kf.y = value.y
+                kf.z = value.z
             is_last = i + 1 >= len(frames_time)
             if is_last:
                 # A zero duration is what ends the track. The engine walks
@@ -317,7 +339,7 @@ class LMTKeyFrames:
         a default rather than complaining - so it is worth failing loudly here
         instead.
         """
-        if self.version != 51:
+        if self.version not in (49, 51):
             return
         allowed = EVALUATOR_BUFFER_TYPES_51.get(self.track_type)
         if allowed is not None and kf_type not in allowed:
@@ -376,6 +398,79 @@ class LMTKeyFrames:
             dkf.y = self.clip_and_divide(kf.y)
             dkf.z = self.clip_and_divide(kf.z)
         return dkf
+
+    # LMTPolarFrame's constants, as its reader in the MaxScript
+    # "MT Framework (LMT, MOD).ms" has them (LMTPolarFrame struct).
+    POLAR_ANGLE_SCALE = 0.000011984317   # (pi/2) / 2**17, the 17-bit angles
+    POLAR_W_SCALE = 0.0000019073523      # 2**-19, the 19-bit w
+
+    @staticmethod
+    def _polar_sine(value):
+        """The script's polynomial for the polar angles.
+
+        sin(v) on the [0, pi/2] an angle covers, to ~1e-8:
+        v - 0.16652186 v^3 + 0.008199913 v^5 - 0.00016147594 v^7.
+        """
+        v2 = value * value
+        return value * (1.0 + v2 * (-0.16652186 + v2 * (0.008199913 - v2 * 0.00016147594)))
+
+    def dequantize_polar(self, frame):
+        """An LMTPolarFrame record as a unit quaternion.
+
+        Follows the MaxScript's LMTPolarFrame reader (which in turn mirrors the
+        engine): the x and y fields are angles, z and w use the same angles
+        shifted by a quarter turn, the 19-bit w field feeds the scalar part
+        (scalar = 1 - W^2), and the three flag bits flip the sign of x, y, z.
+        """
+        x_angle = frame.x * self.POLAR_ANGLE_SCALE
+        y_angle = frame.y * self.POLAR_ANGLE_SCALE
+        vx = self._polar_sine(x_angle)
+        vy = self._polar_sine(y_angle)
+        vz = self._polar_sine(x_angle - math.pi / 2)
+        vw = self._polar_sine(y_angle - math.pi / 2)
+        w = 1.0 - (frame.w * self.POLAR_W_SCALE) ** 2
+        sin_half = math.sqrt(max(0.0, 1.0 - w * w))
+        qx = -(vx * vw * sin_half)
+        qy = vy * sin_half
+        qz = vz * vw * sin_half
+        if frame.flags & 1:
+            qx = -qx
+        if frame.flags & 2:
+            qy = -qy
+        if frame.flags & 4:
+            qz = -qz
+        return Quaternion((w, qx, qy, qz))
+
+    def polar_from_quaternion(self, value):
+        """A rotation as LMTPolarFrame's fields: (x, y, w, flags).
+
+        The inverse of dequantize_polar. The two angles come out of asin / atan2
+        of the quaternion - the decoder's polynomial is sin to ~1e-8 - the 19-bit
+        w from the scalar part (w = 1 - W^2, so the scalar is always >= 0 and a
+        negative w is written negated first). Round-tripping a real DMC4 record
+        through decode -> encode lands within 0.04 degrees.
+        """
+        w, x, y, z = value.w, value.x, value.y, value.z
+        norm = math.sqrt(w * w + x * x + y * y + z * z)
+        if norm:
+            w, x, y, z = w / norm, x / norm, y / norm, z / norm
+        if w < 0:
+            w, x, y, z = -w, -x, -y, -z
+        sin_half = math.sqrt(max(0.0, 1.0 - w * w))
+        if sin_half < 1e-9:
+            return 0, 0, 0, 0
+        beta = math.asin(min(1.0, abs(y) / sin_half))
+        cos_beta = math.cos(beta)
+        if cos_beta < 1e-9:
+            alpha = 0.0
+        else:
+            alpha = math.atan2(abs(x) / (sin_half * cos_beta),
+                               abs(z) / (sin_half * cos_beta))
+        x_field = min(131071, max(0, round(alpha / self.POLAR_ANGLE_SCALE)))
+        y_field = min(131071, max(0, round(beta / self.POLAR_ANGLE_SCALE)))
+        w_field = min(524287, max(0, round(math.sqrt(max(0.0, 1.0 - w)) / self.POLAR_W_SCALE)))
+        flags = (1 if x < 0 else 0) | (2 if y < 0 else 0) | (4 if z < 0 else 0)
+        return x_field, y_field, w_field, flags
 
     @staticmethod
     def _bounded_fraction(raw, bits):
@@ -573,15 +668,17 @@ def quaternion_from_mt_float4(value):
 # changes.
 AXIS_FILE_TO_BLENDER = _AXIS_FILE_TO_BLENDER.to_quaternion()
 
-# Both versions store the joint's local rotation in the file's Y-up axes.
+# Every version stores the joint's local rotation in the file's Y-up axes.
 # Version 51 got away with not conjugating while the bones were all the same
 # vertical rest frame C (rest * basis gave world C*q and the deformation
 # C*q*C^-1 came out right); the rest frame now comes from the joint's own
 # matrix (identity on RE5), so the swap has to be applied to the rotation
 # itself. Without it RE5's spine leans and the arm IK no longer reaches its
 # goal (pl00action.lmt block 100, frame 1: goal 0.481 m from an elbow that
-# main posed 0.268 m from it).
-CONJUGATE_ROTATIONS_BY_VERSION = {67: True, 51: True}
+# main posed 0.268 m from it). DMC4's 49 is the same: with the swap left off
+# pl000_01.lmt frame 2 leans the neck 0.26 m sideways and lifts a foot to
+# z=0.61 instead of its ground height 0.11; with it the pose stands upright.
+CONJUGATE_ROTATIONS_BY_VERSION = {67: True, 51: True, 49: True}
 
 
 def file_rotation_to_blender(rotation, version):
